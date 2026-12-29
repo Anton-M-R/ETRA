@@ -13,6 +13,7 @@ pub mod kicad;
 pub mod materials;
 pub mod model;
 pub mod repin;
+pub mod report;
 pub mod repository;
 pub mod sources;
 pub mod store;
@@ -33,9 +34,24 @@ pub fn bill(
     reprice: bool,
 ) -> Result<Value> {
     let pin = store.resolve(key)?;
-    let spec = &store.specs[&pin];
-    let (config, root, variant) = match text(spec, "kind") {
-        "bom" => (None, pin.as_str(), variant),
+    let config = (store.specs[&pin]["kind"] == "configuration").then_some(pin.as_str());
+    let graph = Graph::new(store, config)?;
+    bill_for(&graph, &pin, variant, stock, built, reprice, None)
+}
+
+fn bill_for(
+    graph: &Graph,
+    pin: &str,
+    variant: Option<&str>,
+    stock: Option<&str>,
+    built: Option<&str>,
+    reprice: bool,
+    branches: Option<&mut bom::Branches>,
+) -> Result<Value> {
+    let store = graph.store;
+    let spec = graph.spec(pin);
+    let (root, variant) = match text(spec, "kind") {
+        "bom" => (pin, variant),
         "configuration" => {
             ensure!(
                 variant.is_none(),
@@ -50,7 +66,7 @@ pub fn bill(
                 "bom-root",
                 "Select one root BOM in the configuration"
             );
-            (Some(pin.as_str()), roots[0], spec["variant"].as_str())
+            (roots[0], spec["variant"].as_str())
         }
         _ => return Err(Error::invalid("Choose a BOM or configuration")),
     };
@@ -65,14 +81,14 @@ pub fn bill(
     };
     let stock = stock.map(|s| observation(s, "stock")).transpose()?;
     let built = built.map(|s| observation(s, "build")).transpose()?;
-    let graph = Graph::new(store, config)?;
     bom::bill(
-        &graph,
+        graph,
         root,
         variant,
         stock.as_deref(),
         built.as_deref(),
         reprice,
+        branches,
     )
 }
 

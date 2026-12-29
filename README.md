@@ -41,7 +41,11 @@ engtrace matrix kit
 engtrace bom kit
 engtrace check --config kit@1
 engtrace graph --config kit --dot > "$work/kit.dot"
+engtrace report kit --activity --output "$work/reader.html"
+printf 'Open this file in a browser: %s\n' "$work/reader.html"
 ```
+
+Open `reader.html` directly in a browser. Choose **BOM** and select R1. Follow the link to R2, or press `/` to find a net, record or file. **Review** shows blockers and the verification matrix. **Activity** summarizes recent local attempts when you include `--activity`. Choose **Snapshot** for the exact revision and refresh command. See the [report guide](docs/report.md) for incomplete projects, stock and builds.
 
 R1 and R2 have the same nominal value. The KiCad netlist gives them different roles and pin connections. The positions share a calculation and a working range. The BOM keeps each path when it totals the order quantity.
 

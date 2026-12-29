@@ -1,0 +1,63 @@
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-{{script_hash}}'; style-src 'sha256-{{style_hash}}'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engineering Trace</title>
+<style>{{style}}</style>
+</head>
+<body data-snapshot="{{snapshot}}">
+<noscript>Enable JavaScript to inspect this offline report.</noscript>
+<header class="bar">
+  <div class="frame bar-inner">
+    <svg class="logo" viewBox="0 0 34 32" width="32" height="32" fill="none" stroke="currentColor" stroke-width="2.6" aria-hidden="true">
+      <path d="M7 16h6l6-10h8M7 16h6l6 10h8M13 16h12" stroke-linejoin="round"/>
+      <circle cx="5" cy="16" r="3"/><circle cx="28" cy="6" r="3"/><circle cx="28" cy="26" r="3"/><circle cx="28" cy="16" r="2" fill="currentColor"/>
+    </svg>
+    <strong>Engineering Trace</strong><span id="project"></span>
+    <button id="refresh" type="button" aria-label="Snapshot and refresh instructions"><span>Snapshot <code id="stamp"></code></span>
+      <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 5v6h-6M3 19v-6h6M4 8a9 9 0 0 1 16 1l1 2M3 13l1 2a9 9 0 0 0 16 1"/></svg>
+    </button>
+  </div>
+</header>
+<div class="frame">
+  <div class="intro">
+    <div><div id="scope" class="eyebrow"></div><h1></h1><div id="subtitle" class="flex"></div></div>
+    <div id="verdict"></div>
+  </div>
+  <div class="toolbar">
+    <nav aria-label="Report views">
+      <button id="review-tab" aria-controls="review" aria-current="page"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5H5v16h14V5h-3M8 3h8v4H8zM8 13l3 3 5-6"/></svg>Review</button>
+      <button id="bom-tab" aria-controls="bom"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m3 7 9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5"/></svg>BOM</button>
+      <button id="activity-tab" aria-controls="activity"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h5l3-9 4 18 3-9h5"/></svg>Activity</button>
+    </nav>
+    <button id="find" aria-label="Find a record or position"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7"/><path d="m16 16 5 5"/></svg><span>Find a record or position</span><kbd>/</kbd></button>
+  </div>
+  <main>
+    <div class="views">
+      <section id="review" aria-labelledby="review-tab"></section>
+      <section id="bom" aria-labelledby="bom-tab" hidden></section>
+      <section id="activity" aria-labelledby="activity-tab" hidden></section>
+    </div>
+    <div id="dock"><aside id="trace" aria-label="Trace details"></aside></div>
+  </main>
+  <footer>
+    <p>These checks assess recorded links and evidence. Review engineering necessity and physical verification separately.</p>
+    <code id="version"></code>
+  </footer>
+</div>
+<dialog id="sheet" aria-label="Trace details"></dialog>
+<dialog id="search" aria-label="Find a record or position">
+  <div class="dialog-head"><h2>Find a record or position</h2><button class="close" aria-label="Close search">×</button></div>
+  <input id="query" type="search" placeholder="Search by pin, role, net, title or file" autocomplete="off" aria-label="Search">
+  <div id="matches"></div>
+</dialog>
+<dialog id="help" aria-label="Snapshot and refresh instructions">
+  <div class="dialog-head"><h2>Refresh the snapshot</h2><button class="close" aria-label="Close instructions">×</button></div>
+  <p>This file is an offline copy. Run this command from the project root. Set the output path to this file, then reload the tab.</p>
+  <pre id="command"></pre>
+  <p id="refresh-note"></p>
+  <div class="eyebrow">Snapshot ID</div><code id="digest"></code>
+</dialog>
+<script id="snapshot" type="application/json">{{data}}</script>
+<script>{{script}}</script>
+</body></html>

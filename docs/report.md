@@ -1,0 +1,31 @@
+# Inspect a project in a browser
+
+Run the command from the project root. For example, use the [reader project](../README.md#try-a-complete-project).
+
+```sh
+engtrace report kit --activity --output ../reader.html
+```
+
+Open the file directly in a modern browser with JavaScript enabled. The file includes the data, script and styles. It needs no server or network connection.
+
+The JSON reply gives the configuration pin, snapshot ID, counts and findings. An exit code of 1 still writes a report. An exit code of 2 means the command could not complete. Check the error before using an older file.
+
+## Read the snapshot
+
+**Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection. The review also shows options outside the selection and reasons for exclusions.
+
+**BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements.
+
+Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. Without a stock observation, it plans the whole purchase. Add `--built PIN` to compare an observed build with this exact configuration. **As built** separates deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.
+
+**Activity** is optional. With `--activity` the report includes up to 50 recent check, run, release and verification attempts across this checkout. Issue counts use the retained history. A later comparable check can resolve an issue. Missing history limits the comparison. See [activity](activity.md) for what the CLI records.
+
+Press `/` or use the search control to find a pin, title, part number, net, position or source path. Press Enter to open the first match. In a narrow window, close the details panel with Escape or the close button.
+
+## Refresh and share
+
+Choose **Snapshot** for the SHA-256 ID of the embedded data and a command that keeps the exact pins. Set the output path to the previous file and rerun the command. Reload the tab. Use a bare ID to follow the latest configuration revision. The ID changes with the displayed data. It does not certify the checkout or identify a release.
+
+For an adoption review, omit the configuration. Use `engtrace report --base HEAD --incremental --output ../coverage.html` to list unchanged legacy gaps separately. For a configuration review, `--base COMMIT` checks history and policy against a trusted commit. The report neither runs tests nor creates a baseline. Use `release` and `verify` for the committed design.
+
+Keep the HTML outside controlled paths and Git metadata. Use a new filename or an existing report. Treat the entire file as project data. It can contain design details, prices, review notes, source paths and build identities. The activity summary omits actors, command arguments and private output. Review the file before sharing it. Open only HTML from a source you trust.

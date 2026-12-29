@@ -7,7 +7,7 @@ fn rows(value: &Value) -> &[Value] {
 }
 
 /// A two-level fastener BOM with a draft alternative, a variant line and one configuration.
-fn fasteners() -> Project {
+pub(super) fn fasteners() -> Project {
     let p = Project::new();
     p.init();
     p.save("secure", "need", "Keep the panels in place", json!({}));

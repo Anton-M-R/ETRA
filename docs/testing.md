@@ -27,6 +27,7 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 | Cases in [tests/cases](../tests/cases) | Checks |
 | --- | --- |
 | `activity` | Concurrent history, lookup after a broken merge, artifact changes, disabled storage, deadlines and private output |
+| `report` | The exported check, graph, review and bill against CLI results, snapshots with blockers, text escaping, private activity and output file protection |
 | `adoption`, `cli`, `parallel`, `sources` | Existing work, external edits, deleted history, concurrent writers, merge conflicts, authoritative data and generated files |
 | `protocol`, `purpose`, `configuration` | Structured errors, graph direction, role groups, reasons, decisions, scope, joint checks, contradictions and limited clarifications |
 | `electronics`, `kicad` | Exported nets, pins, excluded positions, units, tolerances, coupled limits and schematic revisions |
@@ -43,6 +44,8 @@ The [format 4 fixture](../tests/fixtures/format-4.json) renumbers a drawing afte
 The [format 5 fixture](../tests/fixtures/format-5.json) has separate measurements of a pin and a hole. Both diameter limits derive from the same interface. The original matrix reproduces exactly. A new release needs a check of the pair.
 
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
+
+The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.
 
 ## Run optional integrations
 

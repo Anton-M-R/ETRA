@@ -1,0 +1,538 @@
+// Static data only. Project strings are always text, never markup or URLs.
+"use strict";
+const $ = selector => document.querySelector(selector);
+const report = JSON.parse($("#snapshot").textContent, (_,v,raw) =>
+  Number.isInteger(v) && !Number.isSafeInteger(v) ? raw?.source || "See CLI for exact value" : v);
+const {configuration, check, diagnostics, review, graph, bill, branches, activity} = report;
+const records = new Map([...report.related, ...graph.nodes].map(row => [row.pin, row]));
+const active = new Set(check.pins), pending = new Set(check.needs_review);
+const selected = records.get(configuration);
+const inputs = new Map(), consumers = new Map(), placements = new Map();
+const positions = new Map(Object.entries(report.positions));
+const offers = new Map((bill?.totals || []).map(x => [x.item,x]));
+function add(map, key, value) {
+  if (!map.has(key)) map.set(key,[]);
+  map.get(key).push(value);
+}
+for (const edge of graph.edges) {
+  add(inputs,edge.from,edge);
+  add(consumers,edge.to,edge);
+}
+for (const line of bill?.lines || []) {
+  add(placements,line.item,line);
+  if (line.position) {
+    positions.set(line.position,line.details);
+    add(placements,line.position,line);
+  }
+}
+function el(tag, cls, ...children) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  node.append(...children.flat().filter(x => x != null && x !== false));
+  return node;
+}
+function button(cls, action, ...children) {
+  const node = el("button",cls,...children);
+  node.type = "button";
+  node.onclick = action;
+  return node;
+}
+const div = (cls,...args) => el("div",cls,...args);
+const small = text => el("span","muted",text);
+const mono = text => el("code","",text);
+const badge = (text,tone="") => el("span","badge "+tone,text);
+const heading = (title,count) => el("h2","",title,count == null ? null : el("span","count",count));
+const amount = q => Array.isArray(q) ? q.join(" to ") : q ?? "Unknown";
+const money = sums => Object.entries(sums).map(([k,v])=> k+" "+amount(v)).join("  ·  ") || "Unknown";
+const countOf = (n,word) => n+" "+word+(n===1?"":"s");
+const label = key => positions.get(key)?.title || records.get(key)?.title || key;
+const facts = (title,...children) => div("section",el("h3","",title),...children);
+const lines = bill?.lines || [];
+function fold(title, count, ...children) {
+  return el("details","panel fold",el("summary","",heading(title,count)),...children);
+}
+function chunk(rows,render,size=30) {
+  const box=div("rows");
+  let offset=0;
+  function show() {
+    box.querySelector(":scope > .more")?.remove();
+    const end=Math.min(offset+size,rows.length);
+    for (;offset<end;offset++) box.append(render(rows[offset]));
+    if (offset<rows.length) box.append(button("more",show,"Show more ("+(rows.length-offset)+" left)"));
+  }
+  show();
+  return box;
+}
+
+const narrow = matchMedia("(max-width: 930px)");
+const trail=[];
+let focusPin;
+function traceLink(pin,text) {
+  if (!records.has(pin) && !positions.has(pin)) return mono(text || pin);
+  const link=button("link",()=>inspect(pin),text || pin);
+  link.title=label(pin);
+  link.dataset.pin=pin;
+  return link;
+}
+function entry(pin,subtitle) {
+  const node=records.get(pin);
+  const link=button("entry",()=>inspect(pin),
+    div("entry-text",el("b","",label(pin)),small(subtitle || pin)),
+    pending.has(pin) ? badge("Review","warn") : node?.state==="draft" ? badge("Draft","warn") : null,
+    el("span","arrow","›"));
+  link.dataset.pin=pin;
+  return link;
+}
+function links(title,pins) {
+  const keys=[...new Set(pins)];
+  return keys.length ? facts(title+" ("+keys.length+")",chunk(keys,p=>entry(p),6)) : null;
+}
+function walk(seeds,backwards=false) {
+  const seen=new Set(), stack=[...seeds];
+  while (stack.length) {
+    const next=stack.pop();
+    if (seen.has(next)) continue;
+    seen.add(next);
+    for (const edge of (backwards?consumers:inputs).get(next)||[]) stack.push(backwards?edge.from:edge.to);
+  }
+  return seen;
+}
+function selectedReasons(key) {
+  const refs = placements.get(key) || [];
+  const upstream=walk(records.has(key)?[key]:[]);
+  function include(pin) {
+    if (pin && !upstream.has(pin)) for (const id of walk([pin])) upstream.add(id);
+  }
+  function includeRole(role) {
+    if (role.pin !== role.schematic) include(role.pin);
+    else include(role.basis);
+    if (upstream.has(role.schematic)) return;
+    upstream.add(role.schematic);
+    for (const e of inputs.get(role.schematic)||[]) {
+      if (e.relation==="uses" && records.get(e.to)?.kind!=="position") include(e.to);
+    }
+  }
+  if (positions.has(key)) includeRole(positions.get(key));
+  else for (const line of refs) {
+    upstream.add(line.source);
+    if (line.design) include(line.design);
+    else if (line.details) {
+      includeRole(line.details);
+      for (const e of inputs.get(line.source)||[]) {
+        const board=inputs.get(e.to)||[], owner=line.details.schematic;
+        if (e.relation==="uses" && records.get(e.to)?.kind==="pcb" && board.some(d=>d.to===owner)) {
+          upstream.add(e.to);
+          for (const d of board) if (d.to!==owner) include(d.to);
+        }
+      }
+    }
+    else if (line.role) for (const e of inputs.get(line.source)||[]) if (e.relation==="uses") include(e.to);
+  }
+  for(const d of review?.decisions || []) if(upstream.has(d.choice)||upstream.has(d.board)) upstream.add(d.pin);
+  return upstream;
+}
+function evidenceLink(pin,reason) {
+  const rejected=reason||pending.has(pin);
+  const b=button("result "+(rejected?"bad":"good"),()=>inspect(pin),
+    el("span","mark",rejected?"!":"✓"),mono(pin),reason && small(reason));
+  b.dataset.pin=pin;
+  return b;
+}
+function note(field,value) {
+  if (value==null || value.length===0) return null;
+  return div("fact",el("dt","",field),el("dd","",Array.isArray(value)?value.join(" · "):value));
+}
+function roleFacts(key,r) {
+  const limits=r.limits;
+  const bound=(name,open)=>!(name in limits)?open:limits[name]??"unresolved";
+  const pins=Object.entries(r.pins||{}).map(([p,net])=>div("pair",small("Pin "+p),mono(net)));
+  return div("role",div("metrics",note("Nominal",r.value),note("Tolerance",r.tolerance ?? "Unspecified")),
+    limits && note("Working limits",bound("min","unbounded")+" to "+bound("max","unbounded")+" "+r.unit),
+    note("Conditions",r.conditions), note("Footprint",r.footprint),pins,
+    note("Schematic",traceLink(r.schematic)),r.basis && note("Calculation",traceLink(r.basis)),
+    r.coupled?.length>0 && note("Coupled with",div("flex",r.coupled.map(ref=>traceLink(r.schematic+":"+ref,ref)))));
+}
+function detailsFor(n) {
+  const fields={criterion:"Acceptance",conditions:"Conditions",verification:"Method",method:"Procedure",
+    origin:"Origin",reason:"Rationale",goal:"Goal",constraints:"Constraints",reopen:"Revisit when",
+    datum:"Datum",envelope:"Envelope",open:"Open questions",sku:"SKU"};
+  const detail=el("dl","",Object.entries(fields).map(([k,title])=>note(title,n[k])));
+  if (n.parameters) {
+    detail.append(facts("Controlling dimensions",Object.entries(n.parameters).map(([key,v])=>
+      div("pair",key,mono(v.value+(v.tolerance!=null?" ± "+v.tolerance:"")+" "+v.unit)))));
+  }
+  if (n.choice) {
+    detail.append(note("Selected",traceLink(n.choice)),
+      note("Other options",div("flex",n.options.filter(p=>p!==n.choice).map(p=>traceLink(p)))));
+  }
+  if (n.assessment) {
+    for (const [field,title] of [["without","What fails without it?"],["existing","Does existing work suffice?"],["simpler","Is there a simpler choice?"]]) {
+      detail.append(note(title,n.assessment[field] || "Unanswered"));
+    }
+  }
+  if (n.board) {
+    detail.append(note("Retained board",traceLink(n.board)),note("Previous schematic",traceLink(n.previous)),
+      note("Replacement",traceLink(n.replacement)));
+    if (n.component_changes) for (const [k,v] of Object.entries(n.component_changes)) {
+      const keys=Array.isArray(v)?v:Object.keys(v);
+      if (keys.length) detail.append(note("Components "+k,keys));
+    }
+  }
+  const sources=[...(n.sources||[]),n.read?.path,...(n.outputs||[])].filter(Boolean);
+  if (sources.length) detail.append(facts("Native files",sources.map(s=>mono(s))));
+  return detail;
+}
+
+function finding(row,detail=false) {
+  const b=div("finding",div("flex",badge(row.code,"bad"),!detail && row.pin && traceLink(row.pin),
+    row.current && traceLink(row.current), row.ref && mono(row.ref),row.slot && mono(row.slot)),
+    row.path && mono(row.path),div("message",row.message),
+    (row.limits||[]).map(t=>div("sub",t)));
+  for (const cause of row.causes||[]) {
+    b.append(div("flex",small("Caused by "+cause.code),traceLink(cause.pin)));
+  }
+  for (const x of row.rejected_retests||[]) {
+    b.append(div("flex",small("Repeat rejected"),traceLink(x.pin),small(x.reason)));
+  }
+  for (const k of ["subjects","targets"]) if(row[k]?.length) {
+    b.append(div("flex",small(k),row[k].map(p=>traceLink(p))));
+  }
+  b.dataset.code=row.code;
+  return b;
+}
+function credits(row) {
+  if(row.passes.length) return row.passes.map(p=>evidenceLink(p));
+  return row.rejected?.length ? row.rejected.map(r=>evidenceLink(r.pin,r.reason)) : [badge("No passing evidence","bad")];
+}
+function matrixRow(row) {
+  return div("matrix-row",
+    button("target",()=>inspect(row.requirement),el("b","",row.title),
+      div("flex",mono(row.requirement),small(row.verification || "Verification")),
+      row.criterion && small(row.criterion)),
+    div("credits",credits(row)));
+}
+function placement(line) {
+  return div("placement",div("flex",traceLink(line.item),line.position && traceLink(line.position),badge("× "+amount(line.quantity))),
+    div("",line.role || badge("Missing role","warn")),mono(line.path),
+    line.design && note("Design",traceLink(line.design)),
+    line.alternatives.length>0 && note("Alternatives only",div("flex",line.alternatives.map(p=>traceLink(p)))));
+}
+function unitCost(row) {
+  return row.unit_cost==null ? badge("Unpriced","warn") : mono(row.currency+" "+amount(row.unit_cost));
+}
+function inspect(key,push=true,open=true) {
+  const trace=$("#trace"),sheet=$("#sheet"),r=positions.get(key),n=records.get(key);
+  if (!r && !n) {
+    trace.replaceChildren(div("blank","Select a record to see its purpose, evidence and impact."));
+    return;
+  }
+  if (push && focusPin && key!==focusPin) trail.push(focusPin);
+  focusPin=key;
+  const close=button("close",()=>sheet.close(),"×");
+  close.setAttribute("aria-label","Close details");
+  const kind=r?"position":n.kind;
+  const owner=r?.schematic||key;
+  const title=el("h2","",label(key));
+  title.tabIndex=-1;
+  trace.replaceChildren(
+    div("trace-head",trail.length ? button("back",()=>inspect(trail.pop(),false),"‹ Back") : el("span","eyebrow","Trace details"),
+      div("flex",badge(kind),close)),
+    div("record",title,div("flex",mono(key),n && badge(n.state,n.state==="draft"?"warn":""),
+      r?.critical && badge("Critical","warn"),!active.has(owner) && badge("Outside selection","warn"),
+      pending.has(owner) && badge("Needs review","warn"),
+      n?.outcome && badge("Recorded "+n.outcome,n.outcome==="pass"?"":"bad"))));
+  const upstream=selectedReasons(key);
+  const ownIssues=diagnostics.filter(d=>d.pin===key || (r && d.pin===owner && d.ref===r.ref));
+  if (ownIssues.length) trace.append(facts("Findings",chunk(ownIssues,d=>finding(d,true),5)));
+  const requires=[...upstream].filter(p=>p!==key &&
+    ["need","function","quality","constraint","preference","assumption","decision","compatibility"].includes(records.get(p)?.kind));
+  const results=check.matrix.filter(row=>upstream.has(row.requirement) || row.passes.includes(key) || row.rejected?.some(x=>x.pin===key));
+  const rows=placements.get(key);
+  const offer=offers.get(key);
+  const affected=walk([r?.pin||key],true);
+  affected.delete(r?.pin||key);
+  const direct=[...new Set((consumers.get(r?.pin||key)||[]).map(e=>e.from))];
+  const impact=[...affected].filter(p=>!direct.includes(p));
+  const sourcePins=r ? [r.pin!==owner?r.pin:r.basis,owner].filter(Boolean) : (inputs.get(key)||[]).map(e=>e.to);
+  const omitted=[...(review?.omissions||[]),...(review?.native_omissions||[])].find(x=>x.position===key);
+  const positionsHere=kind==="schematic" ? [...positions].filter(([,v])=>v.schematic===key).map(([p])=>p) : [];
+  function section(content) { if(content) trace.append(content); }
+  if (omitted) section(div("hint",omission(omitted)));
+  section(r ? roleFacts(key,r) : detailsFor(n));
+  if(offer) section(div("metrics",note("Installed",amount(offer.installed)),note("Unit price",unitCost(offer))));
+  if (kind!=="configuration" && kind!=="bom") section(links("Purpose and decisions",requires));
+  if (results.length) section(facts("Evidence by requirement",chunk(results,row=>
+    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row))),5)));
+  if (rows) section(facts("Placements",chunk(rows,placement,4)));
+  section(links("Positions",positionsHere));
+  section(links("Direct inputs",sourcePins));
+  section(links("Used by",direct));
+  section(links("Further impact",impact));
+  if(open) {
+    if(narrow.matches && !sheet.open) sheet.showModal();
+    if(!narrow.matches && trace.getBoundingClientRect().top>innerHeight-100) trace.scrollIntoView();
+    title.focus({preventScroll:true});
+  }
+  trace.scrollTop=0;
+  sheet.scrollTop=0;
+}
+function placeTrace() {
+  if(!narrow.matches) $("#sheet").close();
+  $(narrow.matches?"#sheet":"#dock").append($("#trace"));
+}
+narrow.addEventListener("change",placeTrace);
+placeTrace();
+
+function omission(o) {
+  const reason=o.reason || [o.dnp && "Do not populate",o.exclude_from_bom && "Excluded by source"].filter(Boolean).join(" · ");
+  return div("row",div("flex",traceLink(o.position),o.critical && badge("Critical","warn"),
+    o.variants && small(o.variants.join(", "))),o.role && el("b","",o.role),small(reason));
+}
+function decision(d) {
+  return div("row",div("flex",traceLink(d.pin,d.title),badge(d.state,d.state==="draft"?"warn":"")),
+    d.choice ? div("flex",small("Selected"),traceLink(d.choice),d.options.filter(p=>p!==d.choice).map(p=>div("flex",small("Alternative"),traceLink(p)))) :
+      div("flex",small("Retain"),traceLink(d.board),small("with"),traceLink(d.replacement)),
+    small(d.reason));
+}
+function panel(title,count,...rows) {
+  return div("panel",heading(title,count),...rows);
+}
+function showReview() {
+  const root=$("#review");
+  const blockers=diagnostics.filter(d=>d.code!=="uncovered");
+  const gaps=diagnostics.filter(d=>d.code==="uncovered");
+  function list(title,rows,render,expand=false) {
+    if(rows?.length) root.append((expand?panel:fold)(title,rows.length,chunk(rows,render,8)));
+  }
+  const link=x=>entry(x.pin);
+  const path=p=>div("row",mono(p));
+  list("Blockers",blockers,d=>finding(d),true);
+  list("Files without an owner",gaps,d=>path(d.path),!blockers.length);
+  list("Affected records",check.needs_review,p=>entry(p));
+  list("Deferred legacy files",check.deferred,path,true);
+  list("Changes outside this selection",check.other_edits,d=>div("row",traceLink(d.pin),mono(d.path)));
+  list("Export reminders",check.export_reviews,r=>div("row",div("flex",traceLink(r.pin),mono(r.path)),small(r.message)),true);
+  if(configuration) {
+    list("Verification",check.matrix,matrixRow,true);
+    if (!check.matrix.length) root.append(div("hint","This selection has no verification rows."));
+    list("Decisions",review.decisions,decision,true);
+    list("Requirements and assumptions",review.requirements,link);
+    list("Design objectives",review.objectives,link);
+    list("Unallocated requirements",review.unallocated,link);
+    list("Excluded requirements",Object.entries(review.exclude),([pin,reason])=>div("row",traceLink(pin),small(reason)));
+    list("Omitted positions",review.omissions,omission);
+    list("Native exclusions",review.native_omissions,omission);
+  } else {
+    root.append(div("hint","This view checks the working register. Export a configuration to see its verification matrix, decisions and bill."));
+    list("Assumptions",check.assumptions,link);
+    list("Draft records",check.drafts,p=>entry(p));
+  }
+  list("Repeated checks",check.retests,r=>div("row",div("flex",small("Failure"),traceLink(r.failure),small("Repeat"),traceLink(r.repeat))));
+  list("Clarifications",check.clarifications,r=>div("row",div("flex",traceLink(r.base),mono(r.pin)),el("b","",r.title),small(r.reason)));
+  list("All records in scope",check.pins,p=>entry(p),!configuration);
+}
+
+function assembly() {
+  const groups=new Map(), buckets=new Map();
+  for (const [path,branch] of Object.entries(branches)) groups.set(path,{...branch,path});
+  for (const item of [...groups.values(),...lines]) {
+    let path=item.path;
+    do { path=path.slice(0,Math.max(0,path.lastIndexOf("/"))); } while(path && !groups.has(path));
+    add(buckets,path,item);
+  }
+  function leaf(l) {
+    const price=offers.get(l.item);
+    return div("leaf",
+      div("item",div("flex",l.position && traceLink(l.position,l.details?.ref),traceLink(l.item,l.sku || l.item)),
+        l.role || badge("Missing role","warn"),mono(l.path),
+        l.alternatives.length>0 && small("Alternatives only · "+l.alternatives.join(", "))),
+      div("qty",el("b","","× "+amount(l.quantity)),div("flex",unitCost(price),small("each"))));
+  }
+  function children(path,depth=0) {
+    const rows=buckets.get(path)||[];
+    return chunk(rows,row=>{
+      if(!row.pin) return leaf(row);
+      const group=el("details","branch",
+        el("summary","",div("item",el("b","",label(row.pin)),mono(row.path),
+          small(amount(row.each)+" per parent · "+row.pin)),
+          div("qty",el("b","","× "+amount(row.quantity)),mono(money(row.installed_cost)),
+            row.unpriced.length>0 && badge("Partial","warn"))));
+      function expand() {
+        if (group.open && group.childElementCount===1) {
+          group.append(div(depth<3?"children":"",children(row.path,depth+1)));
+        }
+      }
+      group.ontoggle=expand;
+      if(lines.length<=100 && depth<3) { group.open=true; expand(); }
+      return group;
+    });
+  }
+  const input=el("input");
+  input.type="search";
+  input.placeholder="Filter by path, part, role or position";
+  input.setAttribute("aria-label","Filter assembly");
+  const tree=children("");
+  const filtered=div("");
+  input.oninput=()=>{
+    const query=input.value.trim().toLowerCase();
+    tree.hidden=!!query;
+    if (!query) { filtered.replaceChildren(); return; }
+    const matches=lines.filter(x=>[x.path,x.item,x.sku,x.role,x.position].join(" ").toLowerCase().includes(query));
+    filtered.replaceChildren(div("row",small(countOf(matches.length,"matching path")+". Totals include all paths.")),chunk(matches,leaf));
+  };
+  return div("",lines.length>10 && div("filter",input),tree,filtered);
+}
+function purchasing() {
+  return div("",div("row flex",bill.stock ? "On hand from "+bill.stock : "No stock applied.",small("Order packs apply to the whole selection.")),
+    chunk(bill.totals,o=>div("buy",
+      div("item",div("flex",traceLink(o.item,o.sku || o.item),mono(o.item)),small(o.origin)),
+      div("counts",note("Installed",amount(o.installed)), note("On hand",o.on_hand??"—"),note("Pack",o.pack),
+        note("To buy",el("b","",amount(o.to_buy))),note("Per unit",unitCost(o))))));
+}
+function observed() {
+  const b=bill.built;
+  const diffs=new Map(b.deviations.map(x=>[x.path,x]));
+  return div("",div("row flex",mono(b.pin),small("Serial "+b.serial),
+    badge(countOf(b.deviations.length,"deviation"),diffs.size?"warn":""),
+    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":"")),
+    chunk(b.items,x=>{
+      const dev=diffs.get(x.path);
+      return div("row",div("flex",mono(x.path),b.extra.includes(x.path) && badge("Extra","warn")),
+        div("flex",traceLink(x.item),el("b","","× "+x.qty),x.lot && small("Lot "+x.lot)),
+        dev && div("flex",badge("Deviation","warn"),small("Planned"),traceLink(dev.planned_item),small("× "+amount(dev.planned_qty))));
+    }),b.unrecorded.length>0 && facts("Unrecorded paths",chunk(b.unrecorded,p=>div("row",mono(p)))));
+}
+function showBOM() {
+  const root=$("#bom");
+  if(!bill) {
+    const message=report.bill_error?.message || (configuration?"No bill is selected for this configuration.":"Export a configuration to see its bill.");
+    root.append(panel("Bill of materials",null,div("blank",message)));
+    return;
+  }
+  const price=(title,sums)=>div("total",small(title),el("strong","",Object.keys(sums).length ? Object.entries(sums).map(([k,v])=>div("",k+" "+amount(v))) : "Unknown"));
+  root.append(div("panel",
+    div("bill-head",heading("Bill of materials"),div("flex",traceLink(bill.bom),bill.estimated && badge("Estimate","warn"))),
+    div("prices",price("Installed cost",bill.installed_cost),price("Cost to buy",bill.purchase_cost)),
+    bill.unpriced.length>0 && div("hint",el("b","","Partial costs. Missing prices for "+countOf(bill.unpriced.length,"item")+"."),
+      div("flex",bill.unpriced.slice(0,8).map(p=>traceLink(p)),bill.unpriced.length>8 && small("See Purchase for all items.")))));
+  const picker=div("switch"),body=div("");
+  function option(name,count,make) {
+    let content;
+    const b=button("",()=>{
+      for(const sibling of picker.children) sibling.setAttribute("aria-pressed",String(sibling===b));
+      content??=make();
+      body.replaceChildren(content);
+    },name,el("span","count",count));
+    picker.append(b);
+  }
+  option("Assembly",lines.length,assembly);
+  option("Purchase",bill.totals.length,purchasing);
+  if(bill.built) option("As built",bill.built.items.length,observed);
+  picker.firstChild.click();
+  root.append(div("panel",picker,body));
+}
+function showActivity() {
+  const root=$("#activity");
+  if(!activity) {
+    root.append(panel("Local activity",null,div("blank","This snapshot omits recent activity. Include it with ",
+      mono("--activity"),". ",button("link",()=>$("#refresh").click(),"Refresh instructions"))));
+    return;
+  }
+  const tone=key=>({open:"bad",resolved:"good",pass:"good",fail:"bad"})[key]||"warn";
+  root.append(div("hint","Across this checkout · Recording "+activity.recording+" · "+activity.matched+" retained attempts.",
+    activity.invalid>0 && div("",activity.invalid+" unreadable entries."),
+    div("","Status follows comparable attempts in local history. Use Review for this selection.")));
+  if(activity.issues.length) root.append(panel("Recorded issues",activity.issues.length,
+    chunk(activity.issues,i=>div("issue",mono(i.code),small("× "+i.count),badge(i.status,tone(i.status))))));
+  const recent=[...activity.events].reverse();
+  root.append(panel("Recent checks",recent.length,
+    recent.length ? chunk(recent,r=>div("run",
+      div("flex",el("b","",r.operation),small(r.time ? new Date(r.time).toISOString().slice(0,19).replace("T"," ")+" UTC" : "Time unavailable"),
+        r.duration_ms!=null && small(r.duration_ms+" ms"),badge(r.outcome,tone(r.outcome))),
+      r.codes.length>0 && mono(r.codes.join(", ")))) :
+      div("blank","No local checks were available when this report was generated.")));
+}
+
+const tabs={review:showReview,bom:showBOM,activity:showActivity};
+function navigate(view) {
+  for(const [name,render] of Object.entries(tabs)) {
+    const link=$("#"+name+"-tab"),root=$("#"+name);
+    root.hidden=name!==view;
+    link.removeAttribute("aria-current");
+    if (name===view) {
+      link.setAttribute("aria-current","page");
+      if(!root.childElementCount) render();
+    }
+  }
+}
+for(const name in tabs) $("#"+name+"-tab").onclick=()=>navigate(name);
+
+const query=$("#query"), search=$("#search");
+function matches() {
+  const q=query.value.trim().toLowerCase();
+  const perfect=[],partial=[];
+  for(const [key,n] of [...records,...positions]) {
+    const names=[key,n.sku,n.ref,n.ref && key.replace(/@\d+:/,":")].filter(Boolean).map(s=>s.toLowerCase());
+    if(names.includes(q)) perfect.push(key);
+    else if(!q || [...names,n.title,n.kind,n.read?.path,...(n.sources||[]),...(n.outputs||[]),
+      ...Object.values(n.pins||{})].join(" ").toLowerCase().includes(q)) partial.push(key);
+  }
+  const found=[...perfect,...partial];
+  const box=chunk(found,p=>{
+    const row=entry(p);
+    row.onclick=()=>{ search.close(); inspect(p); };
+    return row;
+  },20);
+  $("#matches").replaceChildren(found.length?box:div("blank","No matching record or position."));
+  $("#matches").scrollTop=0;
+}
+$("#find").onclick=()=>{
+  query.value="";
+  matches();
+  search.showModal();
+  query.focus();
+};
+query.oninput=matches;
+query.onkeydown=e=>{if(e.key==="Enter") $("#matches .entry")?.click();};
+document.addEventListener("keydown",event=>{
+  if(event.key==="/" && !event.target.matches?.("input") && !event.metaKey && !event.ctrlKey && !$("dialog[open]")) {
+    event.preventDefault();
+    $("#find").click();
+  }
+});
+for(const dialog of document.querySelectorAll("dialog")) {
+  const close=dialog.querySelector(".close");
+  if(close) close.onclick=()=>dialog.close();
+}
+
+const snapshot=document.body.dataset.snapshot;
+const refresh=["engtrace report",configuration,check.base && "--base "+check.base,
+  check.mode==="incremental" && "--incremental",bill?.stock && "--stock "+bill.stock,
+  bill?.built && "--built "+bill.built.pin,activity && "--activity","--output report.html"];
+$("#stamp").textContent=snapshot.slice(0,10);
+$("#digest").textContent=snapshot;
+$("#command").textContent=refresh.filter(Boolean).join(" ");
+$("#refresh-note").textContent=(configuration?"The command keeps the exact revision. Use the ID without @revision for the latest selection. ":"")+
+  (activity?"Activity includes local outcomes and issue codes.":"Add --activity for recent local outcomes and issue codes.");
+$("#refresh").onclick=()=>$("#help").showModal();
+
+const pass=!diagnostics.length;
+const deferred=check.deferred?.length||0;
+const title=selected?.title || "Working register";
+document.title=title+" · "+report.project+" · Engineering Trace";
+$("#project").textContent=report.project;
+$("#scope").textContent=configuration?"Configuration":check.mode==="incremental"?"Incremental coverage":"Working coverage";
+$("h1").textContent=title;
+const caption=$("#subtitle");
+if(selected) caption.append(mono(configuration),badge(selected.state,selected.state==="draft"?"warn":""));
+if(selected?.variant) caption.append(small("Variant "+selected.variant));
+if(check.base) caption.append(mono("Base "+check.base.slice(0,10)));
+caption.append(small(countOf(check.pins.length,"record")));
+const status=pass?(deferred?"Legacy gaps deferred":configuration?"Trace check passed":"Working check passed"):"Review required";
+const tone=pass?(deferred?"warn":"good"):"bad";
+$("#verdict").append(div("status "+tone,el("span","mark",pass&&!deferred?"✓":"!"),status),
+  small(countOf(diagnostics.length,"finding")+" · "+pending.size+" affected"+(deferred?" · "+deferred+" deferred":"")));
+$("#version").textContent="engtrace "+report.version;
+navigate("review");
+const issue=diagnostics.find(d=>d.pin && ["stale","changed","missing"].includes(d.code)) || diagnostics.find(d=>d.pin);
+inspect(issue?.pin || check.matrix[0]?.requirement || configuration || check.pins[0],false,false);

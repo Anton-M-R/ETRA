@@ -142,6 +142,8 @@ enum Action {
     },
     /// Read decision questions, objectives and assumptions for a configuration.
     Review { config: String },
+    /// Export the current check and its supporting records as one offline HTML file.
+    Report(engtrace::report::Report),
     /// Record an explicit check. Run the program after -- in the project directory.
     Run(engtrace::runner::Run),
     /// Inspect source coverage and review needs. Select a configuration for a release check.
@@ -334,6 +336,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             Graph::new(&store, config.as_deref())?.query("graph", key.as_deref())?
         }
         Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
+        Action::Report(options) => return options.write(&store),
         Action::Run(run) => {
             // Install process-wide handlers only in the single-command CLI.
             static STOP: AtomicBool = AtomicBool::new(false);

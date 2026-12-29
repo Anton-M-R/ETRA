@@ -51,6 +51,7 @@ fn globs<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> {
 }
 
 pub struct Policy {
+    pub(crate) name: String,
     include: GlobSet,
     ignore: GlobSet,
     roots: Vec<PathBuf>,
@@ -83,6 +84,7 @@ impl Policy {
             })
             .collect();
         Ok(Self {
+            name: text(data, "name").to_owned(),
             digest: digest(&crate::json::encode(data)),
             include: globs(control)?,
             ignore: globs(ignore.iter().copied())?,

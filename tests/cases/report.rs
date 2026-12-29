@@ -1,0 +1,281 @@
+//! Exercise the exported document through the installed command.
+use crate::support::{examples::bench, *};
+
+fn payload(path: &Path) -> Value {
+    let html = fs::read_to_string(path).unwrap();
+    let data = html
+        .split_once(r#"<script id="snapshot" type="application/json">"#)
+        .unwrap()
+        .1;
+    serde_json::from_str(data.split_once("</script>").unwrap().0).unwrap()
+}
+
+#[test]
+fn the_export_uses_the_same_checks_review_and_nested_bill_including_failures() {
+    let p = bench();
+    let path = p.root.join("report.html");
+    let args = [
+        "report",
+        "kit",
+        "--base",
+        "HEAD",
+        "--output",
+        path.to_str().unwrap(),
+    ];
+    let reply = p.ok(&args);
+    assert_eq!(reply["configuration"], "kit@1");
+    assert_eq!(reply["snapshot"].as_str().unwrap().len(), 64);
+    let first = fs::read(&path).unwrap();
+    assert_eq!(p.ok(&args), reply);
+    assert_eq!(fs::read(&path).unwrap(), first);
+    let model = payload(&path);
+    assert_eq!(model["project"], "Bench");
+    assert_eq!(
+        model["check"],
+        p.ok(&["check", "--config", "kit", "--base", "HEAD"])
+    );
+    assert_eq!(model["graph"], p.ok(&["graph", "--config", "kit"]));
+    assert_eq!(model["review"], p.ok(&["review", "kit"]));
+    assert_eq!(model["bill"], p.ok(&["bom", "kit"]));
+    assert_eq!(model["branches"]["reader"]["pin"], "populated@1");
+    assert_eq!(
+        model["branches"]["reader"]["installed_cost"],
+        json!({"EUR":"5"})
+    );
+    assert!(
+        model["related"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["pin"] == "buffer@1" && n["state"] == "draft")
+    );
+    assert!(model["activity"].is_null());
+    p.write("mechanical/interface.json", "{}");
+    let check = p.fail(&["check", "--config", "kit", "--base", "HEAD"], 1);
+    let failed = p.fail(&args, 1);
+    assert_ne!(failed["data"]["snapshot"], reply["snapshot"]);
+    assert_eq!(failed["diagnostics"], check["diagnostics"]);
+    let changed = payload(&path);
+    assert_eq!(changed["check"], check["data"]);
+    assert_eq!(changed["diagnostics"], check["diagnostics"]);
+    assert!(strings(&changed["check"]["needs_review"]).contains("cover@1"));
+    assert!(!strings(&changed["check"]["needs_review"]).contains("board@1"));
+    p.ok(&["verify", "baseline"]);
+}
+
+#[test]
+fn a_new_register_and_partial_adoption_are_inspectable_without_a_selection() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    p.write("design/old.c", "void f(void){}");
+    let base = p.commit("Before adoption");
+    p.init();
+    let dest = p.root.join("view.html");
+    let args = ["report", "--output", dest.to_str().unwrap()];
+    let report = p.fail(&args, 1);
+    assert_eq!(codes(&report), BTreeSet::from(["uncovered", "empty"]));
+    let model = payload(&dest);
+    assert_eq!(model["graph"]["nodes"], json!([]));
+    assert!(model["configuration"].is_null() && model["bill"].is_null());
+    p.draft("optics", "need", "Read a fiducial", json!({}));
+    p.ok(&[&args[..], &["--incremental", "--base", &base]].concat());
+    let data = payload(&dest);
+    assert_eq!(data["check"]["mode"], "incremental");
+    assert_eq!(data["check"]["deferred"], json!(["design/old.c"]));
+    assert_eq!(data["check"]["drafts"], json!(["optics@1"]));
+}
+
+#[test]
+fn a_report_never_echoes_local_output_or_turns_project_text_into_markup() {
+    let p = Project::new();
+    let mut config = software(&p);
+    p.ok(&[
+        "--actor",
+        "private-person",
+        "run",
+        "--test",
+        "digits@1",
+        "--subject",
+        "firmware@1",
+        "--id",
+        "executed",
+        "--tool",
+        "PRIVATE_TOOL",
+        "--capture-stdout",
+        "--local-output",
+        "--reviewed-by",
+        "PRIVATE_REVIEWER",
+        "--",
+        "sh",
+        "-c",
+        "echo PRIVATE_OBSERVATION;echo PRIVATE_STDERR >&2",
+    ]);
+    config["evidence"] = json!(["executed@1"]);
+    let hostile = r#"</script><img src=x onerror=alert(1)>&"#;
+    p.save("unit", "configuration", hostile, config);
+    p.ok(&["check", "--config", "unit"]);
+    p.fail(
+        &[
+            "run",
+            "--id",
+            "not-run",
+            "--tool",
+            "unavailable",
+            "--test",
+            "digits@1",
+            "--subject",
+            "firmware@1",
+            "--",
+            "no-such-test-tool",
+        ],
+        2,
+    );
+    let dest = p.root.join("view.html");
+    let command = ["report", "unit", "--output", dest.to_str().unwrap()];
+    p.ok(&command);
+    assert!(payload(&dest)["activity"].is_null());
+    p.ok(&[&command[..], &["--activity"]].concat());
+    let html = fs::read_to_string(&dest).unwrap();
+    for forbidden in [
+        hostile,
+        "<img src=x",
+        "PRIVATE_",
+        "private-person",
+        "no-such-test-tool",
+        p.root.to_str().unwrap(),
+    ] {
+        assert!(!html.contains(forbidden), "present: {forbidden}");
+    }
+    assert!(html.contains("default-src 'none'") && html.contains("script-src 'sha256-"));
+    let data = payload(&dest);
+    assert!(data["bill"].is_null());
+    assert!(
+        data["graph"]["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["title"] == hostile)
+    );
+    let events = data["activity"]["events"].as_array().unwrap();
+    assert_eq!(events.len(), 3);
+    assert_eq!(events[0]["operation"], "run");
+    assert_eq!(events[1]["operation"], "check");
+    assert_eq!(events[1]["outcome"], "pass");
+    assert_eq!(events[2]["outcome"], "skipped");
+    assert_eq!(events[2]["codes"], json!(["skipped"]));
+    assert!(events.iter().all(|e| e.as_object().unwrap().len() == 5));
+    assert_eq!(data["activity"]["issues"][0]["status"], "unknown");
+}
+
+#[test]
+fn guard_the_register_sources_and_unrelated_files_before_an_atomic_refresh() {
+    let p = Project::new();
+    let config = software(&p);
+    p.save("unit", "configuration", "Test", config);
+    let dest = p.root.join("output.html");
+    let args = ["report", "unit", "--output", dest.to_str().unwrap()];
+    p.ok(&args);
+    let original = fs::read(&dest).unwrap();
+    p.fail(
+        &["report", "missing", "--output", dest.to_str().unwrap()],
+        2,
+    );
+    assert_eq!(fs::read(&dest).unwrap(), original);
+    let other = p.write("user.html", "An unrelated page");
+    p.fail(&["report", "unit", "--output", other.to_str().unwrap()], 2);
+    assert_eq!(fs::read_to_string(&other).unwrap(), "An unrelated page");
+    for relative in [
+        ".engtrace/report.html",
+        ".engtrace/records/notes.html",
+        "design/check.html",
+    ] {
+        let path = p.root.join(relative);
+        p.fail(&["report", "unit", "--output", path.to_str().unwrap()], 2);
+        assert!(!path.exists());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(fs::metadata(&dest).unwrap().permissions().mode() & 0o077, 0);
+        let link = p.root.join("again.html");
+        std::os::unix::fs::symlink(&dest, &link).unwrap();
+        p.fail(&["report", "unit", "--output", link.to_str().unwrap()], 2);
+        assert!(link.is_symlink());
+    }
+    p.draft(
+        "copy",
+        "software",
+        "Existing linked page",
+        json!({"uses":["read@1"],"sources":["output.html"]}),
+    );
+    p.fail(&args, 2);
+    assert_eq!(fs::read(&dest).unwrap(), original);
+    let alias = p.root.join("OUTPUT.html");
+    if alias.is_file() {
+        p.fail(&["report", "unit", "--output", alias.to_str().unwrap()], 2);
+        assert_eq!(fs::read(&dest).unwrap(), original);
+    }
+    p.ok(&["check", "--config", "unit"]);
+}
+
+#[test]
+fn report_keeps_ranges_stock_pack_sizes_and_observed_quantities_separate() {
+    let p = super::bom::fasteners();
+    p.save("sheet", "part", "Unpriced sheet", json!({"sku":"SHOP"}));
+    p.save(
+        "shelf",
+        "stock",
+        "Bin A",
+        json!({"origin":"Today","items":[{"item":"screw@1","qty":6}]}),
+    );
+    let mut bill = p.edit("pair");
+    bill["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"slot":"skin","item":"sheet@1","role":"Cover the panel"}));
+    p.review(bill);
+    p.ok(&["repin", "--replace", "pair@1=pair@2", "full@1"]);
+    p.revise("kit", json!({"variant":"blue","roots":["full@2"]}));
+    p.save("built","build","Partial",json!({"configuration":"kit@2","origin":"Build log","serial":"L1","items":[{"path":"panels/edge","item":"screw@1","qty":4}]}));
+    let out = p.root.join("estimate.html");
+    let args = ["--stock", "shelf", "--built", "built"];
+    p.fail(
+        &[
+            &["report", "kit", "--output", out.to_str().unwrap()][..],
+            &args,
+        ]
+        .concat(),
+        1,
+    );
+    let snap = payload(&out);
+    assert_eq!(snap["bill"], p.ok(&[&["bom", "kit"][..], &args].concat()));
+    assert_eq!(
+        snap["bill"]["purchase_cost"],
+        json!({"EUR":"0.55","USD":["1.00","5.00"]})
+    );
+    assert_eq!(snap["branches"]["panels"]["quantity"], 2);
+    assert_eq!(
+        snap["branches"]["panels"]["installed_cost"],
+        json!({"EUR":"0.66"})
+    );
+    assert_eq!(snap["branches"]["panels"]["unpriced"], json!(["sheet@1"]));
+    assert_eq!(snap["bill"]["built"]["deviations"][0]["planned_qty"], 6);
+    let old = fs::read(&out).unwrap();
+    p.fail(
+        &[
+            "report",
+            "kit",
+            "--output",
+            out.to_str().unwrap(),
+            "--stock",
+            "unknown",
+        ],
+        2,
+    );
+    assert_eq!(fs::read(&out).unwrap(), old);
+    p.revise("kit", json!({"variant":"obsolete"}));
+    let missing = p.fail(&["report", "kit", "--output", out.to_str().unwrap()], 1);
+    assert!(codes(&missing).contains("variant"));
+    assert!(payload(&out)["bill"].is_null());
+    assert!(payload(&out)["bill_error"]["message"].is_string());
+}

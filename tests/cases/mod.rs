@@ -12,6 +12,7 @@ mod protocol;
 mod purpose;
 mod release;
 mod repin;
+mod report;
 mod retests;
 mod reviews;
 mod runner;

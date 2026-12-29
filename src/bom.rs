@@ -49,7 +49,14 @@ struct Expansion {
     designs: Pins,
 }
 
-fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<Expansion> {
+pub(crate) type Branches = BTreeMap<String, Value>;
+
+fn flatten(
+    graph: &Graph,
+    root: &str,
+    variant: Option<&str>,
+    mut branches: Option<&mut Branches>,
+) -> Result<Expansion> {
     let mut pending = vec![(root.to_owned(), String::new(), [1u64, 1])];
     let (mut lines, mut omissions) = (Vec::new(), Vec::new());
     let mut designs = Pins::new();
@@ -76,6 +83,12 @@ fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<Expansion
             let item = text(row, "item");
             let part = graph.spec(item);
             if part["kind"] == "bom" {
+                if let Some(tree) = branches.as_mut() {
+                    tree.insert(
+                        slot.clone(),
+                        json!({"pin":item,"each":compact(each),"quantity":compact(quantity)}),
+                    );
+                }
                 pending.push((item.to_owned(), slot + "/", quantity));
                 continue;
             }
@@ -190,7 +203,12 @@ fn money(costs: BTreeMap<&str, [Decimal; 2]>) -> Value {
 }
 
 /// Total each exact item. Stock serves every revision of the same physical part, but only once.
-fn rollup(graph: &Graph, lines: &[Line], stock: Option<&str>, reprice: bool) -> Result<Value> {
+fn rollup<'a>(
+    graph: &Graph,
+    lines: impl IntoIterator<Item = &'a Line>,
+    stock: Option<&str>,
+    reprice: bool,
+) -> Result<Value> {
     let mut amounts: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
     for line in lines {
         let amount = amounts.entry(&line.item).or_default();
@@ -343,20 +361,41 @@ fn observed(graph: &Graph, lines: &[Line], pin: &str) -> Result<Value> {
     }))
 }
 
-pub fn bill(
+pub(crate) fn bill(
     graph: &Graph,
     root: &str,
     variant: Option<&str>,
     stock: Option<&str>,
     built: Option<&str>,
     reprice: bool,
+    mut branches: Option<&mut Branches>,
 ) -> Result<Value> {
     let Expansion {
         lines,
         omissions,
         designs,
-    } = flatten(graph, root, variant)?;
+    } = flatten(graph, root, variant, branches.as_deref_mut())?;
     let mut result = rollup(graph, &lines, stock, reprice)?;
+    // Branches are a display aid only. Stock and order packs apply once at the root.
+    if let Some(tree) = branches {
+        let mut contents = BTreeMap::<&str, Vec<&Line>>::new();
+        for line in &lines {
+            for (end, _) in line.path.match_indices('/') {
+                contents.entry(&line.path[..end]).or_default().push(line);
+            }
+        }
+        for (path, branch) in tree {
+            let mut subtotal = rollup(
+                graph,
+                contents.remove(path.as_str()).unwrap_or_default(),
+                None,
+                reprice,
+            )?;
+            for key in ["installed_cost", "unpriced"] {
+                branch[key] = subtotal[key].take();
+            }
+        }
+    }
     if let Some(pin) = built {
         result["built"] = observed(graph, &lines, pin)?;
     }

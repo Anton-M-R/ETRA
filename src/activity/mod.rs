@@ -310,3 +310,60 @@ impl Event {
         let _ = self.location.write(&mut self.row, group, self.started);
     }
 }
+
+/// An export can leave this checkout. Only include timing, outcomes and issue codes.
+pub(crate) fn report(store: &Store) -> Value {
+    use crate::fields::items;
+    use std::collections::BTreeMap;
+
+    fn code(row: &Value) -> &str {
+        let name = text(row, "code");
+        if (1..=64).contains(&name.len())
+            && name.bytes().all(|b| b.is_ascii_lowercase() || b == b'-')
+        {
+            name
+        } else {
+            "other"
+        }
+    }
+
+    let history = Location::at(&store.root).read();
+    let attempts: Vec<_> = history
+        .events
+        .iter()
+        .filter(|row| {
+            matches!(
+                text(row, "operation"),
+                "check" | "run" | "verify" | "release"
+            )
+        })
+        .collect();
+    let mut events = Vec::new();
+    for row in attempts.iter().skip(attempts.len().saturating_sub(50)) {
+        let time = OffsetDateTime::parse(text(row, "time"), &Rfc3339)
+            .ok()
+            .and_then(|t| t.format(&Rfc3339).ok());
+        let outcome = match text(row, "outcome") {
+            name @ ("ok" | "pass" | "fail" | "error" | "skipped" | "timeout" | "stale"
+            | "started" | "interrupted") => name,
+            _ => "unknown",
+        };
+        let codes: BTreeSet<_> = items(row, "diagnostics").iter().map(code).collect();
+        events.push(json!({
+            "operation":row["operation"], "time":time, "outcome":outcome,
+            "duration_ms":row["duration_ms"].as_u64(), "codes":codes,
+        }));
+    }
+    let findings = findings::list(&history.events, Some(store), history.invalid);
+    let mut counts = BTreeMap::new();
+    for issue in &findings {
+        *counts
+            .entry((text(issue, "status"), code(issue)))
+            .or_insert(0usize) += 1;
+    }
+    let issues: Vec<_> = counts
+        .into_iter()
+        .map(|((status, code), count)| json!({"status":status,"code":code,"count":count}))
+        .collect();
+    json!({"recording":history.status,"invalid":history.invalid,"matched":attempts.len(),"events":events,"issues":issues})
+}
