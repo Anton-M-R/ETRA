@@ -2,7 +2,7 @@
 use super::{bounded, configuration, configurations};
 use crate::electronics;
 use crate::error::{Result, ensure};
-use crate::fields::{names, text};
+use crate::fields::text;
 use crate::graph::{Graph, Pins};
 use crate::store::Store;
 use clap::Args;
@@ -30,17 +30,10 @@ struct Selection {
 }
 
 fn selection(graph: Graph) -> Selection {
-    let pin = graph.config.expect("selected graph");
-    let others = names(&graph.store.specs[&pin], "decisions")
-        .flat_map(|d| {
-            let spec = &graph.store.specs[d];
-            names(spec, "options")
-                .filter(|p| *p != text(spec, "choice"))
-                .map(String::from)
-        })
-        .collect();
+    let pin = graph.config.as_deref().expect("selected graph");
+    let others = super::other_options(&graph, pin);
     Selection {
-        pin,
+        pin: pin.to_owned(),
         active: graph.active,
         others,
     }

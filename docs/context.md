@@ -19,7 +19,7 @@ engtrace context cover --config kit@1
 
 `find` matches any term as a case-insensitive substring. It searches IDs, titles, reasons, criteria, goals, parameter names, source paths, SKUs, references, nets and component values. More terms and exact matches rank first. A single project-relative path can also return `path.owners` or a coverage gap. A binding identifies a source. The configuration check tests whether the saved values still match.
 
-The default search includes current records, the latest reviewed and working configurations, their inputs and the other proposals in their decisions. Use `find WORDS --config CONFIG@REV` for one selection, including an older pin. Use `releases` or `history ID` to go further back. If there is no configuration yet, use `why ID`, `impact ID_OR_PATH` and `check` for the working design.
+The default search includes current records, the latest reviewed and working configurations, their inputs and the alternatives in their decisions and active bill lines. Use `find WORDS --config CONFIG@REV` for one selection, including an older pin. Use `releases` or `history ID` to go further back. If there is no configuration yet, use `why ID`, `impact ID_OR_PATH` and `check` for the working design.
 
 ## Read the briefing
 
@@ -45,7 +45,11 @@ engtrace context film --config kit@1 --cost
 
 For R1 the installed subtotal covers one resistor. The order total includes both uses of the same item. The part view keeps the two roles separate. `cost.lines` gives the matching assembly paths. `cost.installed_cost` is their subtotal by currency. Check `estimated`, `unpriced` and `status`. An empty match or an unpriced part leaves a gap.
 
-`cost.configuration_totals` covers all uses of each matched item in the configuration. Pack rounding and stock apply there once. `alternatives` and `newer_offer` are separate from installed prices. Review `counts` and their origin. Only `--stock ID@REV` applies a count. A count makes no reservation. Use `bom CONFIG --built PIN` for a recorded build.
+`cost.configuration_totals` covers all uses of each matched item in the configuration. Pack rounding and stock apply there once. Review `counts` and their origin. Only `--stock ID@REV` applies a count. A count makes no reservation. Use `bom CONFIG --built PIN` for a recorded build.
+
+Look for `newer_offer`. Use `engtrace bom CONFIG --stock PIN --reprice` to apply the latest reviewed equivalent offers. An offer can change price, pack, currency or origin. The physical fields and source hashes must still match. The same SKU alone is insufficient.
+
+Use `alternative_for` to find the bill, slot and installed item when you start from a substitute. Check the position and limits there. `cost.alternatives` and `cost.alternative_counts` stay separate from the totals. A listed alternative can still lack qualification. The configuration check covers the selected inputs. Recheck the sources and evidence for a candidate before adopting it.
 
 ## Output and limits
 

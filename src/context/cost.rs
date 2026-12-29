@@ -17,7 +17,10 @@ fn offer(g: &Graph, pin: &str) -> Value {
     entry
 }
 
-fn counts(g: &Graph, parts: &Pins, applied: Option<&str>) -> Vec<Value> {
+fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<Value> {
+    if parts.is_empty() {
+        return Vec::new();
+    }
     let mut ids = BTreeMap::new();
     for pin in parts {
         ids.entry(text(g.spec(pin), "id"))
@@ -30,12 +33,12 @@ fn counts(g: &Graph, parts: &Pins, applied: Option<&str>) -> Vec<Value> {
         .filter(|p| g.spec(p)["kind"] == "stock")
         .cloned()
         .collect();
-    if let Some(key) = applied {
+    if let Some(key) = stock {
         keys.insert(key.into());
     }
     let mut rows = Vec::new();
     for pin in keys {
-        let used = applied == Some(pin.as_str());
+        let used = installed && stock == Some(pin.as_str());
         let matches: Vec<_> = items(g.spec(&pin), "items")
             .iter()
             .filter(|row| {
@@ -51,7 +54,7 @@ fn counts(g: &Graph, parts: &Pins, applied: Option<&str>) -> Vec<Value> {
             rows.push(row);
         }
     }
-    rows.sort_by_key(|r| r["applied"] != true);
+    rows.sort_by_key(|r| r["pin"].as_str() != stock);
     rows
 }
 
@@ -122,11 +125,14 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
         .cloned()
         .collect();
     let parts: Pins = lines.iter().map(|r| text(r, "item").to_owned()).collect();
-    let options: Pins = lines
+    let mut options: Pins = lines
         .iter()
         .flat_map(|r| names(r, "alternatives"))
         .map(str::to_owned)
         .collect();
+    if kind == "part" && !f.alternative_for.is_empty() {
+        options.insert(f.pin.clone());
+    }
     let other: Vec<_> = options.iter().map(|p| offer(g, p)).collect();
     let mut totals: Vec<_> = items(&bill, "totals")
         .iter()
@@ -143,17 +149,20 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
     let mut subtotal = bom::subtotal(g, &lines)?;
     let status = if !lines.is_empty() {
         "matched"
+    } else if !f.alternative_for.is_empty() {
+        "alternative"
     } else if omissions.is_empty() {
         "no-match"
     } else {
         "omitted"
     };
-    let counts = counts(g, &parts, bill["stock"].as_str());
+    let alternative_counts = counts(g, &options, bill["stock"].as_str(), false);
+    let counts = counts(g, &parts, bill["stock"].as_str(), true);
     Ok(
         json!({"status":status,"bill":bill["bom"],"variant":bill["variant"],
         "lines":lines,"installed_cost":subtotal["installed_cost"].take(),"estimated":subtotal["estimated"],
         "unpriced":subtotal["unpriced"],"omissions":omissions,"alternatives":other,
-        "configuration_totals":totals,"counts":counts,"stock":bill["stock"].take(),
-        "scope":"Installed subtotal for matched paths. Order quantities include all uses of these items in the configuration. Counts are observations, not reservations."}),
+        "configuration_totals":totals,"counts":counts,"stock":bill["stock"].take(),"alternative_counts":alternative_counts,
+        "scope":"Installed subtotal for matched paths. Order quantities include all uses of these items in the configuration. A stock count makes no reservation. Alternatives have no effect on totals."}),
     )
 }

@@ -6,8 +6,9 @@ If your team adopts Engineering Trace, copy the relevant lines below into `AGENT
 
 - Start at the engineering index and `.engtrace/project.json`. Without a register, inventory the native sources, generators, outputs and checks. Agree on coverage before initialization or migration.
 - Before edits, check the working tree. Preserve unrelated work. Use `engtrace find WORDS` for candidate records and configurations. Check `engtrace releases` and verify the relevant baseline with `engtrace verify NAME`. A newer revision can be a draft.
-- Read `engtrace context KEY --config ID@REV`. Use `SCHEMATIC@REV:REF` for a position. Add `--cost` for purchasing and `--stock PIN` only for an applicable count. Inspect diagnostics, `omitted` counts and earlier trials in `outside`. Resolve ambiguous targets before edits.
-- Follow exact links with `why`, `show` and `engtrace impact ID_OR_PATH` across configurations. Check the actual sources and evidence. A missing link leaves the effect unknown.
+- Read `engtrace --compact context KEY --config ID@REV`. Use `SCHEMATIC@REV:REF` for a position. Inspect diagnostics, `omitted` counts and earlier trials in `outside`. Resolve ambiguous targets before edits.
+- Check the controlling sources and evidence. Use `show PIN` for missing details. Use `impact ID_OR_PATH` across configurations. Avoid a full inventory when the briefing answers the question. A missing link leaves the effect unknown.
+- For cost, add `--cost` and use `--stock PIN` only for an applicable count. Check alternatives separately. Use `bom CONFIG --stock PIN --reprice` for current offers. A shared SKU alone cannot establish equivalence.
 - Separate functions, measurable qualities, constraints, preferences and assumptions. For a consequential choice, explain what fails without it, whether existing work suffices and whether a simpler solution removes the need.
 - Read values from the controlling source. Share a reason across equivalent items. Keep distinct positions, roles, pins and critical limits. Leave incidental geometry in the model.
 - Propose drafts. Preserve `base` from `edit` and pin exact inputs. Reconcile concurrent edits. Only a configuration selects a proposal through a decision. Never rewrite saved records or assume review authority.

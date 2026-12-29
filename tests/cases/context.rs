@@ -727,3 +727,93 @@ fn the_part_brief_shows_limits_at_each_use_before_a_substitution() {
         2
     );
 }
+
+#[test]
+fn an_alternative_links_back_to_its_own_slots_and_counts_without_being_installed() {
+    let p = bench();
+    p.save(
+        "spare",
+        "part",
+        "Economy reel",
+        json!({
+            "sku":"E5","unit_cost":"0.02","pack":10,"currency":"EUR","origin":"Quote"
+        }),
+    );
+    p.save(
+        "stock",
+        "stock",
+        "Lot allocation",
+        json!({
+            "origin":"Stockroom","items":[{"item":"film@1","qty":1},{"item":"spare@1","qty":4}]
+        }),
+    );
+    let mut card = p.edit("populated");
+    card["variants"] = json!(["bench", "lab"]);
+    card["lines"][1]["variants"] = json!(["bench"]);
+    card["lines"][1]["alternatives"] = json!(["spare@1"]);
+    card["lines"].as_array_mut().unwrap().push(json!({
+        "item":"film@1","slot":"lab-R2","position":"circuit@1:R2","variants":["lab"]
+    }));
+    p.review(card);
+    let mut top = p.edit("materials");
+    top["lines"][0]["item"] = json!("populated@2");
+    p.review(top);
+    p.revise("kit", json!({"roots":["materials@2"]}));
+    let mut lab = p.edit("kit");
+    lab["id"] = json!("lab");
+    lab["variant"] = json!("lab");
+    lab.as_object_mut().unwrap().remove("base");
+    p.review(lab);
+    let search = p.ok(&["find", "E5", "--config", "kit"]);
+    let hit = &search["matches"][0];
+    assert_eq!(hit["key"], "spare@1");
+    assert_eq!(hit["in_configurations"], json!([]));
+    assert_eq!(hit["other_option_in"], json!(["kit@2"]));
+    assert_eq!(
+        p.ok(&["find", "E5", "--config", "lab"])["matches"],
+        json!([])
+    );
+    let out = p.fail(
+        &["context", "spare", "--config", "kit", "--stock", "stock"],
+        1,
+    );
+    let d = &out["data"];
+    assert_eq!(d["target"]["selection"], "other-option");
+    assert_eq!(d["alternative_for"][0]["source"], "populated@2");
+    assert_eq!(d["alternative_for"][0]["position"], "circuit@1:R2");
+    assert_eq!(d["alternative_for"][0]["item"], "film@1");
+    assert_eq!(d["cost"]["status"], "alternative");
+    assert_eq!(d["cost"]["lines"], json!([]));
+    assert_eq!(d["cost"]["configuration_totals"], json!([]));
+    assert_eq!(d["cost"]["counts"], json!([]));
+    assert_eq!(d["cost"]["alternatives"][0]["unit_cost"], "0.02");
+    assert_eq!(d["cost"]["alternative_counts"][0]["applied"], false);
+    assert_eq!(d["cost"]["alternative_counts"][0]["items"][0]["qty"], 4);
+    let main = p.ok(&["context", "film", "--config", "kit", "--stock", "stock@1"]);
+    let cost = &main["cost"];
+    assert_eq!(cost["configuration_totals"][0]["to_buy"], 1);
+    assert_eq!(cost["configuration_totals"].as_array().unwrap().len(), 1);
+    assert_eq!(cost["counts"][0]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(cost["alternative_counts"], d["cost"]["alternative_counts"]);
+    p.save(
+        "another",
+        "stock",
+        "Depot only",
+        json!({
+            "origin":"Depot","items":[{"item":"spare@1","qty":200}]
+        }),
+    );
+    p.revise("stock", json!({"items":[{"item":"spare@1","qty":1}]}));
+    let old = p.ok(&[
+        "context", "film", "--config", "kit", "--stock", "stock@1", "--limit", "1",
+    ]);
+    let alternative = &old["cost"]["alternative_counts"][0];
+    assert_eq!(alternative["pin"], "stock@1");
+    assert_eq!(alternative["items"][0]["qty"], 4);
+    assert_eq!(alternative["applied"], false);
+    assert_eq!(old["omitted"]["cost.alternative_counts"], 2);
+    let outside = p.fail(&["context", "spare", "--config", "lab", "--cost"], 1);
+    assert_eq!(outside["data"]["target"]["selection"], "outside");
+    assert_eq!(outside["data"]["alternative_for"], json!([]));
+    assert_eq!(outside["data"]["cost"]["status"], "no-match");
+}
