@@ -4,7 +4,9 @@ use crate::error::{Error, Result, ensure};
 use crate::fields::{fields, object, string, text};
 use crate::graph::{Graph, Pins};
 use crate::json::{encode, read, seal, unseal};
-use crate::model::{OBLIGATIONS, identifier, split_pin, validate, validate_links};
+use crate::model::{
+    ACCEPTANCE_FIELDS, OBLIGATIONS, identifier, split_pin, validate, validate_links,
+};
 use crate::sources::{self, Policy};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -142,10 +144,8 @@ fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()
         note["base"] == prior["pin"]
             && record["state"] == "reviewed"
             && prior["state"] == "reviewed"
-            && crate::model::OBLIGATIONS.contains(&text(spec, "kind"))
-            && ["criterion", "conditions", "origin", "verification"]
-                .iter()
-                .all(|k| spec.get(k).is_some()),
+            && OBLIGATIONS.contains(&text(spec, "kind"))
+            && ACCEPTANCE_FIELDS.iter().all(|k| spec.get(k).is_some()),
         "invalid",
         "Clarify only a reviewed requirement with a defined acceptance check"
     );

@@ -5,7 +5,7 @@ use crate::checks::{execution_inputs, require_current};
 use crate::error::{Error, Result, ensure};
 use crate::fields::{array, fields, object, string, text};
 use crate::graph::{Graph, Pins};
-use crate::model::split_pin;
+use crate::model::{RUN_MODES, split_pin};
 use crate::sources;
 use crate::store::{Store, valid_digest};
 use clap::Args;
@@ -68,7 +68,7 @@ pub fn validate(result: &Value, spec: &Value, test: &Value) -> Result<()> {
         .ok_or_else(|| Error::invalid("Expected process exit status"))?;
     ensure!(
         spec["kind"] == "evidence"
-            && matches!(mode, "native" | "simulation" | "calculation")
+            && RUN_MODES.contains(&mode)
             && spec["outcome"] == if status == 0 { "pass" } else { "fail" }
             && spec["conditions"] == test["conditions"],
         "invalid",
@@ -176,8 +176,7 @@ impl Run {
         split_pin(&self.test)?;
         let test = &store.specs[&store.resolve(&self.test)?];
         ensure!(
-            test["kind"] == "test"
-                && matches!(text(test, "mode"), "native" | "simulation" | "calculation"),
+            test["kind"] == "test" && RUN_MODES.contains(&text(test, "mode")),
             "invalid",
             "A process cannot attest a measurement or inspection"
         );

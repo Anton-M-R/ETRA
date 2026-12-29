@@ -115,6 +115,14 @@ pub const READ: crate::fields::Shape = crate::fields::Shape {
     required: &["path"],
 };
 
+pub fn formats(kind: &str) -> &'static [&'static str] {
+    if kind == "schematic" {
+        &["json", "kicad"]
+    } else {
+        &["json"]
+    }
+}
+
 pub fn files(spec: &Value) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for key in ["sources", "outputs"] {
@@ -140,7 +148,7 @@ pub fn files(spec: &Value) -> Result<BTreeSet<String>> {
         );
         if let Some(format) = read.get("format") {
             ensure!(
-                format == "json" || format == "kicad",
+                formats(text(spec, "kind")).contains(&string(format, "read.format")?),
                 "invalid",
                 "Unsupported source format"
             );

@@ -4,7 +4,7 @@ use crate::error::{Error, Result, ensure};
 use crate::fields::{names, text};
 use crate::graph::{Graph, Pins, walk};
 use crate::json::inspect_file;
-use crate::model::{DESIGNS, OBLIGATIONS};
+use crate::model::{ACCEPTANCE_FIELDS, DESIGNS, OBLIGATIONS};
 use crate::store::Store;
 use crate::{electronics, evidence, sources};
 use serde_json::{Value, json};
@@ -153,7 +153,7 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
             out.push(json!({"code":"open","pin":pin,"limits":limits,"message":"Resolve open limits before release"}));
         }
         if OBLIGATIONS.contains(&kind) {
-            for k in ["criterion", "conditions", "origin", "verification"] {
+            for k in ACCEPTANCE_FIELDS {
                 if spec.get(k).is_none() {
                     out.push(json!({"code":"incomplete","pin":pin,"field":k,"message":format!("Missing {k}")}));
                 }

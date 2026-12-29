@@ -3,6 +3,7 @@
 use crate::error::{Error, Result, ensure};
 use crate::fields::{Shape, array, items, names, object, string, strings, text};
 use crate::graph::Graph;
+use crate::model::OBJECTIVES;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -431,8 +432,7 @@ pub fn check(graph: &Graph, active: &BTreeSet<String>, selected: bool) -> Result
                 json!({"code":"schematic","pin":pin,"message":"A PCB needs one exact schematic"}),
             );
         }
-        if matches!(kind, "pcb" | "mechanical")
-            && (spec.get("goal").is_none() || spec.get("constraints").is_none())
+        if matches!(kind, "pcb" | "mechanical") && OBJECTIVES.iter().any(|k| spec.get(*k).is_none())
         {
             result
                 .push(json!({"code":"objective","pin":pin,"message":"Set a goal and constraints"}));

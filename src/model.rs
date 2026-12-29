@@ -7,7 +7,11 @@ use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const OBLIGATIONS: &[&str] = &["need", "function", "quality", "constraint"];
+pub const ACCEPTANCE_FIELDS: [&str; 4] = ["criterion", "conditions", "origin", "verification"];
+pub const OBJECTIVES: [&str; 2] = ["goal", "constraints"];
 pub const DESIGNS: &[&str] = &["schematic", "pcb", "mechanical", "assembly", "software"];
+pub const RUN_MODES: &[&str] = &["native", "calculation", "simulation"];
+const OUTCOMES: &[&str] = &["pass", "fail", "inconclusive"];
 pub const MODES: &[&str] = &[
     "native",
     "inspection",
@@ -64,8 +68,8 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
         ],
         &[],
     ),
-    ("pcb", &["goal", "constraints"], &[]),
-    ("mechanical", &["goal", "constraints"], &[]),
+    ("pcb", &OBJECTIVES, &[]),
+    ("mechanical", &OBJECTIVES, &[]),
     ("assembly", &[], &[]),
     ("software", &[], &[]),
     (
@@ -286,10 +290,37 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
         }
         _ => (),
     }
-    Ok(
-        json!({"kind":kind,"required":required,"optional":optional,"types":types,"nested":nested,
-        "relations":relations,"references":references}),
-    )
+    let mut values = json!({"read.format": sources::formats(kind)});
+    for field in ["mode", "verification"] {
+        if allowed.contains(&field) {
+            values[field] = json!(MODES);
+        }
+    }
+    if kind == "evidence" {
+        values["outcome"] = json!(OUTCOMES);
+    }
+    let selection_fields = match kind {
+        k if OBLIGATIONS.contains(&k) => json!(ACCEPTANCE_FIELDS),
+        "pcb" | "mechanical" => json!(OBJECTIVES),
+        "schematic" => json!(["read"]),
+        "decision" => json!(
+            ASSESSMENT
+                .allowed
+                .iter()
+                .map(|k| format!("assessment.{k}"))
+                .collect::<Vec<_>>()
+        ),
+        _ => json!([]),
+    };
+    let mut schema = json!({
+        "kind":kind, "required":required, "optional":optional, "types":types,
+        "nested":nested, "relations":relations, "references":references,
+        "values":values, "selection_fields":selection_fields,
+    });
+    if kind == "test" {
+        schema["run_modes"] = json!(RUN_MODES);
+    }
+    Ok(schema)
 }
 
 pub fn links(spec: &Value, variant: Option<&str>) -> Vec<(String, String)> {
@@ -414,7 +445,7 @@ pub fn validate(spec: &Value) -> Result<()> {
     }
     if kind == "evidence" {
         ensure!(
-            matches!(text(spec, "outcome"), "pass" | "fail" | "inconclusive"),
+            OUTCOMES.contains(&text(spec, "outcome")),
             "invalid",
             "Invalid outcome"
         );

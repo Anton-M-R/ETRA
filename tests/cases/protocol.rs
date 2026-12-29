@@ -65,3 +65,42 @@ fn record_discovery_includes_relevant_nested_types() {
     assert_eq!(schema["types"]["read"], "object");
     assert!(strings(&p.ok(&["schema", "test"])["relations"]["uses"]).contains("quality"));
 }
+
+#[test]
+fn an_agent_can_distinguish_draft_fields_and_allowed_choices_before_saving() {
+    let p = Project::new();
+    let need = p.ok(&["schema", "need"]);
+    assert!(!strings(&need["required"]).contains("origin"));
+    assert_eq!(
+        strings(&need["selection_fields"]),
+        BTreeSet::from(["conditions", "criterion", "origin", "verification"])
+    );
+    let test = p.ok(&["schema", "test"]);
+    assert_eq!(test["values"]["mode"], need["values"]["verification"]);
+    assert!(strings(&test["values"]["mode"]).contains("measurement"));
+    assert_eq!(
+        strings(&test["run_modes"]),
+        BTreeSet::from(["native", "calculation", "simulation"])
+    );
+    let evidence = p.ok(&["schema", "evidence"]);
+    assert_eq!(
+        strings(&evidence["values"]["outcome"]),
+        BTreeSet::from(["pass", "fail", "inconclusive"])
+    );
+    let circuit = p.ok(&["schema", "schematic"]);
+    assert!(strings(&circuit["values"]["read.format"]).contains("kicad"));
+    assert!(strings(&circuit["selection_fields"]).contains("read"));
+    assert_eq!(
+        p.ok(&["schema", "pcb"])["selection_fields"],
+        json!(["goal", "constraints"])
+    );
+    let decision = p.ok(&["schema", "decision"]);
+    assert_eq!(
+        strings(&decision["selection_fields"]),
+        BTreeSet::from([
+            "assessment.existing",
+            "assessment.without",
+            "assessment.simpler"
+        ])
+    );
+}

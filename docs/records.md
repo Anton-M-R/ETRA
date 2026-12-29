@@ -2,6 +2,8 @@
 
 Use the [reader example](../README.md#try-a-complete-project) for the shell commands below. Start in its generated directory before changing any files. The JSON fragments illustrate record shapes. Use `engtrace schema KIND` for the full list of fields, nested keys and link targets.
 
+`required` lists the fields for a draft. `selection_fields` lists additional fields that the gate always requires for that kind. A source can supply some of these fields. `values` gives the allowed choices for fields such as `verification`. For a test, `run_modes` lists the modes that a local command can verify. The schema alone cannot check the links, source files or evidence. Use `save --dry-run` and `check --config` for those checks.
+
 ## Ask a small question first
 
 ```sh
