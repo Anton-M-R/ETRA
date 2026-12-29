@@ -190,6 +190,12 @@ function detailsFor(n) {
       note("Test",div("flex",traceLink(result.test),badge(result.mode))),
       note("Procedure",result.method),
       note("Subjects",div("flex",result.subjects.map(p=>traceLink(p)))));
+    if (result.subject_designs) {
+      const designs=result.subject_designs;
+      detail.append(note("Tested designs",designs.length
+        ? chunk(designs,p=>traceLink(p),6)
+        : small("No implementation linked to these subjects")));
+    }
     if (review.evidence_details) {
       detail.append(note("Observed",mono(result.observed)),
         note("Reviewed by",result.reviewer || "Unreviewed"));
@@ -341,6 +347,7 @@ function inspect(key,push=true,open=true) {
   section(links("Used by",direct));
   section(links("Further impact",further));
   if(open) {
+    placeTrace();
     if(narrow.matches && !sheet.open) sheet.showModal();
     if(!narrow.matches && trace.getBoundingClientRect().top>innerHeight-100) trace.scrollIntoView();
     title.focus({preventScroll:true});
@@ -349,10 +356,14 @@ function inspect(key,push=true,open=true) {
   sheet.scrollTop=0;
 }
 function placeTrace() {
-  if(!narrow.matches) $("#sheet").close();
-  $(narrow.matches?"#sheet":"#dock").append($("#trace"));
+  const trace=$("#trace"),dest=$(narrow.matches?"#sheet":"#dock");
+  if (trace.parentElement===dest) return;
+  if (!narrow.matches) $("#sheet").close();
+  dest.append(trace);
 }
+// A newly attached frame may get its full width only after the script runs.
 narrow.addEventListener("change",placeTrace);
+window.addEventListener("load",placeTrace);
 placeTrace();
 
 function omission(o) {

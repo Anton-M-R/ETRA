@@ -159,6 +159,14 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
                 pins.insert(pin.into());
             }
         }
+        for repeat in items(row, "rejected_retests") {
+            if let Some(pin) = repeat["pin"].as_str() {
+                pins.insert(pin.into());
+                if let Some(test) = graph.spec(pin)["test"].as_str() {
+                    pins.insert(test.into());
+                }
+            }
+        }
     }
     pins.difference(&graph.active)
         .filter(|p| graph.store.records.contains_key(*p))

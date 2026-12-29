@@ -110,6 +110,11 @@ fn a_blocked_pass_links_to_the_other_result_and_its_test() {
         0,
     );
 
+    let draft = merge(
+        p.edit("inspection"),
+        json!({"outcome":"pass","observed":"PRIVATE_DRAFT"}),
+    );
+    p.cli(&["save", "-"], Some(draft), 0);
     let dest = p.root.join("report.html");
     let cmd = ["report", "unit", "--output", dest.to_str().unwrap()];
     let failure = p.fail(&cmd, 1);
@@ -120,6 +125,10 @@ fn a_blocked_pass_links_to_the_other_result_and_its_test() {
         .find(|row| row["code"] == "conflicting-evidence")
         .unwrap();
     assert_eq!(conflict["conflicts"], json!(["run@1"]));
+    assert_eq!(
+        conflict["rejected_retests"],
+        json!([{"pin":"inspection@2","reason":"draft"}])
+    );
     assert!(!fs::read_to_string(&dest).unwrap().contains("PRIVATE_"));
     let related = |pin: &str| {
         payload(&dest)["related"]
@@ -131,11 +140,16 @@ fn a_blocked_pass_links_to_the_other_result_and_its_test() {
             .clone()
     };
     assert_eq!(related("inspection@1")["evidence"]["test"], "bench@1");
+    assert_eq!(related("inspection@2")["state"], "draft");
     assert_eq!(related("bench@1")["method"], "Observe the display");
     p.fail(&[&cmd[..], &["--evidence-details"]].concat(), 1);
     let full = related("inspection@1");
     assert_eq!(full["evidence"]["observed"], "PRIVATE_READING");
     assert_eq!(full["evidence"]["reviewer"], "PRIVATE_OBSERVER");
+    assert_eq!(
+        related("inspection@2")["evidence"]["observed"],
+        "PRIVATE_DRAFT"
+    );
 }
 
 #[test]
