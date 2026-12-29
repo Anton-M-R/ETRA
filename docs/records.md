@@ -17,6 +17,8 @@ engtrace check --config kit@1
 
 `why` returns the upstream `nodes` and `edges`. An edge points from a consumer to an input. For a position, inspect `position` for its function, value and pin map. Inspect `placements` for the uses of a part. `review` collects the decisions, assumptions and questions for a reviewer. `impact` follows the dependencies in the other direction. Use `--config` to limit queries to one selection. An explicit pin outside that selection is an error.
 
+For example, `why circuit:R1 --config kit` includes the divider calculation. `why circuit:J1 --config kit` shows the connector and the common circuit decision. Use `why circuit --config kit` for all the inputs to the schematic. When you start from a purchased part, `why` follows each placement or drawing in the bill. A line with only a shared role inherits the assembly inputs.
+
 Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix`, `graph` or `bom` can succeed on an incomplete design. Use the exit status of `check --config` for the gate. Use `graph --config kit --dot` for Graphviz input. The JSON graph is the default.
 
 ## Make one change

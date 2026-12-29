@@ -40,6 +40,17 @@ fn check_reader(p: Project) {
     let high = p.ok(&["why", "circuit:R1", "--config", "kit"]);
     assert_eq!(high["position"]["title"], "Divider high side");
     assert!(nodes(&high).contains("architecture@1"));
+    let resistor = p.ok(&["why", "film", "--config", "kit"]);
+    assert!(nodes(&high).is_subset(&nodes(&resistor)));
+    let header = p.ok(&["why", "header", "--config", "kit"]);
+    assert!(nodes(&header).contains("architecture@1"));
+    assert!(nodes(&header).contains("board@1"));
+    assert!(!nodes(&header).contains("ratio@1"));
+    let lid = p.ok(&["why", "lid", "--config", "kit"]);
+    assert!(nodes(&lid).contains("cover@1"));
+    assert!(nodes(&lid).contains("seat@1"));
+    assert!(!nodes(&lid).contains("board@1"));
+    assert!(!nodes(&lid).contains("carrier@1"));
     assert_eq!(p.ok(&["bom", "--release", "baseline"])["variant"], "bench");
     p.write("mechanical/interface.json", "{}");
     let changed = p.fail(&["check", "--config", "kit"], 1);
@@ -243,6 +254,9 @@ mod generated_projects {
 #[ignore = "requires the Python examples, KiCad and build123d"]
 fn native_scope() {
     let p = generated("reader", true);
+    let header = p.ok(&["why", "header", "--config", "kit"]);
+    assert!(nodes(&header).contains("connect@1"));
+    assert!(!nodes(&header).contains("ratio@1"));
     let impact = p.ok(&["impact", "mechanical/interface.json", "--config", "kit"]);
     assert!(nodes(&impact).contains("fit-run@1"));
     assert!(!nodes(&impact).contains("rules-run@1"));

@@ -384,24 +384,58 @@ impl<'a> Graph<'a> {
         affected.extend(seeds);
         Ok(affected)
     }
-    pub fn query(&self, command: &str, key: Option<&str>) -> Result<Value> {
-        if let Some(key) = key
-            && key.contains(':')
+    fn position_reasons(&self, role: &Value, found: &mut Pins) {
+        let owner = text(role, "schematic");
+        let pin = text(role, "pin");
+        if pin != owner {
+            found.extend(self.upstream(pin));
+        } else if let Some(basis) = role["basis"].as_str()
+            && !found.contains(basis)
         {
-            let role = position(self, key)?;
-            let pin = if command == "why" && self.config.is_some() {
-                text(&role, "schematic")
-            } else {
-                text(&role, "pin")
-            };
-            let mut data = self.query(command, Some(pin))?;
-            if command == "why" {
-                let location = format!("{}:{}", text(&role, "schematic"), text(&role, "ref"));
-                data["placements"] = crate::bom::placements(self, &self.active, &location);
-            }
-            data["position"] = role;
-            return Ok(data);
+            found.extend(self.upstream(basis));
         }
+        // Include shared inputs once, even if a part has many placements.
+        if found.insert(owner.into()) {
+            let shared =
+                names(self.spec(owner), "uses").filter(|&p| self.spec(p)["kind"] != "position");
+            found.extend(walk(&self.inputs, shared));
+        }
+    }
+
+    fn placement_reasons(&self, placements: &Value, found: &mut Pins) {
+        let mut designs = Pins::new();
+        for line in placements.as_array().unwrap() {
+            let parent = text(line, "source");
+            found.insert(parent.into());
+            if let Some(design) = line["design"].as_str() {
+                designs.insert(design.into());
+            } else if let Some(key) = line["position"].as_str()
+                && let Ok(role) = position(self, key)
+            {
+                self.position_reasons(&role, found);
+                let owner = text(&role, "schematic");
+                for pin in names(self.spec(parent), "uses") {
+                    if self.spec(pin)["kind"] == "pcb"
+                        && self.inputs[pin].contains(owner)
+                        && found.insert(pin.into())
+                    {
+                        designs.extend(self.inputs[pin].iter().filter(|p| *p != owner).cloned());
+                    }
+                }
+            } else {
+                // A shared fastener or an unplaced item inherits the assembly.
+                designs.extend(names(self.spec(parent), "uses").map(String::from));
+            }
+        }
+        found.extend(walk(&self.inputs, designs.iter().map(String::as_str)));
+    }
+
+    pub fn query(&self, command: &str, key: Option<&str>) -> Result<Value> {
+        let role = key
+            .filter(|k| k.contains(':'))
+            .map(|k| position(self, k))
+            .transpose()?;
+        let key = role.as_ref().map(|r| text(r, "pin")).or(key);
         if command != "impact"
             && let Some(key) = key
             && self.config.is_none()
@@ -416,18 +450,25 @@ impl<'a> Graph<'a> {
                 key.ok_or_else(|| Error::invalid("Expected a query"))?,
                 active,
             )?
+        } else if command == "why"
+            && let Some(role) = &role
+        {
+            let location = format!("{}:{}", text(role, "schematic"), text(role, "ref"));
+            placements = Some(crate::bom::placements(self, active, &location));
+            if role["pin"] != role["schematic"] && self.config.is_none() {
+                self.upstream(text(role, "pin"))
+            } else {
+                let mut found = Pins::new();
+                self.position_reasons(role, &mut found);
+                found
+            }
         } else if let Some(key) = key {
             let seed = self.resolve(key)?;
             let mut found = self.upstream(&seed);
             if command == "why" && self.spec(&seed)["kind"] == "part" {
-                placements = Some(crate::bom::placements(self, active, &seed));
-                for parent in self.consumers[&seed]
-                    .intersection(active)
-                    .filter(|p| self.spec(p)["kind"] == "bom")
-                {
-                    found.insert(parent.clone());
-                    found.extend(walk(&self.inputs, names(self.spec(parent), "uses")));
-                }
+                let lines = crate::bom::placements(self, active, &seed);
+                self.placement_reasons(&lines, &mut found);
+                placements = Some(lines);
             }
             found
         } else {
@@ -456,6 +497,9 @@ impl<'a> Graph<'a> {
             }
         }
         let mut data = json!({"nodes":nodes,"edges":edges});
+        if let Some(role) = role {
+            data["position"] = role;
+        }
         let notes = self.clarifications(&pins);
         if !notes.is_empty() {
             data["clarifications"] = json!(notes);

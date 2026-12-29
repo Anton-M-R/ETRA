@@ -400,3 +400,58 @@ fn the_working_check_distinguishes_unplaced_missing_and_unexplained_positions() 
         BTreeMap::from([("missing-position", "R9"), ("no-role", "R1")])
     );
 }
+
+#[test]
+fn why_one_position_distinguishes_its_basis_from_shared_schematic_inputs() {
+    let p = divider();
+    p.save(
+        "connect",
+        "function",
+        "Bring power to the board",
+        json!({"uses":["sense@1"]}),
+    );
+    p.save(
+        "jack",
+        "position",
+        "Supply the input",
+        json!({"uses":["connect@1"],"ref":"J1"}),
+    );
+    let mut sch = schematic(&p);
+    sch["uses"] = json!(["divider@1", "jack@1"]);
+    sch["roles"] = json!([{"refs":["R1","R2"],"basis":"bounds@1","unit":"ohm",
+        "limits":{"min":9900,"max":10100},"coupled":true}]);
+    p.save("input", "schematic", "Reader", sch);
+    p.save(
+        "choice",
+        "decision",
+        "Select the divider",
+        json!({
+            "choice":"divider@1","options":["divider@1"],"reason":"Use the existing board"
+        }),
+    );
+    p.save(
+        "kit",
+        "configuration",
+        "Reader",
+        json!({
+            "variant":"bench","roots":["input@1"],"decisions":["choice@1"]
+        }),
+    );
+    let common = BTreeSet::from(["choice@1", "divider@1", "input@1", "scale@1", "sense@1"]);
+    let mut resistor = common.clone();
+    resistor.insert("bounds@1");
+    assert_eq!(
+        nodes(&p.ok(&["why", "input:R1", "--config", "kit"])),
+        resistor
+    );
+    let mut jack = common.clone();
+    jack.extend(["jack@1", "connect@1"]);
+    assert_eq!(nodes(&p.ok(&["why", "input:J1", "--config", "kit"])), jack);
+    assert_eq!(
+        nodes(&p.ok(&["why", "input:C1", "--config", "kit"])),
+        common
+    );
+    assert!(!nodes(&p.ok(&["why", "input:C1"])).contains("bounds@1"));
+    let full = p.ok(&["why", "input", "--config", "kit"]);
+    assert!(resistor.is_subset(&nodes(&full)) && jack.is_subset(&nodes(&full)));
+}
