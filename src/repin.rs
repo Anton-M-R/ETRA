@@ -113,13 +113,6 @@ pub fn repin(
         for key in schema(Some(kind))?["relations"].as_object().unwrap().keys() {
             update(&mut spec, key, &inputs);
         }
-        spec["base"] = json!(base);
-        let draft = store.save(spec, None, None, None, true)?;
-        ensure!(
-            draft["hashes"] == record["hashes"],
-            "changed",
-            "Review changed sources of {base} with edit and save"
-        );
         for (_, old) in links(&record["snapshot"], None) {
             ensure!(
                 !inputs.contains_key(&old),
@@ -127,6 +120,13 @@ pub fn repin(
                 "Update the controlling source of {base} for {old}"
             );
         }
+        spec["base"] = json!(base);
+        let draft = store.save(spec, None, None, None, true)?;
+        ensure!(
+            draft["hashes"] == record["hashes"],
+            "changed",
+            "Review changed sources of {base} with edit and save"
+        );
         for old in inputs.keys() {
             unused.remove(old);
         }

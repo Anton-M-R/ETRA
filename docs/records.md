@@ -31,7 +31,7 @@ Read `review kit` to see how each result was recorded. An entry with `recording:
 2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
 3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
 
-An `unchanged` error means the design, inputs and review state match the current revision. Keep its pin. For an intentional reissue, describe the reason in `reason`. You can repeat a test, stock count or build observation even when the result is the same.
+An `unchanged` error means the design and inputs match the current revision. Keep its pin. Omitting `--reviewed-by` does not reopen a reviewed design input as a draft. For an intentional reissue, describe the change in `reason`. You can return a configuration to draft for review. You can also repeat a test, stock count or build observation even when the result is the same.
 
 For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
 

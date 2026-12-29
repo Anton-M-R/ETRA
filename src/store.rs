@@ -548,14 +548,16 @@ impl Store {
             validate_clarification(&record, previous.map(|p| &self.records[p]))?;
         }
         // Measurements, runs and counts can repeat with identical results.
-        // Reissuing an unchanged design would invalidate every consumer.
+        // A configuration can return to draft for review. Reissuing an
+        // unchanged design input would invalidate its consumers on approval.
         if let Some(base) = previous
             && !matches!(text(&merged, "kind"), "evidence" | "stock" | "build")
         {
             let prior = &self.records[base];
             ensure!(
                 prior.get("retirement").is_some()
-                    || prior["state"] != record["state"]
+                    || (prior["state"] != record["state"]
+                        && (prior["state"] == "draft" || merged["kind"] == "configuration"))
                     || prior["spec"] != record["spec"]
                     || !same_inputs(prior, &record),
                 "unchanged",

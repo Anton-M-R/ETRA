@@ -59,6 +59,8 @@ fn saving_an_unchanged_reviewed_input_does_not_invalidate_its_consumers() {
             2,
         );
         assert!(codes(&unchanged).contains("unchanged"));
+        let draft = p.cli(&["save", "-"], Some(p.edit(id)), 2);
+        assert!(codes(&draft).contains("unchanged"));
         assert_eq!(p.ok(&["history", id]).as_array().unwrap().len(), 1);
     }
     assert_eq!(p.ok(CHECK), before);
