@@ -136,6 +136,8 @@ A `test` pins the obligations it checks in `uses`. Give the `method`, `condition
 
 An empty `passes` list in `matrix` has a `rejected` list. Inspect each candidate's test pin and first reason. An empty list means no selected test names that requirement ID. For `needs-review`, run `check --config CONFIG`. Look for `conflicting-evidence` and the `causes` of `stale` results. Each cause names a pin and a finding code.
 
+For each requirement, include the tested schematic, board, mechanical design, software or assembly in `subjects`. An assembly can use its own native files or those of its members. An interface or calculation can support the result. If the result names no implementation of that requirement, the matrix reports `no-implementation`. Check the actual design before you record a new result.
+
 When two implementations share a requirement, check both. A logging test of the second device gives it no credit for the first device's temperature test. A row can list passing results and still have `missing_subjects`. Use separate results, a combined test, or a test of their common assembly.
 
 For a shared interface, check the requirement on at least one implementation. Checking the pin map alone cannot establish temperature accuracy. After a sensor passes the accuracy test, a joint pin-map check covers the link to firmware that only selects the ADC channel. If the firmware also implements the transfer function directly, check that behavior too.

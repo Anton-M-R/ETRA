@@ -35,8 +35,8 @@ pub struct Graph<'a> {
     pub order: Vec<String>,
     pub active: Pins,
     pub(crate) adverse: Vec<crate::evidence::Adverse>,
-    /// Only for reproducing the matrix written by release formats 1 to 5.
-    pub(crate) legacy_fit: bool,
+    /// Only set when reproducing an older matrix after the current checks.
+    pub(crate) historical_format: Option<u64>,
     pub(crate) roles: BTreeMap<&'a str, BTreeMap<&'a str, Role<'a>>>,
     relations: BTreeMap<String, Vec<(String, String)>>,
 }
@@ -194,7 +194,7 @@ impl<'a> Graph<'a> {
             config,
             active,
             adverse,
-            legacy_fit: false,
+            historical_format: None,
             inputs,
             consumers,
             reviewed,

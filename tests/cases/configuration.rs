@@ -282,17 +282,114 @@ fn checking_an_interface_alone_does_not_verify_the_behavior_it_serves() {
     );
     p.commit("Check the channel map");
     let check = p.fail(CHECK, 1);
-    assert_eq!(codes(&check), BTreeSet::from(["partial-coverage"]));
-    assert_eq!(
-        check["diagnostics"][0]["subjects"],
-        json!(["logger@1", "sensor@1"])
-    );
-    assert!(codes(&p.fail(&["release", "early", "unit@1"], 1)).contains("partial-coverage"));
+    assert_eq!(codes(&check), BTreeSet::from(["unverified"]));
+    let row = &check["data"]["matrix"][1];
+    assert_eq!(row["passes"], json!([]));
+    assert_eq!(row["rejected"][0]["reason"], "no-implementation");
+    assert!(codes(&p.fail(&["release", "early", "unit@1"], 1)).contains("unverified"));
     // The logger shares only the channel map. The joint check covers this link.
     p.revise("reading", json!({"subjects":["sensor@1"]}));
     p.revise("unit", json!({"evidence":["channel@1","reading@2"]}));
     p.commit("Check the reading on the sensor");
     p.ok(&["release", "tested", "unit@2"]);
+}
+
+#[test]
+fn a_supporting_calculation_cannot_credit_a_second_implementation() {
+    let p = Project::new();
+    let config = software(&p);
+    p.write("design/budget.txt", "Use one byte per channel");
+    p.save(
+        "budget",
+        "calculation",
+        "Memory budget",
+        json!({
+            "uses":["firmware@1"],"sources":["design/budget.txt"]
+        }),
+    );
+    p.save(
+        "reader",
+        "assembly",
+        "Reader",
+        json!({"uses":["firmware@1","budget@1"]}),
+    );
+    p.write("design/remote.c", "int remote(void) {return 1;}");
+    p.save(
+        "remote",
+        "software",
+        "Remote display",
+        json!({
+            "uses":["lookup@1"],"sources":["design/remote.c"]
+        }),
+    );
+    p.revise("run", json!({"subjects":["remote@1","budget@1"]}));
+    p.save(
+        "unit",
+        "configuration",
+        "Both displays",
+        merge(
+            config,
+            json!({
+                "roots":["reader@1","remote@1"],"evidence":["run@2"]
+            }),
+        ),
+    );
+    let check = p.fail(CHECK, 1);
+    assert_eq!(codes(&check), BTreeSet::from(["untested-design"]));
+    let row = &check["data"]["matrix"][0];
+    assert_eq!(row["passes"], json!(["run@2"]));
+    assert_eq!(row["missing_subjects"], json!(["firmware@1"]));
+
+    p.revise(
+        "run",
+        json!({"subjects":["remote@1","budget@1","reader@1"]}),
+    );
+    p.revise("unit", json!({"evidence":["run@3"]}));
+    p.ok(CHECK);
+}
+
+#[test]
+fn an_empty_assembly_cannot_stand_in_for_the_device_under_test() {
+    let p = Project::new();
+    let config = software(&p);
+    p.save(
+        "record",
+        "need",
+        "Record the reading",
+        json!({
+            "criterion":"Keep one digit","conditions":"Host simulation",
+            "origin":"Operator","verification":"native"
+        }),
+    );
+    p.save(
+        "recorder",
+        "assembly",
+        "Recorder",
+        json!({"uses":["record@1"]}),
+    );
+    p.revise("digits", json!({"uses":["read@1","record@1"]}));
+    p.revise(
+        "run",
+        json!({"test":"digits@2","subjects":["firmware@1","recorder@1"]}),
+    );
+    p.save(
+        "unit",
+        "configuration",
+        "Reader with recorder",
+        merge(
+            config,
+            json!({
+                "roots":["firmware@1","recorder@1"],"evidence":["run@2"]
+            }),
+        ),
+    );
+    let check = p.fail(CHECK, 1);
+    assert_eq!(codes(&check), BTreeSet::from(["unverified"]));
+    assert_eq!(check["diagnostics"][0]["pin"], "record@1");
+    assert_eq!(
+        check["data"]["matrix"][1]["rejected"][0]["reason"],
+        "no-implementation"
+    );
 }
 
 #[test]

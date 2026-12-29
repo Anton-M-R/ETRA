@@ -1,6 +1,6 @@
 //! Match the test method, subjects and exact requirement revisions in a selection.
 
-use crate::fields::{names, text};
+use crate::fields::{items, names, text};
 use crate::graph::{Edges, Graph, Pins, revision, walk};
 use crate::model::{DESIGNS, OBLIGATIONS, questions, same_test};
 use crate::store::Store;
@@ -343,6 +343,7 @@ fn implementations<'a>(
 ) -> BTreeSet<&'a str> {
     let mut subjects = BTreeSet::new();
     let interface = graph.spec(pin)["kind"] == "interface";
+    let legacy_fit = graph.historical_format.is_some_and(|f| f < 6);
     let mut pending = vec![pin];
     let mut seen = BTreeSet::new();
     while let Some(input) = pending.pop() {
@@ -356,12 +357,10 @@ fn implementations<'a>(
                     subjects.insert(consumer.as_str());
                 }
                 "interface" | "calculation" => pending.push(consumer),
-                "proposal" | "position" if !interface || !graph.legacy_fit => {
-                    pending.push(consumer)
-                }
+                "proposal" | "position" if !interface || !legacy_fit => pending.push(consumer),
                 // A derived obligation has its own acceptance check. Its
                 // consumers still have to participate in a shared fit.
-                kind if interface && !graph.legacy_fit && OBLIGATIONS.contains(&kind) => {
+                kind if interface && !legacy_fit && OBLIGATIONS.contains(&kind) => {
                     pending.push(consumer)
                 }
                 _ => (),
@@ -374,6 +373,7 @@ fn implementations<'a>(
 fn verification_matrix(
     graph: &Graph,
     design: &Pins,
+    implemented: &Pins,
     evidence: &[&str],
     review: &Pins,
 ) -> (Vec<Value>, Pins) {
@@ -381,6 +381,7 @@ fn verification_matrix(
     let mut covered = Pins::new();
     let mut ancestry = BTreeMap::new();
     let mut joints = BTreeMap::new();
+    let legacy = graph.historical_format.is_some_and(|f| f < 8);
     for pin in design
         .iter()
         .filter(|p| graph.spec(p)["kind"] == "interface")
@@ -409,6 +410,11 @@ fn verification_matrix(
         let mut verified = Pins::new();
         let mut rejected = Vec::new();
         let consumers = walk(&graph.consumers, [pin.as_str()]);
+        // A map or calculation may support a test. It cannot give an
+        // implementation credit just because it depends on that design.
+        let applicable = |s: &str| {
+            ancestry[s].contains(pin) && (!obligation || legacy || implemented.contains(s))
+        };
         for &result in evidence {
             let claim = graph.spec(result);
             let test = text(claim, "test");
@@ -436,11 +442,13 @@ fn verification_matrix(
                 "missing-side"
             } else if !subjects.iter().any(|s| ancestry[s].contains(pin)) {
                 "unrelated-subject"
+            } else if !subjects.iter().any(|s| applicable(s)) {
+                "no-implementation"
             } else {
                 passes.insert(result);
                 // Only designs on a path to this requirement receive credit.
                 for subject in subjects {
-                    if ancestry[subject].contains(pin) {
+                    if applicable(subject) {
                         verified.extend(ancestry[subject].intersection(&consumers).cloned());
                     }
                 }
@@ -452,7 +460,7 @@ fn verification_matrix(
             "verification":spec["verification"],"passes":passes,"fit_subjects":fit});
         if passes.is_empty() {
             row["rejected"] = Value::Array(rejected);
-        } else if obligation {
+        } else if obligation && !legacy {
             // A separate joint check covers the link to the other sides only
             // if this obligation was checked on an actual implementation.
             let required = implementations(graph, design, pin, |p| {
@@ -519,19 +527,27 @@ pub fn evaluate(
             ));
         }
     }
-    if !design.iter().any(|p| graph.spec(p)["kind"] == "need")
-        || !design.iter().any(|p| {
-            DESIGNS.contains(&text(graph.spec(p), "kind"))
-                && graph.store.records[p]["hashes"] != json!({})
-        })
-    {
+    // Inputs precede their consumers. An assembly can rely on its members'
+    // sources, but not on an unrelated device elsewhere in the selection.
+    let mut implemented = Pins::new();
+    for pin in &graph.order {
+        let kind = text(graph.spec(pin), "kind");
+        if DESIGNS.contains(&kind)
+            && design.contains(pin)
+            && (graph.store.records[pin]["hashes"] != json!({})
+                || (kind == "assembly" && !graph.inputs[pin].is_disjoint(&implemented)))
+        {
+            implemented.insert(pin.clone());
+        }
+    }
+    if implemented.is_empty() || !design.iter().any(|p| graph.spec(p)["kind"] == "need") {
         out.push(issue(
             "empty-design",
             config,
             "Select a design with native sources and a need",
         ));
     }
-    let (matrix, covered) = verification_matrix(graph, design, &evidence, review);
+    let (matrix, covered) = verification_matrix(graph, design, &implemented, &evidence, review);
     for pin in design.difference(&covered) {
         let kind = text(graph.spec(pin), "kind");
         if DESIGNS.contains(&kind) && kind != "assembly" {
@@ -561,6 +577,15 @@ pub fn evaluate(
         }
         if row["fit_subjects"] != json!([]) {
             out.push(json!({"code":"fit","pin":pin,"subjects":row["fit_subjects"],"message":"Check all sides of the interface together"}));
+        } else if items(row, "rejected")
+            .iter()
+            .any(|r| r["reason"] == "no-implementation")
+        {
+            out.push(issue(
+                "unverified",
+                pin,
+                "Check this requirement on a linked design or assembly with native sources",
+            ));
         } else {
             out.push(issue("unverified", pin, "No applicable passing evidence"));
         }

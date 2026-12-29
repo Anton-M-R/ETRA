@@ -1,0 +1,388 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "demo"
+    },
+    ".engtrace/records/channel/000000001.json": {
+      "digest": "f405cd46b75ea6c069dd5510f601d4548b9e7a5b4005a367a7fe8a697f908051",
+      "hashes": {
+        "design/log": "9b75290f6a6359a2a3471022cbba4b724e45105b313ae8f6c103a2f79e82a857"
+      },
+      "inputs": {
+        "sensor@1": "47cbcc3346e02f4d1a9728ecd8b2f5942df65ed7ce9e6b45696e7d7da18d8f24",
+        "t-limit@1": "1bbfb193cb49fe29305ac5b86295897423d14ae5df07efe7988643958f98f6e7"
+      },
+      "pin": "channel@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "id": "channel",
+        "kind": "evidence",
+        "observed": "Matches",
+        "outcome": "pass",
+        "sources": [
+          "design/log"
+        ],
+        "subjects": [
+          "sensor@1"
+        ],
+        "test": "t-limit@1",
+        "title": "channel"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/joint/000000001.json": {
+      "digest": "1586cc18561658ebf40a43f0216005fbc66f22ceef1e82047c70fdc1417269de",
+      "hashes": {
+        "design/log": "9b75290f6a6359a2a3471022cbba4b724e45105b313ae8f6c103a2f79e82a857"
+      },
+      "inputs": {
+        "logger@1": "770c30dddae396db5e442697ff85bd4ad77c6e114f0b3bc3348803b00b2a3fd1",
+        "sensor@1": "47cbcc3346e02f4d1a9728ecd8b2f5942df65ed7ce9e6b45696e7d7da18d8f24",
+        "t-map@1": "eb30b7a71c730f03f21f7564f46aa239ec17c44ad848e78f931aa79ab100b735"
+      },
+      "pin": "joint@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "id": "joint",
+        "kind": "evidence",
+        "observed": "Matches",
+        "outcome": "pass",
+        "sources": [
+          "design/log"
+        ],
+        "subjects": [
+          "sensor@1",
+          "logger@1"
+        ],
+        "test": "t-map@1",
+        "title": "joint"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/limit/000000001.json": {
+      "digest": "acfbc3d2bd53ccb099b3857f3cfa83e97d3ea7f4c7d6d9269f7df996ed589bf9",
+      "hashes": {},
+      "inputs": {
+        "read@1": "b9def37cc1bbcc2e215ec44e5cc1eb5a92752881d98844eabed487614e1e4206"
+      },
+      "pin": "limit@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "criterion": "Within one count",
+        "id": "limit",
+        "kind": "constraint",
+        "origin": "Brief",
+        "title": "Use channel 3",
+        "uses": [
+          "read@1"
+        ],
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/logger/000000001.json": {
+      "digest": "770c30dddae396db5e442697ff85bd4ad77c6e114f0b3bc3348803b00b2a3fd1",
+      "hashes": {
+        "design/logger.c": "efd8f12a3ec7c43309c7a5d8ee2b3ec62aafd02f81f5cfdb2e971318e9ee2e19"
+      },
+      "inputs": {
+        "map@1": "615c5807815b15782d6c302fb6f7189c21617f9fdc0ccaecb1c66aad0bcdef89"
+      },
+      "pin": "logger@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "id": "logger",
+        "kind": "software",
+        "sources": [
+          "design/logger.c"
+        ],
+        "title": "Logger",
+        "uses": [
+          "map@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/map/000000001.json": {
+      "digest": "615c5807815b15782d6c302fb6f7189c21617f9fdc0ccaecb1c66aad0bcdef89",
+      "hashes": {},
+      "inputs": {
+        "limit@1": "acfbc3d2bd53ccb099b3857f3cfa83e97d3ea7f4c7d6d9269f7df996ed589bf9"
+      },
+      "pin": "map@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "id": "map",
+        "kind": "interface",
+        "title": "ADC channel map",
+        "uses": [
+          "limit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/read/000000001.json": {
+      "digest": "b9def37cc1bbcc2e215ec44e5cc1eb5a92752881d98844eabed487614e1e4206",
+      "hashes": {},
+      "inputs": {},
+      "pin": "read@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "criterion": "Within one count",
+        "id": "read",
+        "kind": "need",
+        "origin": "Brief",
+        "title": "Report a reading",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/reading/000000001.json": {
+      "digest": "888800cbfe71b0b6289da20883cfd3872e6c221cc6f67d3ec6616cc83cd7fbb2",
+      "hashes": {
+        "design/log": "9b75290f6a6359a2a3471022cbba4b724e45105b313ae8f6c103a2f79e82a857"
+      },
+      "inputs": {
+        "map@1": "615c5807815b15782d6c302fb6f7189c21617f9fdc0ccaecb1c66aad0bcdef89",
+        "t-read@1": "0ffbcf04a2a00a16f900276b530123277f69ccfb03d09aa0b8c903af37bbd610"
+      },
+      "pin": "reading@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "id": "reading",
+        "kind": "evidence",
+        "observed": "Matches",
+        "outcome": "pass",
+        "sources": [
+          "design/log"
+        ],
+        "subjects": [
+          "map@1"
+        ],
+        "test": "t-read@1",
+        "title": "reading"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sensor/000000001.json": {
+      "digest": "47cbcc3346e02f4d1a9728ecd8b2f5942df65ed7ce9e6b45696e7d7da18d8f24",
+      "hashes": {
+        "design/sensor.c": "4bb1fb8c2ce6f68e9862c526030d69652694e187101a181f8ace5ef87f461786"
+      },
+      "inputs": {
+        "map@1": "615c5807815b15782d6c302fb6f7189c21617f9fdc0ccaecb1c66aad0bcdef89"
+      },
+      "pin": "sensor@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "id": "sensor",
+        "kind": "software",
+        "sources": [
+          "design/sensor.c"
+        ],
+        "title": "Sensor",
+        "uses": [
+          "map@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/t-limit/000000001.json": {
+      "digest": "1bbfb193cb49fe29305ac5b86295897423d14ae5df07efe7988643958f98f6e7",
+      "hashes": {},
+      "inputs": {
+        "limit@1": "acfbc3d2bd53ccb099b3857f3cfa83e97d3ea7f4c7d6d9269f7df996ed589bf9"
+      },
+      "pin": "t-limit@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "id": "t-limit",
+        "kind": "test",
+        "method": "Compare",
+        "mode": "inspection",
+        "title": "t-limit",
+        "uses": [
+          "limit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/t-map/000000001.json": {
+      "digest": "eb30b7a71c730f03f21f7564f46aa239ec17c44ad848e78f931aa79ab100b735",
+      "hashes": {},
+      "inputs": {
+        "map@1": "615c5807815b15782d6c302fb6f7189c21617f9fdc0ccaecb1c66aad0bcdef89"
+      },
+      "pin": "t-map@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "id": "t-map",
+        "kind": "test",
+        "method": "Compare",
+        "mode": "inspection",
+        "title": "t-map",
+        "uses": [
+          "map@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/t-read/000000001.json": {
+      "digest": "0ffbcf04a2a00a16f900276b530123277f69ccfb03d09aa0b8c903af37bbd610",
+      "hashes": {},
+      "inputs": {
+        "read@1": "b9def37cc1bbcc2e215ec44e5cc1eb5a92752881d98844eabed487614e1e4206"
+      },
+      "pin": "t-read@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "conditions": "Bench",
+        "id": "t-read",
+        "kind": "test",
+        "method": "Compare",
+        "mode": "inspection",
+        "title": "t-read",
+        "uses": [
+          "read@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/unit/000000001.json": {
+      "digest": "cfc9871f2c41dbc13bc1023931b77229bf1fcef8c2e95c75d6d8c8f832d85711",
+      "hashes": {},
+      "inputs": {
+        "channel@1": "f405cd46b75ea6c069dd5510f601d4548b9e7a5b4005a367a7fe8a697f908051",
+        "joint@1": "1586cc18561658ebf40a43f0216005fbc66f22ceef1e82047c70fdc1417269de",
+        "logger@1": "770c30dddae396db5e442697ff85bd4ad77c6e114f0b3bc3348803b00b2a3fd1",
+        "reading@1": "888800cbfe71b0b6289da20883cfd3872e6c221cc6f67d3ec6616cc83cd7fbb2",
+        "sensor@1": "47cbcc3346e02f4d1a9728ecd8b2f5942df65ed7ce9e6b45696e7d7da18d8f24"
+      },
+      "pin": "unit@1",
+      "previous": null,
+      "reviewer": "Rev",
+      "spec": {
+        "evidence": [
+          "reading@1",
+          "channel@1",
+          "joint@1"
+        ],
+        "id": "unit",
+        "kind": "configuration",
+        "roots": [
+          "sensor@1",
+          "logger@1"
+        ],
+        "title": "Unit"
+      },
+      "state": "reviewed"
+    },
+    "design/log": "log\n",
+    "design/logger.c": "const int b = 3;\n",
+    "design/sensor.c": "const int a = 3;\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "f281ba4b5f3e382034b54046f8459efc16d3e6c7",
+    "configuration": "unit@1",
+    "digest": "c07d5a47af760d655b73be0943c29022a66c0345bc2de20ced02c5385090d6e2",
+    "format": 7,
+    "matrix": [
+      {
+        "criterion": "Within one count",
+        "fit_subjects": [],
+        "passes": [
+          "channel@1"
+        ],
+        "requirement": "limit@1",
+        "title": "Use channel 3",
+        "verification": "inspection"
+      },
+      {
+        "criterion": null,
+        "fit_subjects": [
+          "logger@1",
+          "sensor@1"
+        ],
+        "passes": [
+          "joint@1"
+        ],
+        "requirement": "map@1",
+        "title": "ADC channel map",
+        "verification": null
+      },
+      {
+        "criterion": "Within one count",
+        "fit_subjects": [],
+        "passes": [
+          "reading@1"
+        ],
+        "requirement": "read@1",
+        "title": "Report a reading",
+        "verification": "inspection"
+      }
+    ],
+    "name": "original",
+    "native": {
+      "design/log": "6bfe6b19e3753a35e40496a9f2b2ab1722f65055",
+      "design/logger.c": "6a28571b23cb2c437367e8502308d9193b32e72b",
+      "design/sensor.c": "0c75f77ead0084ac69f76ac9738dec5106f3912d"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "cf9ff21e34adb0d944c888653003ea7d99903e29",
+    "project_path": ".",
+    "records": {
+      "channel@1": "f405cd46b75ea6c069dd5510f601d4548b9e7a5b4005a367a7fe8a697f908051",
+      "joint@1": "1586cc18561658ebf40a43f0216005fbc66f22ceef1e82047c70fdc1417269de",
+      "limit@1": "acfbc3d2bd53ccb099b3857f3cfa83e97d3ea7f4c7d6d9269f7df996ed589bf9",
+      "logger@1": "770c30dddae396db5e442697ff85bd4ad77c6e114f0b3bc3348803b00b2a3fd1",
+      "map@1": "615c5807815b15782d6c302fb6f7189c21617f9fdc0ccaecb1c66aad0bcdef89",
+      "read@1": "b9def37cc1bbcc2e215ec44e5cc1eb5a92752881d98844eabed487614e1e4206",
+      "reading@1": "888800cbfe71b0b6289da20883cfd3872e6c221cc6f67d3ec6616cc83cd7fbb2",
+      "sensor@1": "47cbcc3346e02f4d1a9728ecd8b2f5942df65ed7ce9e6b45696e7d7da18d8f24",
+      "t-limit@1": "1bbfb193cb49fe29305ac5b86295897423d14ae5df07efe7988643958f98f6e7",
+      "t-map@1": "eb30b7a71c730f03f21f7564f46aa239ec17c44ad848e78f931aa79ab100b735",
+      "t-read@1": "0ffbcf04a2a00a16f900276b530123277f69ccfb03d09aa0b8c903af37bbd610",
+      "unit@1": "cfc9871f2c41dbc13bc1023931b77229bf1fcef8c2e95c75d6d8c8f832d85711"
+    },
+    "retests": [],
+    "reviews": {
+      "channel@1": "Rev",
+      "joint@1": "Rev",
+      "limit@1": "Rev",
+      "logger@1": "Rev",
+      "map@1": "Rev",
+      "read@1": "Rev",
+      "reading@1": "Rev",
+      "sensor@1": "Rev",
+      "t-limit@1": "Rev",
+      "t-map@1": "Rev",
+      "t-read@1": "Rev",
+      "unit@1": "Rev"
+    }
+  }
+}

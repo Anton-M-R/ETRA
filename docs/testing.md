@@ -45,6 +45,8 @@ The [format 5 fixture](../tests/fixtures/format-5.json) has separate measurement
 
 The [format 6 fixture](../tests/fixtures/format-6.json) checks temperature on one module and logging on another. Both modules implement the temperature requirement. The regression covers a missing test on the second module, independent passes and one result on the assembly.
 
+The [format 7 fixture](../tests/fixtures/format-7.json) has a joint check of a channel map. The original matrix also credits the map alone for the accuracy of the reading. The test reproduces this matrix with a blocking finding. A check on the sensor qualifies the new release.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.

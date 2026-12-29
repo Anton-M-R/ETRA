@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 7;
+const FORMAT: u64 = 8;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -127,21 +127,12 @@ fn rebuild(
     tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
     let (mut report, mut findings) = check_graph(&graph, vec![])?;
     let mut new_findings = Vec::new();
-    let legacy_fit = format < 6
-        && graph
-            .active
-            .iter()
-            .any(|p| graph.spec(p)["kind"] == "interface");
-    if historical.is_some()
-        || legacy_fit
-        || findings.iter().any(|d| d["code"] == "conflicting-evidence")
-    {
-        // Keep new findings blocking, but compare the exact historical matrix.
-        // Earlier writers missed shared interfaces behind local requirements.
-        graph.legacy_fit = legacy_fit;
+    if historical.is_some() || findings.iter().any(|d| d["code"] == "conflicting-evidence") {
+        // An inferred repeat outside the old selection may itself be stale.
+        // Keep the conflict and evaluate coverage on the frozen inputs.
         new_findings = findings
             .into_iter()
-            .filter(|d| d["code"] == "conflicting-evidence" || (legacy_fit && d["code"] == "fit"))
+            .filter(|d| d["code"] == "conflicting-evidence")
             .collect();
         if let Some(pins) = historical {
             graph.active = pins;
@@ -156,6 +147,17 @@ fn rebuild(
             .retain(|a| a.retest.as_ref().is_some_and(|p| graph.active.contains(p)));
         (report, findings) = check_graph(&graph, vec![])?;
     }
+    if format < 8 {
+        // Earlier writers could credit an interface without testing a device.
+        // Keep current findings blocking. Reproduce the original matrix separately.
+        new_findings.extend(findings.into_iter().filter(|d| match text(d, "code") {
+            "fit" => format < 6,
+            "partial-coverage" | "untested-design" | "unverified" => true,
+            _ => false,
+        }));
+        graph.historical_format = Some(format);
+        (report, findings) = check_graph(&graph, vec![])?;
+    }
     // Older releases did not bind each fabricated design to a BOM line.
     // Reproduce their original bills, without qualifying them for a new release.
     if format < 3 {
@@ -163,20 +165,6 @@ fn rebuild(
     }
     if format < 4 {
         findings.retain(|d| d["code"] != "critical-omission");
-    }
-    if previous.is_some() && findings.iter().any(|d| d["code"] == "partial-coverage") {
-        // Past writers could issue a release with a pass on just one branch.
-        // Return that finding even when the exact original matrix reproduces.
-        findings.retain(|d| {
-            if d["code"] == "partial-coverage" {
-                new_findings.push(d.clone());
-                return false;
-            }
-            true
-        });
-        for row in report["matrix"].as_array_mut().unwrap() {
-            row.as_object_mut().unwrap().remove("missing_subjects");
-        }
     }
     if !findings.is_empty() {
         for finding in new_findings {

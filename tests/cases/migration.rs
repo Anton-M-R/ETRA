@@ -165,7 +165,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 7);
+    assert_eq!(current["format"], 8);
     assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
@@ -233,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 7);
+    assert_eq!(current["format"], 8);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -341,6 +341,45 @@ fn an_unusable_repeat_outside_the_old_selection_does_not_hide_the_frozen_bill() 
         assert_eq!(bill["diagnostics"], reply["diagnostics"]);
         assert!(p.fail(&["release", "again", "kit@1"], 1)["data"].is_null());
     }
+}
+
+#[test]
+fn a_derived_constraint_does_not_make_an_interface_an_implementation() {
+    // At 16a55b6 an inspection of the channel map qualified the reader itself.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-7.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/original.json", release.to_string());
+    for command in [
+        &["check", "--config", "unit"][..],
+        &["release", "partial", "unit@1"],
+        &["verify", "original"],
+    ] {
+        let reply = p.fail(command, 1);
+        assert_eq!(codes(&reply), BTreeSet::from(["unverified"]));
+        assert_eq!(reply["diagnostics"][0]["pin"], "read@1");
+        if command[0] == "verify" {
+            assert_eq!(reply["data"], *release);
+            assert_eq!(reply["data"]["matrix"][2]["passes"], json!(["reading@1"]));
+        } else if command[0] == "check" {
+            assert_eq!(
+                reply["data"]["matrix"][2]["rejected"][0]["reason"],
+                "no-implementation"
+            );
+        }
+    }
+
+    p.revise("reading", json!({"subjects":["map@1","sensor@1"]}));
+    p.revise(
+        "unit",
+        json!({"evidence":["reading@2","channel@1","joint@1"]}),
+    );
+    p.commit("Check the reading on a sensor");
+    let corrected = p.ok(&["release", "tested", "unit@2"]);
+    assert_eq!(corrected["format"], 8);
+    assert_eq!(p.ok(&["verify", "tested"]), corrected);
+    assert_eq!(p.fail(&["verify", "original"], 1)["data"], *release);
 }
 
 #[test]
