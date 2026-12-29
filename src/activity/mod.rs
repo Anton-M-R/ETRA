@@ -213,7 +213,7 @@ impl Event {
 
     fn details(&mut self, data: &Value) {
         match text(&self.row, "operation") {
-            "repin" => {
+            "repin" | "save" if data.get("drafts").is_some() => {
                 let drafts = crate::fields::items(data, "drafts");
                 self.row["pins"] = json!(
                     drafts

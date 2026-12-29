@@ -201,3 +201,111 @@ fn a_link_cannot_hide_the_root_of_a_controlled_subtree() {
     std::os::unix::fs::symlink("../actual", p.root.join("hardware/cell")).unwrap();
     assert!(codes(&p.fail(&["check"], 2)).contains("symlink"));
 }
+
+#[test]
+fn preview_and_save_a_slice_with_exact_links_in_one_call() {
+    let (p, base) = legacy();
+    p.write(
+        "hardware/samples.json",
+        r#"{"parameters":{"interval":{"value":3,"unit":"ms"}}}"#,
+    );
+    p.write("hardware/filter.c", "const int threshold = 2;");
+    let plan = json!([
+        {"id":"sampling","kind":"interface","title":"Sample period","uses":["observe@1"],
+         "read":{"path":"hardware/samples.json"}},
+        {"id":"filter","kind":"software","title":"Pointer filter","uses":["sampling@1"],
+         "sources":["hardware/filter.c"],"open":["Confirm operating speed"]},
+        {"id":"day","kind":"configuration","title":"Day shift","roots":["filter@1"]}
+    ]);
+    let save = ["save", "-"];
+    let preview = p.cli(&["save", "-", "--dry-run"], Some(plan.clone()), 0)["data"].take();
+    let drafts = &preview["drafts"];
+    assert_eq!(drafts[1]["inputs"]["sampling@1"], drafts[0]["digest"]);
+    assert_eq!(drafts[0]["snapshot"]["parameters"]["interval"]["value"], 3);
+    assert_eq!(
+        preview["coverage"]["newly_owned"],
+        json!(["hardware/filter.c", "hardware/samples.json"])
+    );
+    assert_eq!(preview["coverage"]["newly_uncovered"], json!([]));
+    assert_eq!(preview["coverage"]["uncovered_count"], 2);
+    assert_eq!(p.ok(&["list"]).as_array().unwrap().len(), 1);
+    assert_eq!(p.ok(&["activity", "--operation", "save"])["matched"], 1);
+    assert_eq!(p.cli(&save, Some(plan), 0)["data"], preview);
+    for row in drafts.as_array().unwrap() {
+        assert_eq!(row["state"], "draft");
+        assert_eq!(p.ok(&["show", row["pin"].as_str().unwrap()]), *row);
+    }
+    let log = p.ok(&["activity", "--operation", "save"]);
+    assert_eq!(log["matched"], 2);
+    assert!(
+        log["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["pins"] == json!(["sampling@1", "filter@1", "day@1"]))
+    );
+    let partial = p.ok(&["check", "--incremental", "--base", &base]);
+    assert_eq!(partial["deferred"].as_array().unwrap().len(), 2);
+    assert!(codes(&p.fail(&["check", "--config", "day"], 1)).contains("draft"));
+    let mut revision = p.edit("filter");
+    revision.as_object_mut().unwrap().remove("sources");
+    let update = json!([
+        revision,
+        merge(p.edit("day"), json!({"roots":["filter@2"]}))
+    ]);
+    let changed = p.cli(&save, Some(update), 0);
+    assert_eq!(
+        changed["data"]["coverage"]["newly_uncovered"],
+        json!(["hardware/filter.c"])
+    );
+    assert!(strings(&p.fail(&["check"], 1)["data"]["uncovered"]).contains("hardware/filter.c"));
+}
+
+#[test]
+fn a_bad_last_input_cannot_publish_earlier_drafts_or_approve_a_batch() {
+    let p = Project::new();
+    p.init();
+    let need = json!({"id":"read","kind":"need","title":"Read the pointer"});
+    let child = json!({"id":"watch","kind":"function","title":"Detect a rise","uses":["read@1"]});
+    for (batch, code) in [
+        (json!([]), "invalid"),
+        (json!([child, need]), "unknown"),
+        (
+            json!([
+                need,
+                merge(need.clone(), json!({"base":"read@1","title":"More work"}))
+            ]),
+            "invalid",
+        ),
+        (
+            json!([need, merge(child.clone(), json!({"base":"watch@1"}))]),
+            "conflict",
+        ),
+        (
+            json!([
+                need,
+                merge(child.clone(), json!({"sources":["design/missing"]}))
+            ]),
+            "missing",
+        ),
+    ] {
+        let reply = p.cli(&["save", "-"], Some(batch), 2);
+        assert!(codes(&reply).contains(code));
+        if code != "invalid" {
+            assert!(
+                reply["diagnostics"][0]["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("watch")
+            );
+        }
+        assert_eq!(p.ok(&["list"]), json!([]));
+    }
+    let reply = p.cli(
+        &["save", "-", "--reviewed-by", "person"],
+        Some(json!([need, child])),
+        2,
+    );
+    assert!(codes(&reply).contains("invalid"));
+    assert_eq!(p.ok(&["list"]), json!([]));
+}

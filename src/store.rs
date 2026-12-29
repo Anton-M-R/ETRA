@@ -598,6 +598,72 @@ impl Store {
         publish(&self.root.join(file_for(text(record, "pin"))?), record)
     }
 
+    /// Validate each later consumer against the sealed input it will actually read.
+    pub(crate) fn stage(&mut self, draft: Value) -> Result<()> {
+        let pin = text(&draft, "pin").to_owned();
+        let spec = sources::effective(&draft)?;
+        self.heads.insert(text(&spec, "id").into(), pin.clone());
+        self.specs.insert(pin.clone(), spec);
+        self.records.insert(pin, draft);
+        Ok(())
+    }
+
+    pub(crate) fn publish_drafts(&self, drafts: &[Value]) -> Result<()> {
+        for (i, draft) in drafts.iter().enumerate() {
+            let pin = text(draft, "pin");
+            self.publish_record(&self.records[pin]).map_err(|e| {
+                Error::new(
+                    &e.code,
+                    format!(
+                        "Published {i} drafts before {pin} failed. Inspect history. {}",
+                        e.message
+                    ),
+                )
+            })?;
+        }
+        Ok(())
+    }
+
+    /// One draft per ID, inputs before their consumers. Validation errors
+    /// leave the register alone. Publication uses the usual per-pin no-clobber.
+    pub fn save_drafts(mut self, specs: Vec<Value>, dry_run: bool) -> Result<Value> {
+        ensure!(!specs.is_empty(), "invalid", "Supply at least one draft");
+        let before = crate::checks::working_owners(&self)?;
+        let mut ids = BTreeSet::new();
+        let mut drafts = Vec::new();
+        for (i, spec) in specs.into_iter().enumerate() {
+            let id = text(&spec, "id").to_owned();
+            ensure!(
+                ids.insert(id.clone()),
+                "invalid",
+                "Supply only one draft for {id}"
+            );
+            let record = self.save(spec, None, None, None, true).map_err(|e| {
+                Error::new(&e.code, format!("Draft {} ({id}): {}", i + 1, e.message))
+            })?;
+            let mut shown = record.clone();
+            if let Some(advice) = self.next_export_review(&record) {
+                shown["export_review"] = advice;
+            }
+            drafts.push(shown);
+            self.stage(record)?;
+        }
+        let after = crate::checks::working_owners(&self)?;
+        let inventory = self.policy.inventory(&self.root)?;
+        let changed = |a: &BTreeSet<String>, b: &BTreeSet<String>| {
+            a.difference(b)
+                .filter(|p| inventory.contains(*p))
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let coverage = json!({"newly_owned":changed(&after,&before),"newly_uncovered":changed(&before,&after),
+            "uncovered_count":inventory.difference(&after).count()});
+        if !dry_run {
+            self.publish_drafts(&drafts)?;
+        }
+        Ok(json!({"drafts":drafts,"coverage":coverage}))
+    }
+
     pub fn publish_release(&self, name: &str, data: &Value) -> Result<()> {
         identifier(name)?;
         publish(

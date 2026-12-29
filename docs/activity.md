@@ -19,7 +19,7 @@ Use `ENGTRACE_ACTOR=layout` for a session, or add `--actor layout` to a command.
 
 ## What appears
 
-The log observes `init`, `save`, `repin`, `approve`, `retire`, `run`, `check`, `release` and `verify`. It skips dry runs, lookups and command-line parsing errors. A successful `repin` lists the new pins. A save compares its bound sources and outputs with the previous revision. An added file means the record first bound it. A `rebound` file changed its role but kept the same bytes. The CLI cannot tell which person or process created it. A check can observe external edits and missing or new files. It cannot reconstruct changes between commands.
+The log observes `init`, `save`, `repin`, `approve`, `retire`, `run`, `check`, `release` and `verify`. It skips dry runs, lookups and command-line parsing errors. A successful `repin` or array `save` lists the new pins. A single save compares its bound sources and outputs with the previous revision. An added file means the record first bound it. A `rebound` file changed its role but kept the same bytes. The CLI cannot tell which person or process created it. A check can observe external edits and missing or new files. It cannot reconstruct changes between commands.
 
 The log records revision IDs, digests, changed relative paths, diagnostic codes and optional actor labels. It omits free-text diagnostics, argument lists and design content. Keep sensitive data out of names and labels. Store required evidence explicitly in versioned records. The release gate does not use this log.
 

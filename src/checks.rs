@@ -207,9 +207,8 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
     check_graph(&graph, out)
 }
 
-pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, Vec<Value>)> {
-    let store = graph.store;
-    let heads = store.working_heads().cloned().collect::<Pins>();
+fn scope(graph: &Graph) -> (Pins, Pins) {
+    let heads = graph.store.working_heads().cloned().collect::<Pins>();
     let active = if graph.config.is_none() {
         // A build or stock count describes the past. It must not reactivate retired designs.
         let current = heads
@@ -221,8 +220,12 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
     } else {
         graph.active.clone()
     };
-    let owned: BTreeSet<_> = heads
-        .union(&active)
+    (heads, active)
+}
+
+fn owned(store: &Store, heads: &Pins, active: &Pins) -> BTreeSet<String> {
+    heads
+        .union(active)
         .flat_map(|p| {
             store.records[p]["hashes"]
                 .as_object()
@@ -230,11 +233,21 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
                 .keys()
                 .cloned()
         })
-        .collect();
+        .collect()
+}
+
+pub(crate) fn working_owners(store: &Store) -> Result<BTreeSet<String>> {
+    let (heads, active) = scope(&Graph::working(store, &mut vec![])?);
+    Ok(owned(store, &heads, &active))
+}
+
+pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, Vec<Value>)> {
+    let store = graph.store;
+    let (heads, active) = scope(graph);
     let gaps: Vec<_> = store
         .policy
         .inventory(&store.root)?
-        .difference(&owned)
+        .difference(&owned(store, &heads, &active))
         .cloned()
         .collect();
     out.extend(

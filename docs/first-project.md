@@ -30,32 +30,33 @@ The check reports `empty` and four `uncovered` paths. It has not reviewed the fi
 
 ## Link the code to a need
 
-Here the implementation follows one requirement directly. There is no architectural choice to record. The test owns its own source files.
+Here the implementation follows one requirement directly. There is no architectural choice to record. The test owns its own source files. Preview the three drafts together. Check the exact input pins, the files they bind and `coverage`. Save the array, inspect the drafts and confirm the synthetic review.
 
 ```sh
-engtrace save - --reviewed-by Example <<'JSON'
+cat > "$work/indicator.json" <<'JSON'
+[
 {
   "id":"display","kind":"need","title":"Distinguish eight equal input levels",
   "origin":"Indicator exercise","conditions":"Host, 12-bit input",
   "criterion":"For every input from 0 to 4095 return floor(input / 512)",
   "verification":"native"
-}
-JSON
-engtrace save - --reviewed-by Example <<'JSON'
+},
 {
   "id":"levels","kind":"software","title":"Compute the indicator level",
   "uses":["display@1"],"sources":["firmware/levels.c","firmware/levels.h"]
-}
-JSON
-engtrace save - --reviewed-by Example <<'JSON'
+},
 {
   "id":"host","kind":"test","title":"Exercise the input range",
   "mode":"native","uses":["display@1"],"conditions":"C17 host build, one call per valid code",
   "method":"Compile the actual function and compare every result with integer division",
   "sources":["checks/host.c","checks/host.sh"]
 }
+]
 JSON
+engtrace save "$work/indicator.json" --dry-run
+engtrace save "$work/indicator.json"
 engtrace why levels
+engtrace approve display@1 levels@1 host@1 --reviewed-by Example
 engtrace check
 ```
 

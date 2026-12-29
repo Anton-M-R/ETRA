@@ -59,7 +59,7 @@ enum Action {
     Context(engtrace::context::Context),
     /// Read a project-relative KiCad XML netlist.
     Kicad { file: String },
-    /// Save a new revision from a JSON file or stdin (-).
+    /// Save a JSON record or an ordered array of linked drafts from a file or stdin (-).
     Save {
         /// JSON file relative to the caller's directory. Use - for standard input.
         file: String,
@@ -279,8 +279,17 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             } else {
                 std::fs::read(file)?
             };
+            let spec = parse(&raw)?;
+            if let Value::Array(drafts) = spec {
+                if reviewed_by.is_some() {
+                    return Err(Error::invalid(
+                        "An array saves drafts only. Inspect the exact pins before approval.",
+                    ));
+                }
+                return Ok((store.save_drafts(drafts, *dry_run)?, vec![]));
+            }
             let mut record = store.save(
-                parse(&raw)?,
+                spec,
                 reviewed_by.as_deref(),
                 None,
                 clarification.as_deref(),

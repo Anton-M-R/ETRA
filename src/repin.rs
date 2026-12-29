@@ -4,7 +4,6 @@ use crate::error::{Error, Result, ensure};
 use crate::fields::text;
 use crate::graph::{Graph, Pins};
 use crate::model::{links, schema, split_pin};
-use crate::sources;
 use crate::store::Store;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -133,8 +132,7 @@ pub fn repin(
         let pin = text(&draft, "pin").to_owned();
         drafts.push(json!({"base":base,"pin":pin,"inputs":inputs}));
         changes.insert(base, pin.clone());
-        store.specs.insert(pin.clone(), sources::effective(&draft)?);
-        store.records.insert(pin, draft);
+        store.stage(draft)?;
     }
     ensure!(
         unused.is_empty(),
@@ -158,18 +156,7 @@ pub fn repin(
         }
     }
     if !dry_run {
-        for (i, draft) in drafts.iter().enumerate() {
-            let pin = text(draft, "pin");
-            store.publish_record(&store.records[pin]).map_err(|e| {
-                Error::new(
-                    &e.code,
-                    format!(
-                        "Published {i} drafts before {pin} failed. Inspect history. {}",
-                        e.message
-                    ),
-                )
-            })?;
-        }
+        store.publish_drafts(&drafts)?;
     }
     Ok(json!({"drafts":drafts,"unchanged_consumers":unchanged}))
 }

@@ -33,6 +33,12 @@ Read `review kit` to see how each result was recorded. An entry with `recording:
 2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
 3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
 
+To propose several linked drafts, give `save` an array of records in input order. Each ID appears once. Pin an earlier member of the same array by its predicted revision. Keep `base` for each existing ID. See [the indicator](first-project.md#link-the-code-to-a-need).
+
+Use `save FILE --dry-run` to inspect `drafts`, including the resolved input digests and imported snapshots. `coverage` lists controlled paths that gain or lose an owner in the working register. `uncovered_count` includes all remaining controlled gaps. File ownership alone gives no approval. Run the normal checks after you save.
+
+An array can only create drafts. A validation error writes none. Publication writes one immutable revision at a time. A concurrent write or an I/O failure can leave a prefix of the array. Read the error, inspect `history`, compare digests and submit only the remaining work with corrected pins. Do not retry the whole array blindly. See [parallel work](integration.md#parallel-work).
+
 An `unchanged` error means the design and inputs match the current revision. Keep its pin. Omitting `--reviewed-by` does not reopen a reviewed design input as a draft. For an intentional reissue, describe the change in `reason`. You can return a configuration to draft for review. You can also repeat a test, stock count or build observation even when the result is the same.
 
 For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
