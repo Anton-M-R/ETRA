@@ -15,6 +15,8 @@ Use forward slashes and quote the patterns. A single `*` matches within a path c
 
 Choose the initial boundary with a reviewer. Commit the policy and the first records. A need alone gives no release coverage. When policy changes, review the actual file diff and update the accepted base in a separate trusted step.
 
+Use a fixed path prefix when you know where the inputs live. For example, `hardware/**/*.kicad_sch` limits discovery to `hardware`. A leading `**` requires a project-wide search. Ignore a whole cache with `cache/**`. The pattern `cache/*` still allows matches in subdirectories. Discovery never follows a symlink. A link in the fixed path to a controlled directory or an unreadable directory in the search stops the check.
+
 ## Adopt part of a design
 
 1. Save a draft for the first change. Use `engtrace check` to list unowned files, missing inputs, orphan positions and affected records.

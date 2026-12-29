@@ -103,3 +103,82 @@ fn existing_ownership_cannot_be_silently_removed() {
         json!(["hardware/to-review.kicad_sch"])
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn discovery_skips_unrelated_trees_but_checks_nested_controls() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = Project::new();
+    p.ok(&[
+        "init",
+        "--name",
+        "Scoped",
+        "--control",
+        "hardware/boards/**/*.kicad_sch",
+        "--control",
+        "cases/{left,right}/**",
+        "--ignore",
+        "hardware/boards/cache/**",
+        "--ignore",
+        "cases/left/*",
+    ]);
+    p.save("align", "need", "Locate tooling", json!({}));
+    let private = ["build", "hardware/legacy", "hardware/boards/cache"];
+    for path in private {
+        p.write(&format!("{path}/hidden.kicad_sch"), "cache");
+        fs::set_permissions(p.root.join(path), fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    let report = p.command().arg("check").output().unwrap();
+    for path in private {
+        fs::set_permissions(p.root.join(path), fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    assert!(
+        report.status.success(),
+        "{}",
+        String::from_utf8_lossy(&report.stdout)
+    );
+    p.write("hardware/boards/v1/new.kicad_sch", "new");
+    p.write("cases/left/detail/plane.step", "new");
+    p.write("cases/left/ignored.step", "ignored");
+    let report = p.fail(&["check"], 1);
+    assert_eq!(
+        report["data"]["uncovered"],
+        json!([
+            "cases/left/detail/plane.step",
+            "hardware/boards/v1/new.kicad_sch"
+        ])
+    );
+    let restricted = p.root.join("hardware/boards/v1");
+    fs::set_permissions(&restricted, fs::Permissions::from_mode(0o000)).unwrap();
+    // A privileged build user may retain access despite mode 000.
+    let report = fs::read_dir(&restricted)
+        .is_err()
+        .then(|| p.fail(&["check"], 2));
+    fs::set_permissions(restricted, fs::Permissions::from_mode(0o700)).unwrap();
+    if let Some(report) = report {
+        assert!(
+            report["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains("hardware/boards/v1")
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_link_cannot_hide_the_root_of_a_controlled_subtree() {
+    let p = Project::new();
+    p.ok(&[
+        "init",
+        "--name",
+        "Cells",
+        "--control",
+        "hardware/cell/**/*.kicad_sch",
+    ]);
+    p.save("sample", "need", "Sample the cell", json!({}));
+    p.write("actual/source.kicad_sch", "new");
+    fs::create_dir(p.root.join("hardware")).unwrap();
+    std::os::unix::fs::symlink("../actual", p.root.join("hardware/cell")).unwrap();
+    assert!(codes(&p.fail(&["check"], 2)).contains("symlink"));
+}

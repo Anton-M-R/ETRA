@@ -37,9 +37,9 @@ pub fn path(root: &Path, name: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn globs(patterns: &Value, label: &str) -> Result<GlobSet> {
+fn globs<'a>(patterns: impl IntoIterator<Item = &'a str>) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
-    for pattern in strings(patterns, label, label == "control")? {
+    for pattern in patterns {
         relative(pattern)?;
         let glob = GlobBuilder::new(pattern)
             .literal_separator(true)
@@ -53,6 +53,8 @@ fn globs(patterns: &Value, label: &str) -> Result<GlobSet> {
 pub struct Policy {
     include: GlobSet,
     ignore: GlobSet,
+    roots: Vec<PathBuf>,
+    ignored_trees: GlobSet,
     pub(crate) digest: String,
 }
 
@@ -66,10 +68,27 @@ impl Policy {
         )?;
         ensure!(data["format"] == 1, "invalid", "Unsupported project format");
         string(&data["name"], "name")?;
+        let control = strings(&data["control"], "control", true)?;
+        let empty = json!([]);
+        let ignore = strings(data.get("ignore").unwrap_or(&empty), "ignore", false)?;
+        // Only the literal prefix can rule out a directory. A leading wildcard
+        // gives an empty prefix, so discovery still visits the whole project.
+        let roots = control
+            .iter()
+            .map(|pattern| {
+                pattern
+                    .split('/')
+                    .take_while(|part| !part.contains(['*', '?', '[', '{']))
+                    .collect()
+            })
+            .collect();
         Ok(Self {
             digest: digest(&crate::json::encode(data)),
-            include: globs(&data["control"], "control")?,
-            ignore: globs(data.get("ignore").unwrap_or(&json!([])), "ignore")?,
+            include: globs(control)?,
+            ignore: globs(ignore.iter().copied())?,
+            roots,
+            // An ignore such as "out/*" can still have controlled descendants.
+            ignored_trees: globs(ignore.iter().filter_map(|s| s.strip_suffix("/**")))?,
         })
     }
     pub fn controls(&self, name: &str) -> bool {
@@ -81,7 +100,11 @@ impl Policy {
         let mut pending = vec![root.to_path_buf()];
         let mut files = BTreeSet::new();
         while let Some(dir) = pending.pop() {
-            for entry in fs::read_dir(dir)? {
+            let entries = fs::read_dir(&dir).map_err(|error| {
+                let name = dir.strip_prefix(root).unwrap().display();
+                Error::new("io", format!("Cannot inspect ./{name}: {error}"))
+            })?;
+            for entry in entries {
                 let entry = entry?;
                 if entry.file_name() == ".git" || entry.file_name() == ".engtrace" {
                     continue;
@@ -95,10 +118,20 @@ impl Policy {
                     .replace(std::path::MAIN_SEPARATOR, "/");
                 let kind = entry.file_type()?;
                 if kind.is_dir() {
-                    pending.push(absolute);
+                    if !self.ignored_trees.is_match(&name)
+                        && self.roots.iter().any(|prefix| {
+                            prefix.starts_with(&name) || Path::new(&name).starts_with(prefix)
+                        })
+                    {
+                        pending.push(absolute);
+                    }
                 } else if self.controls(&name) {
                     files.insert(name);
-                } else if kind.is_symlink() && self.controls(&format!("{name}/")) {
+                } else if kind.is_symlink()
+                    && !self.ignored_trees.is_match(&name)
+                    && (self.controls(&format!("{name}/"))
+                        || self.roots.iter().any(|prefix| prefix.starts_with(&name)))
+                {
                     return Err(Error::new(
                         "symlink",
                         format!("Cannot inspect linked directory {name}"),
