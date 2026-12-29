@@ -6,7 +6,7 @@ from .bom import check_material
 from .common import digest, fingerprint, require, source_path
 from .electronics import check_circuits
 from .graph import Graph, walk
-from .model import DESIGNS, OBLIGATIONS
+from .model import DESIGNS, OBLIGATIONS, QUESTIONS
 from .sources import selection
 from .store import controlled
 
@@ -58,6 +58,44 @@ def verification_matrix(graph, design, evidence, invalid):
     return rows, covered
 
 
+def scope_findings(graph, design, review, issue):
+    """A selection cannot silently drop a related obligation or a contradicting test."""
+    specs = graph.specs
+    selected = specs[graph.config]
+    excluded = selected.get("exclude", {})
+    reviewed = {f"{k}@{r}" for k, r in graph.reviewed.items()}
+    for pin in sorted(reviewed - design):
+        if specs[pin]["kind"] in OBLIGATIONS and graph.inputs[pin] & design and pin not in excluded:
+            issue("unallocated", pin, "Allocate this derived requirement or explain its exclusion")
+    for pin in sorted(excluded):
+        if pin not in reviewed or pin in design or not graph.inputs[pin] & design:
+            issue("exclusion", pin, "Review this obsolete or inapplicable exclusion")
+    for pin in selected.get("decisions", []):
+        decision = specs[pin]
+        missing = QUESTIONS.keys() - decision.get("assessment", {}).keys()
+        if missing:
+            issue(
+                "judgment",
+                pin,
+                "Record the engineering judgment behind the choice",
+                questions={k: QUESTIONS[k] for k in sorted(missing)},
+            )
+        if (set(decision["options"]) - {decision["choice"]}) & design:
+            issue("conflicting-choice", pin, "The design also depends on a rejected option")
+    evidence = selected.get("evidence", [])
+    tests = {specs[e]["test"] for e in evidence}
+    for other in sorted((set(graph.store.head_pins()) | reviewed) - set(evidence)):
+        result = specs[other]
+        if (
+            result["kind"] == "evidence"
+            and result["outcome"] != "pass"
+            and result["test"] in tests
+            and set(result["subjects"]) <= design
+        ):
+            issue("conflicting-evidence", other, "Resolve the non-passing result for this test")
+            review.update(e for e in evidence if specs[e]["test"] == result["test"])
+
+
 def check(store, config=None):
     graph = Graph(store, config)
     specs = graph.specs
@@ -68,7 +106,7 @@ def check(store, config=None):
         selected = specs[config]
         require(selected["kind"] == "configuration", f"Not a configuration: {config}")
     active = walk(graph.inputs, [config] if selected else heads)
-    declared = {name for pin in heads for name in store.records[pin]["hashes"]}
+    declared = {name for pin in set(heads) | active for name in store.records[pin]["hashes"]}
     gaps = sorted(set(controlled(store.root, store.policy["control"])) - declared)
     diagnostics = [{"code": "uncovered", "path": name, "message": "No owner"} for name in gaps]
     if not store.heads:
@@ -127,7 +165,7 @@ def check(store, config=None):
                 issue("no-source", pin, "Link the native source or report")
         if kind == "evidence" and spec["outcome"] != "pass":
             issue("failed", pin, "Evidence does not report a pass")
-        for _, target in graph.up[pin]:
+        for target in sorted(graph.inputs[pin]):
             latest = graph.latest(target)
             if target != latest:
                 issue(
@@ -169,6 +207,7 @@ def check(store, config=None):
     if selected:
         design = walk(graph.inputs, selected["roots"])
         check_material(graph, design, issue)
+        scope_findings(graph, design, review, issue)
         chosen = {specs[d]["choice"] for d in selected.get("decisions", [])}
         for pin in sorted(design):
             if specs[pin]["kind"] == "proposal" and pin not in chosen:

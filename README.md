@@ -47,6 +47,12 @@ Initialization leaves existing work unregistered. A check reports empty coverage
 
 For an update, use the `data` object from `edit`. Keep its `base` field. A competing writer cannot overwrite the revision. Pin each input as `id@revision`. Use `history ID` and `diff ID@1 ID@2` to inspect changes. Commit `.engtrace/` with the native files. The index is rebuilt on every read.
 
+## Review the need
+
+A requirement can follow a parent need, a selected concept or an interface. Record the source of the obligation. A reviewed requirement derived from the selected design needs an implementation. If it applies only to another variant, use the configuration's `exclude` map to link that exact requirement pin to an explanation.
+
+For a selected decision, use `assessment` to record what fails `without` the design, whether `existing` work suffices and whether a `simpler` choice could remove the need. The same fields are available on requirements. The tool checks that the decision contains answers. The reviewer judges them. Use native role fields and shared explanations for routine details.
+
 ## Check and release
 
 - `engtrace check` reports working changes and coverage. Drafts are allowed.

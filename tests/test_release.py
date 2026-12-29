@@ -100,6 +100,11 @@ def reader(project):
         choice="divider@1",
         options=["divider@1", "adc@1"],
         reason="No extra control bus",
+        assessment={
+            "without": "The input is out of scale.",
+            "existing": "Only a raw input exists.",
+            "simpler": "A wire does not divide the voltage.",
+        },
     )
     project.write("design/source.txt", "netlist generator")
     project.write(

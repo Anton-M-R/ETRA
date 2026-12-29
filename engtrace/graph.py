@@ -74,6 +74,12 @@ class Graph:
                 "choice",
                 "options",
                 "assessment",
+                "goal",
+                "constraints",
+                "reopen",
+                "previous",
+                "replacement",
+                "board",
             )
             if k in spec
         }
@@ -148,6 +154,8 @@ def review(store, config):
     pins = walk(graph.inputs, [graph.config])
     return {
         "questions": QUESTIONS,
+        "exclude": graph.specs[graph.config].get("exclude", {}),
+        "objectives": [graph.node(p) for p in sorted(pins) if "goal" in graph.specs[p]],
         "necessity_verified": False,
         "decisions": [
             graph.node(pin)

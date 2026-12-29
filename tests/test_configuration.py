@@ -35,6 +35,11 @@ def software(project):
         options=["lookup@1", "decoder@1"],
         choice="lookup@1",
         reason="Fits in flash",
+        assessment={
+            "without": "No digit appears.",
+            "existing": "There is no decoder.",
+            "simpler": "A constant would hide changes.",
+        },
     )
     project.write("design/main.c", "int channel(void) {return 1;}\n")
     save(
@@ -279,4 +284,74 @@ class SharedFit(Project):
             "tester",
             spec=dict(self.run_cli("edit", "unit")["data"], evidence=["trial@2"]),
         )
+        self.run_cli("check", "--config", "unit")
+
+
+class ReviewScope(Project):
+    def setUp(self):
+        super().setUp()
+        self.config = software(self)
+        save(self, "unit", "configuration", "Reader", **self.config)
+
+    def test_conflicting_result_with_other_id_removes_the_pass(self):
+        self.write("design/rerun.log", "Only 3/8")
+        save(
+            self,
+            "rerun",
+            "evidence",
+            "Contradiction",
+            test="digits@1",
+            subjects=["firmware@1"],
+            conditions="Host",
+            observed="3/8",
+            outcome="fail",
+            sources=["design/rerun.log"],
+        )
+        report = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("conflicting-evidence", self.codes(report))
+        self.assertEqual(self.run_cli("matrix", "unit")["data"][0]["passes"], [])
+
+    def test_decision_review_asks_for_judgment_once_not_per_feature(self):
+        choice = self.run_cli("edit", "select")["data"]
+        choice.pop("assessment", None)
+        self.run_cli("save", "-", "--reviewed-by", "tester", spec=choice)
+        save(
+            self,
+            "unit",
+            "configuration",
+            "Reader",
+            base="unit@1",
+            **(self.config | {"decisions": ["select@2"]}),
+        )
+        report = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("judgment", self.codes(report))
+        self.assertIn("assessment", self.run_cli("schema", "need")["data"]["optional"])
+
+    def test_derived_requirement_needs_allocation_or_a_scoped_explanation(self):
+        save(
+            self,
+            "silent",
+            "constraint",
+            "Dim the panel in night mode",
+            uses=["read@1"],
+            origin="Night variant brief",
+        )
+        report = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("unallocated", self.codes(report))
+        exclude = {"silent@1": "This configuration has no night mode."}
+        save(self, "unit", "configuration", "Reader", base="unit@1", exclude=exclude, **self.config)
+        self.run_cli("check", "--config", "unit")
+        self.assertEqual(self.run_cli("review", "unit")["data"]["exclude"], exclude)
+        self.run_cli(
+            "save",
+            "-",
+            "--reviewed-by",
+            "teams",
+            spec=dict(self.run_cli("edit", "silent")["data"], title="Dim by day too"),
+        )
+        self.assertIn("unallocated", self.codes(self.run_cli("check", "--config", "unit", code=1)))
+
+    def test_draft_dropping_an_input_does_not_make_it_unregistered(self):
+        draft = self.run_cli("edit", "firmware")["data"]
+        self.run_cli("save", "-", spec=dict(draft, sources=[]))
         self.run_cli("check", "--config", "unit")

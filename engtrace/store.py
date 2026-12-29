@@ -59,6 +59,7 @@ def pinned(spec, records):
     """Include alternatives in the historical record without making them design inputs."""
     refs = {target for _, target in links(spec)}
     refs.update(spec.get("options", []))
+    refs.update(spec.get("exclude", {}))
     if spec["kind"] == "compatibility":
         refs.add(spec["previous"])
     for row in spec.get("lines", []):

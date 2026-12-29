@@ -28,7 +28,7 @@ COMMON = {
     "outputs",
 }
 KINDS = {
-    **{kind: {"verification"} for kind in OBLIGATIONS},
+    **{kind: {"verification", "assessment"} for kind in OBLIGATIONS},
     "assumption": set(),
     "preference": set(),
     "interface": {"verification", "datum", "parameters", "envelope"},
@@ -44,7 +44,7 @@ KINDS = {
     "decision": {"choice", "options", "reopen", "assessment"},
     "test": {"mode", "method"},
     "evidence": {"test", "subjects", "outcome", "observed", "uncertainty"},
-    "configuration": {"roots", "variant", "decisions", "evidence", "compatibility"},
+    "configuration": {"roots", "variant", "decisions", "evidence", "compatibility", "exclude"},
     "compatibility": {"board", "previous", "replacement"},
 }
 REQUIRED = {
@@ -149,6 +149,11 @@ def validate(spec):
             require(string(spec[key], key) in MODES, f"{key} must be one of {sorted(MODES)}")
     if kind in {"configuration", "decision", "evidence", "compatibility"}:
         require("uses" not in spec, f"Use the named links for {kind}")
+    if "exclude" in spec:
+        require(isinstance(spec["exclude"], dict), "Map excluded requirement pins to reasons")
+        for pin, reason in spec["exclude"].items():
+            split_pin(pin)
+            string(reason, "exclusion reason")
     if "assessment" in spec:
         fields(spec["assessment"], QUESTIONS, label="assessment")
         for key, text in spec["assessment"].items():
@@ -218,6 +223,11 @@ def validate_links(spec, records):
             "The board does not pin the previous schematic",
         )
     if spec["kind"] == "configuration":
+        for pin in spec.get("exclude", {}):
+            require(
+                pin in records and records[pin]["spec"]["kind"] in OBLIGATIONS,
+                f"Expected an excluded requirement: {pin}",
+            )
         boards = [effective(records[p])["board"] for p in spec.get("compatibility", [])]
         require(len(boards) == len(set(boards)), "Conflicting compatibility decisions")
 
