@@ -1,0 +1,292 @@
+//! Read committed blobs directly. Do not run checkout filters or touch the Git index.
+
+use crate::error::{Error, Result, ensure};
+use crate::fields::names;
+use crate::json::fingerprint;
+use crate::sources::{self, relative};
+use crate::store::Store;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+
+pub const POLICY: &str = ".engtrace/project.json";
+
+fn command(root: &Path) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.arg("--no-replace-objects").arg("-C").arg(root);
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+    ] {
+        cmd.env_remove(name);
+    }
+    cmd
+}
+
+fn git(root: &Path, args: &[&str]) -> Result<Vec<u8>> {
+    let output = command(root)
+        .args(args)
+        .output()
+        .map_err(|e| Error::new("git", format!("Cannot run Git: {e}")))?;
+    ensure!(
+        output.status.success(),
+        "git",
+        "{}",
+        String::from_utf8_lossy(&output.stderr).trim()
+    );
+    Ok(output.stdout)
+}
+fn utf8(data: &[u8]) -> Result<&str> {
+    std::str::from_utf8(data).map_err(|_| Error::new("git", "Expected UTF-8 paths in the Git tree"))
+}
+
+pub struct Entry {
+    pub oid: String,
+    pub regular: bool,
+}
+
+pub struct Tree {
+    pub commit: String,
+    pub entries: BTreeMap<String, Entry>,
+    root: PathBuf,
+}
+
+impl Tree {
+    pub fn read(root: &Path, reference: &str) -> Result<Self> {
+        ensure!(
+            !reference.trim().is_empty(),
+            "git",
+            "Specify a Git revision"
+        );
+        let commit = utf8(&git(
+            root,
+            &[
+                "rev-parse",
+                "--verify",
+                "--end-of-options",
+                &format!("{reference}^{{commit}}"),
+            ],
+        )?)?
+        .trim()
+        .to_owned();
+        ensure!(
+            matches!(commit.len(), 40 | 64) && commit.bytes().all(|c| c.is_ascii_hexdigit()),
+            "git",
+            "Expected one Git commit"
+        );
+        let raw = git(root, &["ls-tree", "-r", "-z", &commit, "--", "."])?;
+        let mut entries = BTreeMap::new();
+        for row in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+            let bad = || Error::new("git", "Invalid ls-tree output");
+            let (header, name) = utf8(row)?.split_once('\t').ok_or_else(bad)?;
+            let mut columns = header.split_whitespace();
+            let mode = columns.next().ok_or_else(bad)?;
+            let kind = columns.next().ok_or_else(bad)?;
+            let oid = columns.next().ok_or_else(bad)?.to_owned();
+            let regular = kind == "blob" && matches!(mode, "100644" | "100755");
+            entries.insert(name.into(), Entry { oid, regular });
+        }
+        Ok(Self {
+            root: root.into(),
+            commit,
+            entries,
+        })
+    }
+
+    pub fn blobs(&self) -> Result<Blobs> {
+        let mut child = command(&self.root)
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let input = child.stdin.take().unwrap();
+        let reader = BufReader::new(child.stdout.take().unwrap());
+        Ok(Blobs {
+            child,
+            input: Some(input),
+            reader,
+        })
+    }
+
+    pub fn register(&self) -> impl Iterator<Item = &str> {
+        self.entries
+            .keys()
+            .map(String::as_str)
+            .filter(|s| *s == POLICY || s.starts_with(".engtrace/records/"))
+    }
+
+    pub fn restore<'a>(
+        &self,
+        blobs: &mut Blobs,
+        dest: &Path,
+        paths: impl IntoIterator<Item = &'a str>,
+    ) -> Result<()> {
+        for name in paths {
+            relative(name.strip_prefix(".engtrace/").unwrap_or(name))?;
+            let entry = self
+                .entries
+                .get(name)
+                .ok_or_else(|| Error::new("git", format!("Input missing from Git: {name}")))?;
+            ensure!(entry.regular, "git", "Expected a regular Git file: {name}");
+            let output = dest.join(name);
+            fs::create_dir_all(output.parent().unwrap())?;
+            let mut file = OpenOptions::new()
+                .create_new(true)
+                .write(true)
+                .open(output)?;
+            blobs.copy(entry, &mut file)?;
+        }
+        Ok(())
+    }
+
+    /// Check attributes for a useful error without invoking any clean or smudge command.
+    pub fn mismatch(&self, name: &str) -> Value {
+        let attrs = git(
+            &self.root,
+            &[
+                "check-attr",
+                "-z",
+                "filter",
+                "text",
+                "eol",
+                "working-tree-encoding",
+                "--",
+                name,
+            ],
+        )
+        .unwrap_or_default();
+        let filter = attrs
+            .split(|b| *b == 0)
+            .skip(2)
+            .step_by(3)
+            .any(|s| !matches!(s, b"unspecified" | b"unset" | b""));
+        if filter && self.entries.contains_key(name) {
+            json!({"code":"git-bytes","path":name,"message":"Working bytes differ from the committed blob. Check Git filters, LFS and line endings."})
+        } else {
+            json!({"code":"uncommitted","path":name,"message":"Commit the selected revisions and native bytes before release"})
+        }
+    }
+}
+
+/// One process for the whole tree. Each response has a size-delimited body.
+pub struct Blobs {
+    child: Child,
+    input: Option<ChildStdin>,
+    reader: BufReader<ChildStdout>,
+}
+
+impl Blobs {
+    fn copy(&mut self, entry: &Entry, target: &mut impl Write) -> Result<()> {
+        let input = self.input.as_mut().unwrap();
+        writeln!(input, "{}", entry.oid)?;
+        input.flush()?;
+        let mut header = String::new();
+        self.reader.read_line(&mut header)?;
+        let mut words = header.split_whitespace();
+        ensure!(
+            words.next() == Some(entry.oid.as_str()) && words.next() == Some("blob"),
+            "git",
+            "Cannot read committed blob {}",
+            entry.oid
+        );
+        let size = words
+            .next()
+            .and_then(|len| len.parse::<u64>().ok())
+            .ok_or_else(|| Error::new("git", "Invalid Git blob length"))?;
+        let written = io::copy(&mut self.reader.by_ref().take(size), target)?;
+        let mut newline = [0];
+        self.reader.read_exact(&mut newline)?;
+        ensure!(
+            written == size && newline[0] == b'\n',
+            "git",
+            "Incomplete Git blob"
+        );
+        Ok(())
+    }
+
+    pub fn matches(&mut self, path: &Path, entry: Option<&Entry>) -> Result<bool> {
+        let Some(entry) = entry.filter(|e| e.regular) else {
+            return Ok(false);
+        };
+        if path.is_symlink() || !path.is_file() {
+            return Ok(false);
+        }
+        let mut hash = Sha256::new();
+        self.copy(entry, &mut hash)?;
+        Ok(format!("{:x}", hash.finalize()) == fingerprint(path)?)
+    }
+}
+impl Drop for Blobs {
+    fn drop(&mut self) {
+        drop(self.input.take());
+        // A consumer may return on a failed write with the producer still in a large blob.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+pub fn history(
+    store: &Store,
+    base: &str,
+    report: &mut Value,
+    diagnostics: &mut Vec<Value>,
+    incremental: bool,
+) -> Result<()> {
+    let tree = Tree::read(&store.root, base)?;
+    let mut blobs = tree.blobs()?;
+    for (name, entry) in &tree.entries {
+        if name.starts_with(".engtrace/") && !blobs.matches(&store.root.join(name), Some(entry))? {
+            let (code, message) = if name == POLICY {
+                ("policy", "Review the coverage policy change")
+            } else {
+                ("history", "Prior record removed or rewritten")
+            };
+            diagnostics.push(json!({"code":code,"path":name,"base":tree.commit,"message":message}));
+        }
+    }
+    if !incremental {
+        return Ok(());
+    }
+    let mut previous = BTreeSet::<String>::new();
+    if tree.entries.contains_key(POLICY) {
+        let dir = tempfile::tempdir()?;
+        tree.restore(&mut blobs, dir.path(), tree.register())?;
+        let old = Store::load(dir.path())?;
+        for pin in old.heads.values() {
+            previous.extend(
+                old.records[pin]["hashes"]
+                    .as_object()
+                    .unwrap()
+                    .keys()
+                    .cloned(),
+            );
+        }
+    }
+    let mut deferred = BTreeSet::new();
+    for name in names(report, "uncovered") {
+        if !previous.contains(name)
+            && blobs.matches(&sources::path(&store.root, name)?, tree.entries.get(name))?
+        {
+            deferred.insert(name.to_owned());
+        }
+    }
+    for name in tree.entries.keys().filter(|n| store.policy.controls(n)) {
+        if !sources::path(&store.root, name)?.is_file() {
+            diagnostics.push(json!({"code":"deleted-controlled","path":name,"base":tree.commit,"message":"Review removal of a controlled file"}));
+        }
+    }
+    diagnostics.retain(|d| {
+        d["code"] != "uncovered" || !deferred.contains(d["path"].as_str().unwrap_or_default())
+    });
+    report["mode"] = json!("incremental");
+    report["base"] = json!(tree.commit);
+    report["deferred"] = json!(deferred);
+    Ok(())
+}

@@ -1,0 +1,320 @@
+//! All clients use the same commands and structured diagnostics.
+
+use clap::{Parser, Subcommand, error::ErrorKind};
+use engtrace::error::{Error, Result};
+use engtrace::fields::{items, text};
+use engtrace::graph::{Graph, differences};
+use engtrace::json::{encode, parse};
+use engtrace::model::{schema, split_pin};
+use engtrace::store::{self, Store};
+use engtrace::{electronics, kicad, sources};
+use serde_json::{Value, json};
+use std::io::{self, Read, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(
+    version,
+    about,
+    after_help = "Output is JSON by default. Exit 0 means success, 1 means findings and 2 means invalid input or an operational error."
+)]
+struct Cli {
+    /// Directory that contains the register.
+    #[arg(long, default_value = ".", global = true)]
+    root: PathBuf,
+    #[command(subcommand)]
+    command: Action,
+}
+
+#[derive(Subcommand)]
+enum Action {
+    /// Create an empty register. Existing work keeps its current status.
+    Init {
+        #[arg(long)]
+        name: String,
+        /// Match native project files. Repeat for more patterns.
+        #[arg(long, required = true, value_name = "GLOB")]
+        control: Vec<String>,
+        /// Omit transient files from discovery. Explicit bindings stay active.
+        #[arg(long, value_name = "GLOB")]
+        ignore: Vec<String>,
+    },
+    /// List record fields and accepted link targets.
+    Schema { kind: Option<String> },
+    /// Read a project-relative KiCad XML netlist.
+    Kicad { file: String },
+    /// Save a new revision from a JSON file or stdin (-).
+    Save {
+        file: String,
+        /// Record an explicit review. Without this flag the revision is a draft.
+        #[arg(long, value_name = "NAME")]
+        reviewed_by: Option<String>,
+        /// Validate and predict the resulting record without writing it.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// List current revisions.
+    List {
+        #[arg(long)]
+        kind: Option<String>,
+    },
+    /// Read one complete record, including imported values and fingerprints.
+    Show { key: String },
+    /// Read the editable fields and the expected base for the next save.
+    Edit { key: String },
+    /// Show all revisions of an ID.
+    History { key: String },
+    /// Compare two exact revisions of an ID.
+    Diff { before: String, after: String },
+    /// Trace upstream reasons for a record or schematic:reference.
+    Why {
+        key: String,
+        #[arg(long)]
+        config: Option<String>,
+    },
+    /// Find downstream consumers of a record or file.
+    Impact {
+        key: String,
+        #[arg(long)]
+        config: Option<String>,
+    },
+    /// Read the graph. Each edge points to an input.
+    Graph {
+        key: Option<String>,
+        #[arg(long)]
+        config: Option<String>,
+        /// Write Graphviz DOT text instead of the JSON envelope on success.
+        #[arg(long)]
+        dot: bool,
+    },
+    /// Read decision questions, objectives and assumptions for a configuration.
+    Review { config: String },
+    /// Inspect source coverage and review needs. Select a configuration for a release check.
+    Check {
+        #[arg(long)]
+        config: Option<String>,
+        /// Compare the policy and immutable files to a trusted Git commit.
+        #[arg(long)]
+        base: Option<String>,
+        /// Report unchanged legacy gaps separately. For adoption only.
+        #[arg(long, requires = "base", conflicts_with = "config")]
+        incremental: bool,
+    },
+    /// Match requirements to passing evidence in a configuration.
+    Matrix { config: String },
+    /// Expand a BOM or configuration. Keep stock and actual installations separate.
+    Bom {
+        key: String,
+        #[arg(long)]
+        variant: Option<String>,
+        #[arg(long)]
+        stock: Option<String>,
+        #[arg(long)]
+        built: Option<String>,
+        /// Use the latest reviewed offer for each unchanged part.
+        #[arg(long)]
+        reprice: bool,
+    },
+    /// Screen a substitution interval against a position's limits.
+    Fit {
+        #[arg(value_name = "SCHEMATIC:REF")]
+        key: String,
+        #[arg(long, allow_negative_numbers = true)]
+        nominal: String,
+        #[arg(long)]
+        unit: String,
+        #[arg(long)]
+        tolerance: String,
+        #[arg(long)]
+        config: Option<String>,
+    },
+}
+
+fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
+    let root = cli.root.canonicalize()?;
+    match &cli.command {
+        Action::Init {
+            name,
+            control,
+            ignore,
+        } => return Ok((store::init(&root, name, control, ignore)?, vec![])),
+        Action::Schema { kind } => return Ok((schema(kind.as_deref())?, vec![])),
+        Action::Kicad { file } => {
+            return Ok((
+                kicad::positions(&std::fs::read(sources::path(&root, file)?)?)?,
+                vec![],
+            ));
+        }
+        _ => (),
+    }
+    let store = Store::load(&root)?;
+    let mut diagnostics = Vec::new();
+    let data = match &cli.command {
+        Action::Init { .. } | Action::Schema { .. } | Action::Kicad { .. } => unreachable!(),
+        Action::Save {
+            file,
+            reviewed_by,
+            dry_run,
+        } => {
+            let raw = if file == "-" {
+                let mut raw = Vec::new();
+                io::stdin().read_to_end(&mut raw)?;
+                raw
+            } else {
+                std::fs::read(file)?
+            };
+            store.save(parse(&raw)?, reviewed_by.as_deref(), None, *dry_run)?
+        }
+        Action::Show { key } => store.records[&store.resolve(key)?].clone(),
+        Action::Edit { key } => {
+            let pin = store.resolve(key)?;
+            let mut spec = store.records[&pin]["spec"].clone();
+            spec["base"] = json!(pin);
+            spec
+        }
+        Action::List { kind } => {
+            if kind.is_some() {
+                schema(kind.as_deref())?;
+            }
+            let graph = Graph::new(&store, None)?;
+            Value::Array(
+                store
+                    .heads
+                    .values()
+                    .filter(|pin| kind.as_ref().is_none_or(|k| graph.spec(pin)["kind"] == *k))
+                    .map(|pin| graph.node(pin))
+                    .collect(),
+            )
+        }
+        Action::History { key } => {
+            let resolved = store.resolve(key)?;
+            let (id, _) = split_pin(&resolved)?;
+            let last = split_pin(&store.heads[id])?.1;
+            Value::Array(
+                (1..=last)
+                    .map(|rev| store.records[&format!("{id}@{rev}")].clone())
+                    .collect(),
+            )
+        }
+        Action::Diff { before, after } => differences(&store, before, after)?,
+        Action::Why { key, config } => {
+            Graph::new(&store, config.as_deref())?.query("why", Some(key))?
+        }
+        Action::Impact { key, config } => {
+            Graph::new(&store, config.as_deref())?.query("impact", Some(key))?
+        }
+        Action::Graph { key, config, .. } => {
+            Graph::new(&store, config.as_deref())?.query("graph", key.as_deref())?
+        }
+        Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
+        Action::Check {
+            config,
+            base,
+            incremental,
+        } => {
+            let (mut report, mut findings) = engtrace::checks::check(&store, config.as_deref())?;
+            if let Some(base) = base {
+                engtrace::repository::history(
+                    &store,
+                    base,
+                    &mut report,
+                    &mut findings,
+                    *incremental,
+                )?;
+            }
+            return Ok((report, findings));
+        }
+        Action::Matrix { config } => {
+            engtrace::checks::check(&store, Some(config))?.0["matrix"].take()
+        }
+        Action::Bom {
+            key,
+            variant,
+            stock,
+            built,
+            reprice,
+        } => engtrace::bill(
+            &store,
+            key,
+            variant.as_deref(),
+            stock.as_deref(),
+            built.as_deref(),
+            *reprice,
+        )?,
+        Action::Fit {
+            key,
+            nominal,
+            unit,
+            tolerance,
+            config,
+        } => {
+            let graph = Graph::new(&store, config.as_deref())?;
+            let role = electronics::position(&graph, key)?;
+            let interval = electronics::screen(&role, nominal, unit, tolerance, false)?;
+            if interval["within_limits"] == false {
+                diagnostics.push(json!({"code":"range","message":"Tolerance interval exceeds the allowed range"}));
+            }
+            interval
+        }
+    };
+    Ok((data, diagnostics))
+}
+
+fn dot(data: &Value) -> String {
+    let mut output = String::from("digraph trace {\n  rankdir=LR;\n");
+    for node in items(data, "nodes") {
+        let label = format!(
+            "{}  {} ({})\n{}",
+            text(node, "pin"),
+            text(node, "kind"),
+            text(node, "state"),
+            text(node, "title")
+        );
+        output.push_str(&format!("  {} [label={}];\n", node["pin"], json!(label)));
+    }
+    for edge in items(data, "edges") {
+        output.push_str(&format!(
+            "  {} -> {} [label={}];\n",
+            edge["from"], edge["to"], edge["relation"]
+        ));
+    }
+    output.push_str("}\n");
+    output
+}
+
+fn reply(code: u8, data: Value, diagnostics: Vec<Value>) -> ExitCode {
+    let response = json!({"format":1,"ok":code==0,"data":data,"diagnostics":diagnostics});
+    output(code, &encode(&response))
+}
+fn output(code: u8, bytes: &[u8]) -> ExitCode {
+    if let Err(e) = io::stdout().lock().write_all(bytes)
+        && e.kind() != io::ErrorKind::BrokenPipe
+    {
+        return ExitCode::from(2);
+    }
+    ExitCode::from(code)
+}
+
+fn main() -> ExitCode {
+    let cli = match Cli::try_parse() {
+        Ok(cli) => cli,
+        Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
+            return output(0, e.to_string().as_bytes());
+        }
+        Err(e) => {
+            return reply(
+                2,
+                Value::Null,
+                vec![Error::new("usage", e.to_string().trim()).diagnostic()],
+            );
+        }
+    };
+    match run(&cli) {
+        Ok((data, _)) if matches!(cli.command, Action::Graph { dot: true, .. }) => {
+            output(0, dot(&data).as_bytes())
+        }
+        Ok((data, diagnostics)) => reply(u8::from(!diagnostics.is_empty()), data, diagnostics),
+        Err(e) => reply(2, Value::Null, vec![e.diagnostic()]),
+    }
+}

@@ -1,0 +1,401 @@
+//! Explode a selected design and keep every installed path before grouping for purchase.
+
+use crate::electronics::position;
+use crate::error::{Error, Result, ensure};
+use crate::fields::{items, names, text};
+use crate::graph::Graph;
+use crate::materials::{active, cost, positions, quantity, split_position};
+use rust_decimal::Decimal;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// One installed path. `view` is its public form.
+struct Line {
+    path: String,
+    item: String,
+    quantity: [u64; 2],
+    view: Value,
+}
+
+fn compact<T: PartialEq + Into<Value>>([low, high]: [T; 2]) -> Value {
+    if low == high {
+        low.into()
+    } else {
+        json!([low.into(), high.into()])
+    }
+}
+
+fn overflow() -> Error {
+    Error::invalid("A quantity or cost is too large to total")
+}
+
+/// A BOM without declared variants fits any selection.
+fn offers(spec: &Value, variant: Option<&str>) -> bool {
+    items(spec, "variants").is_empty() || names(spec, "variants").any(|name| Some(name) == variant)
+}
+
+fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<(Vec<Line>, Vec<Value>)> {
+    let mut pending = vec![(root.to_owned(), String::new(), [1u64, 1])];
+    let (mut lines, mut omissions) = (Vec::new(), Vec::new());
+    while let Some((source, prefix, multiple)) = pending.pop() {
+        let spec = graph.spec(&source);
+        let declared = &spec["variants"];
+        ensure!(
+            offers(spec, variant),
+            "invalid",
+            "Choose a variant for {source}: {declared}"
+        );
+        for omission in items(spec, "omit") {
+            let mut entry = omission.clone();
+            entry["source"] = json!(source);
+            entry["path"] = json!(prefix);
+            omissions.push(entry);
+        }
+        for row in active(spec, variant) {
+            let slot = format!("{prefix}{}", text(row, "slot"));
+            let each = quantity(row)?;
+            let scaled = |i: usize| multiple[i].checked_mul(each[i]).ok_or_else(overflow);
+            let quantity = [scaled(0)?, scaled(1)?];
+            let item = text(row, "item");
+            let part = graph.spec(item);
+            if part["kind"] == "bom" {
+                pending.push((item.to_owned(), slot + "/", quantity));
+                continue;
+            }
+            let mut placed: Vec<_> = positions(row).map(Some).collect();
+            if placed.is_empty() {
+                placed.push(None);
+            }
+            for key in placed {
+                let mut path = slot.clone();
+                let mut view = json!({
+                    "source": source,
+                    "item": item,
+                    "sku": part["sku"],
+                    "quantity": compact(quantity),
+                    "alternatives": items(row, "alternatives"),
+                    "role": row["role"],
+                    "origin": part["origin"],
+                });
+                if let Some(key) = key {
+                    // Each reference of a group is its own path and keeps its own role.
+                    if row.get("positions").is_some() {
+                        path = format!("{slot}/{}", split_position(key).1);
+                    }
+                    let role = position(graph, key)?;
+                    view["position"] = json!(key);
+                    view["role"] = role["title"].clone();
+                    view["details"] = role;
+                }
+                view["path"] = json!(path);
+                lines.push(Line {
+                    path,
+                    item: item.to_owned(),
+                    quantity,
+                    view,
+                });
+            }
+        }
+    }
+    ensure!(
+        !lines.is_empty(),
+        "empty-bom",
+        "No material lines apply to this variant"
+    );
+    lines.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok((lines, omissions))
+}
+
+fn money(costs: BTreeMap<&str, [Decimal; 2]>) -> Value {
+    let text = |pair: [Decimal; 2]| compact(pair.map(|amount| amount.to_string()));
+    costs
+        .into_iter()
+        .map(|(currency, pair)| (currency.to_owned(), text(pair)))
+        .collect()
+}
+
+/// Total each exact item. Stock serves every revision of the same physical part, but only once.
+fn rollup(graph: &Graph, lines: &[Line], stock: Option<&str>, reprice: bool) -> Result<Value> {
+    let mut amounts: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
+    for line in lines {
+        let amount = amounts.entry(&line.item).or_default();
+        for i in 0..2 {
+            amount[i] = amount[i]
+                .checked_add(line.quantity[i])
+                .ok_or_else(overflow)?;
+        }
+    }
+    // Each entry keeps one remainder for the low and one for the high estimate.
+    let counted = stock.map_or(&[][..], |pin| items(graph.spec(pin), "items"));
+    let remainder = |entry: &Value| [entry["qty"].as_u64().unwrap_or(0); 2];
+    let mut shelf: Vec<_> = counted
+        .iter()
+        .map(|entry| (text(entry, "item"), remainder(entry)))
+        .collect();
+    let (mut installed, mut purchase) = (BTreeMap::new(), BTreeMap::new());
+    let (mut totals, mut unpriced, mut estimated) = (Vec::new(), Vec::new(), false);
+    for (item, amount) in amounts {
+        // A refreshed offer changes the price and the pack, never the designed item.
+        let basis = if reprice {
+            graph.price_basis(item)
+        } else {
+            item.to_owned()
+        };
+        let offer = graph.spec(&basis);
+        let pack = offer["pack"].as_u64().unwrap_or(1);
+        let (mut on_hand, mut need, mut order) = ([0u64; 2], amount, [0u64; 2]);
+        for (_, left) in shelf
+            .iter_mut()
+            .filter(|(held, _)| graph.same_part(held, item))
+        {
+            for i in 0..2 {
+                on_hand[i] = on_hand[i].checked_add(left[i]).ok_or_else(overflow)?;
+                let used = need[i].min(left[i]);
+                left[i] -= used;
+                need[i] -= used;
+            }
+        }
+        for i in 0..2 {
+            order[i] = need[i]
+                .div_ceil(pack)
+                .checked_mul(pack)
+                .ok_or_else(overflow)?;
+        }
+        let mut total = json!({
+            "item": item,
+            "sku": graph.spec(item)["sku"],
+            "installed": compact(amount),
+            "on_hand": stock.map(|_| compact([on_hand[1], on_hand[0]])),
+            "to_buy": compact(order),
+            "pack": pack,
+        });
+        if reprice {
+            total["price_basis"] = json!(basis);
+        }
+        if let Some(price) = offer.get("unit_cost") {
+            let prices = cost(price)?;
+            for (sums, counts) in [(&mut installed, amount), (&mut purchase, order)] {
+                let sum: &mut [Decimal; 2] = sums.entry(text(offer, "currency")).or_default();
+                for i in 0..2 {
+                    // checked_mul and checked_add can drop decimal places before overflowing.
+                    let price = prices[i];
+                    let value = price
+                        .mantissa()
+                        .checked_mul(i128::from(counts[i]))
+                        .and_then(|n| Decimal::try_from_i128_with_scale(n, price.scale()).ok())
+                        .ok_or_else(overflow)?;
+                    let scale = sum[i].scale().max(value.scale());
+                    sum[i] = sum[i]
+                        .checked_add(value)
+                        .filter(|v| v.scale() >= scale)
+                        .ok_or_else(overflow)?;
+                }
+            }
+            for key in ["unit_cost", "currency", "origin"] {
+                total[key] = offer[key].clone();
+            }
+            estimated |= prices[0] != prices[1];
+        } else {
+            unpriced.push(item);
+        }
+        estimated |= amount[0] != amount[1];
+        totals.push(total);
+    }
+    Ok(json!({
+        "totals": totals,
+        "installed_cost": money(installed),
+        "purchase_cost": money(purchase),
+        "estimated": estimated || !unpriced.is_empty(),
+        "unpriced": unpriced,
+    }))
+}
+
+/// Compare one unit with its plan. Another offer for the planned part is not a deviation.
+fn observed(graph: &Graph, lines: &[Line], pin: &str) -> Result<Value> {
+    let build = graph.spec(pin);
+    let config = graph.config.as_deref();
+    let exact = config.is_some() && build["configuration"].as_str() == config;
+    ensure!(
+        exact,
+        "invalid",
+        "The build must refer to this configuration revision"
+    );
+    let planned: BTreeMap<_, _> = lines
+        .iter()
+        .map(|line| (line.path.as_str(), line))
+        .collect();
+    let rows = items(build, "items").iter();
+    let recorded: BTreeMap<_, _> = rows.map(|row| (text(row, "path"), row)).collect();
+    let mut deviations = Vec::new();
+    for (path, row) in &recorded {
+        let Some(line) = planned.get(path) else {
+            continue;
+        };
+        let (item, count) = (text(row, "item"), row["qty"].as_u64().unwrap_or(0));
+        let fits = (line.quantity[0]..=line.quantity[1]).contains(&count);
+        if !fits || !graph.same_part(&line.item, item) {
+            deviations.push(json!({
+                "path": path,
+                "planned_item": line.item,
+                "planned_qty": compact(line.quantity),
+                "actual_item": item,
+                "actual_qty": count,
+            }));
+        }
+    }
+    let unrecorded: Vec<_> = planned
+        .keys()
+        .filter(|path| !recorded.contains_key(*path))
+        .collect();
+    let extra: Vec<_> = recorded
+        .keys()
+        .filter(|path| !planned.contains_key(*path))
+        .collect();
+    Ok(json!({
+        "pin": pin,
+        "serial": build["serial"],
+        "items": build["items"],
+        "unrecorded": unrecorded,
+        "extra": extra,
+        "deviations": deviations,
+    }))
+}
+
+pub fn bill(
+    graph: &Graph,
+    root: &str,
+    variant: Option<&str>,
+    stock: Option<&str>,
+    built: Option<&str>,
+    reprice: bool,
+) -> Result<Value> {
+    let (lines, omissions) = flatten(graph, root, variant)?;
+    let mut result = rollup(graph, &lines, stock, reprice)?;
+    if let Some(pin) = built {
+        result["built"] = observed(graph, &lines, pin)?;
+    }
+    result["bom"] = json!(root);
+    result["configuration"] = json!(graph.config);
+    result["variant"] = json!(variant);
+    result["stock"] = json!(stock);
+    result["omissions"] = json!(omissions);
+    result["lines"] = lines.into_iter().map(|line| line.view).collect();
+    Ok(result)
+}
+
+fn issue(code: &str, pin: &str, message: &str) -> Value {
+    json!({"code": code, "pin": pin, "message": message})
+}
+
+/// Account for each reference once in the selected design, before multiplying a subassembly.
+pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
+    let mut found = Vec::new();
+    let Some(config) = graph.config.as_deref() else {
+        return found;
+    };
+    let variant = graph.spec(config)["variant"].as_str();
+    let kind = |pin: &str| text(graph.spec(pin), "kind");
+    let pins = |wanted: &str| -> Vec<&str> {
+        design
+            .iter()
+            .map(String::as_str)
+            .filter(|pin| kind(pin) == wanted)
+            .collect()
+    };
+    let (boms, schematics) = (pins("bom"), pins("schematic"));
+    let mut pending: Vec<_> = names(graph.spec(config), "roots")
+        .filter(|pin| kind(pin) == "bom")
+        .collect();
+    let roots = pending.len();
+    let mut billed = BTreeSet::new();
+    while let Some(pin) = pending.pop() {
+        if billed.insert(pin) {
+            pending.extend(
+                active(graph.spec(pin), variant)
+                    .map(|row| text(row, "item"))
+                    .filter(|p| kind(p) == "bom"),
+            );
+        }
+    }
+    if roots > 1 || (roots == 0 && !schematics.is_empty()) || billed.len() != boms.len() {
+        let message = "Select a single root BOM for the configured hardware";
+        found.push(issue("bom-root", config, message));
+    }
+    let mut accounted = BTreeSet::new();
+    for pin in boms {
+        let spec = graph.spec(pin);
+        if !offers(spec, variant) {
+            let message = format!("Unknown variant {}", variant.unwrap_or_default());
+            found.push(issue("variant", pin, &message));
+        }
+        let rows: Vec<_> = active(spec, variant).collect();
+        if rows.is_empty() {
+            found.push(issue("empty-bom", pin, "No lines for this variant"));
+        }
+        for row in &rows {
+            let mut at_slot = |code: &str, message: &str| {
+                let mut entry = issue(code, pin, message);
+                entry["slot"] = row["slot"].clone();
+                found.push(entry);
+            };
+            if row["qty"].is_array() {
+                at_slot("estimate", "Resolve the installed quantity");
+            }
+            let bound = positions(row).next().is_some() || row.get("role").is_some();
+            if !bound && kind(text(row, "item")) == "part" {
+                at_slot("no-role", "Give the line a role or bind a position");
+            }
+        }
+        let owned: BTreeSet<_> = names(spec, "uses")
+            .flat_map(|input| graph.upstream(input))
+            .collect();
+        for row in rows.into_iter().chain(items(spec, "omit")) {
+            for key in positions(row) {
+                if !accounted.insert(key) {
+                    found.push(issue(
+                        "duplicate-position",
+                        pin,
+                        &format!("Count {key} only once"),
+                    ));
+                }
+                let (schematic, reference) = split_position(key);
+                let native = graph.spec(schematic)["components"].get(reference);
+                let fitted = |flag: &str| {
+                    row.get("item").is_some() && native.is_some_and(|c| c[flag] == true)
+                };
+                let (code, message) = if native.is_none() || !owned.contains(schematic) {
+                    (
+                        "unknown-position",
+                        format!("{key} is not in this BOM's design"),
+                    )
+                } else if fitted("dnp") {
+                    ("dnp", format!("Do not install {key}"))
+                } else if fitted("exclude_from_bom") {
+                    (
+                        "excluded-position",
+                        format!("{key} is excluded from the BOM in its source"),
+                    )
+                } else {
+                    continue;
+                };
+                found.push(issue(code, pin, &message));
+            }
+        }
+    }
+    for pin in schematics {
+        for (reference, part) in graph.spec(pin)["components"]
+            .as_object()
+            .into_iter()
+            .flatten()
+        {
+            let skipped = part["dnp"] == true || part["exclude_from_bom"] == true;
+            if !skipped && !accounted.contains(format!("{pin}:{reference}").as_str()) {
+                let message = format!("Install or explicitly exclude {reference}");
+                let mut entry = issue("missing-line", pin, &message);
+                entry["ref"] = json!(reference);
+                found.push(entry);
+            }
+        }
+    }
+    found
+}

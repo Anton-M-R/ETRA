@@ -1,0 +1,425 @@
+//! Rebuild a dependency index in memory. All graph keys are exact revision pins.
+
+use crate::electronics::{position, role_map};
+use crate::error::{Error, Result, ensure};
+use crate::fields::{names, text};
+use crate::materials;
+use crate::model::{self, links, split_pin};
+use crate::store::Store;
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub type Pins = BTreeSet<String>;
+pub type Edges = BTreeMap<String, Pins>;
+
+pub fn walk<'a>(edges: &Edges, seeds: impl IntoIterator<Item = &'a str>) -> Pins {
+    let mut visited = Pins::new();
+    let mut pending: Vec<String> = seeds.into_iter().map(String::from).collect();
+    while let Some(pin) = pending.pop() {
+        if !visited.contains(&pin) {
+            if let Some(targets) = edges.get(&pin) {
+                pending.extend(targets.iter().cloned());
+            }
+            visited.insert(pin);
+        }
+    }
+    visited
+}
+
+pub struct Graph<'a> {
+    pub store: &'a Store,
+    pub config: Option<String>,
+    pub inputs: Edges,
+    pub consumers: Edges,
+    pub reviewed: BTreeMap<String, String>,
+    pub order: Vec<String>,
+    relations: BTreeMap<String, Vec<(String, String)>>,
+}
+
+impl<'a> Graph<'a> {
+    pub fn new(store: &'a Store, config: Option<&str>) -> Result<Self> {
+        let selected = config.map(|key| store.resolve(key)).transpose()?;
+        let mut substitutions = BTreeMap::new();
+        if let Some(pin) = &selected {
+            let spec = &store.specs[pin];
+            ensure!(
+                spec["kind"] == "configuration",
+                "invalid",
+                "Not a configuration: {pin}"
+            );
+            for decision in names(spec, "compatibility") {
+                let claim = &store.specs[decision];
+                substitutions.insert(text(claim, "board"), claim);
+            }
+        }
+        Self::index(store, selected, substitutions)
+    }
+
+    /// The working view follows a board reuse decision only if reviewed selections agree.
+    pub fn working(store: &'a Store) -> Result<Self> {
+        let mut substitutions = BTreeMap::new();
+        let mut conflicts = Pins::new();
+        for config in store.heads.values().filter(|p| {
+            store.specs[*p]["kind"] == "configuration" && store.records[*p]["state"] == "reviewed"
+        }) {
+            for pin in names(&store.specs[config], "compatibility") {
+                if store.records[pin]["state"] != "reviewed" {
+                    continue;
+                }
+                let claim = &store.specs[pin];
+                let board = text(claim, "board");
+                if let Some(other) = substitutions.insert(board, claim)
+                    && other["replacement"] != claim["replacement"]
+                {
+                    conflicts.insert(board.to_owned());
+                }
+            }
+        }
+        substitutions.retain(|board, _| !conflicts.contains(*board));
+        Self::index(store, None, substitutions)
+    }
+
+    fn index(
+        store: &'a Store,
+        config: Option<String>,
+        substitutions: BTreeMap<&str, &Value>,
+    ) -> Result<Self> {
+        let variant = config.as_ref().map(|p| text(&store.specs[p], "variant"));
+        let mut inputs = Edges::new();
+        let mut consumers = Edges::new();
+        let mut relations = BTreeMap::new();
+        let mut reviewed = BTreeMap::<String, String>::new();
+        for (pin, spec) in &store.specs {
+            let mut rows = links(spec, variant);
+            if let Some(claim) = substitutions.get(pin.as_str()) {
+                for (rel, target) in &mut rows {
+                    if *target == text(claim, "previous") {
+                        *rel = "compatible".into();
+                        *target = text(claim, "replacement").into();
+                    }
+                }
+            }
+            consumers.entry(pin.clone()).or_default();
+            let deps = inputs.entry(pin.clone()).or_default();
+            for (_, target) in &rows {
+                deps.insert(target.clone());
+                consumers
+                    .entry(target.clone())
+                    .or_default()
+                    .insert(pin.clone());
+            }
+            relations.insert(pin.clone(), rows);
+            if store.records[pin]["state"] == "reviewed" {
+                let (id, rev) = split_pin(pin)?;
+                if reviewed.get(id).is_none_or(|old| revision(old) < rev) {
+                    reviewed.insert(id.into(), pin.clone());
+                }
+            }
+        }
+        // A selected compatibility edge can introduce a cycle even if each saved graph was acyclic.
+        let mut remaining: BTreeMap<_, _> =
+            inputs.iter().map(|(pin, deps)| (pin, deps.len())).collect();
+        let mut queue: Vec<_> = inputs
+            .iter()
+            .filter(|(_, deps)| deps.is_empty())
+            .map(|(pin, _)| pin)
+            .collect();
+        let mut order = Vec::new();
+        while let Some(pin) = queue.pop() {
+            order.push(pin.clone());
+            for consumer in &consumers[pin] {
+                let degree = remaining.get_mut(consumer).unwrap();
+                *degree -= 1;
+                if *degree == 0 {
+                    queue.push(consumer);
+                }
+            }
+        }
+        ensure!(
+            order.len() == inputs.len(),
+            "cycle",
+            "Circular inputs. Check the compatibility decisions and record history."
+        );
+        Ok(Self {
+            store,
+            config,
+            inputs,
+            consumers,
+            reviewed,
+            order,
+            relations,
+        })
+    }
+
+    pub fn spec(&self, pin: &str) -> &Value {
+        &self.store.specs[pin]
+    }
+    pub fn upstream(&self, pin: &str) -> Pins {
+        walk(&self.inputs, [pin])
+    }
+    pub fn active(&self) -> Pins {
+        if let Some(config) = &self.config {
+            self.upstream(config)
+        } else {
+            walk(&self.inputs, self.store.heads.values().map(String::as_str))
+        }
+    }
+    pub fn resolve(&self, key: &str) -> Result<String> {
+        if self.config.is_none() || self.store.records.contains_key(key) {
+            return self.store.resolve(key);
+        }
+        let mut candidates = self
+            .active()
+            .into_iter()
+            .filter(|p| self.spec(p)["id"] == key);
+        let first = candidates.next();
+        ensure!(
+            first.is_some() && candidates.next().is_none(),
+            "unknown",
+            "Expected one revision of {key} in the configuration"
+        );
+        Ok(first.unwrap())
+    }
+    pub fn same_part(&self, a: &str, b: &str) -> bool {
+        a == b
+            || (materials::same_part(self.spec(a), self.spec(b))
+                && self.store.records[a]["hashes"] == self.store.records[b]["hashes"])
+    }
+    fn newest<'b>(&'b self, pin: &'b str) -> &'b str {
+        self.reviewed
+            .get(text(self.spec(pin), "id"))
+            .filter(|p| revision(p) > revision(pin))
+            .map_or(pin, String::as_str)
+    }
+    pub fn price_basis(&self, pin: &str) -> String {
+        let newest = self.newest(pin);
+        if self.same_part(pin, newest) {
+            newest.into()
+        } else {
+            pin.into()
+        }
+    }
+    pub fn latest<'b>(&'b self, pin: &'b str) -> &'b str {
+        let newest = self.newest(pin);
+        if self.same_part(pin, newest) {
+            pin
+        } else {
+            newest
+        }
+    }
+    pub fn node(&self, pin: &str) -> Value {
+        let spec = self.spec(pin);
+        let mut row = json!({"pin":pin,"state":self.store.records[pin]["state"]});
+        for key in [
+            "kind",
+            "title",
+            "reason",
+            "criterion",
+            "origin",
+            "conditions",
+            "open",
+            "choice",
+            "options",
+            "assessment",
+            "goal",
+            "constraints",
+            "reopen",
+            "previous",
+            "replacement",
+            "board",
+            "verification",
+            "variant",
+            "outcome",
+            "datum",
+            "parameters",
+            "envelope",
+        ] {
+            if let Some(v) = spec.get(key) {
+                row[key] = v.clone();
+            }
+        }
+        row
+    }
+    fn peers(&self, pins: &Pins) -> Result<Pins> {
+        let mut related = Pins::new();
+        for pin in pins.iter().filter(|p| self.spec(p)["kind"] == "position") {
+            for owner in self.consumers[pin]
+                .iter()
+                .filter(|p| self.spec(p)["kind"] == "schematic")
+            {
+                let circuit = self.spec(owner);
+                for (reference, entry) in role_map(circuit, &self.store.specs)? {
+                    let other = entry.pin.unwrap_or(owner);
+                    if names(self.spec(pin), "coupled").any(|r| r == reference)
+                        || names(self.spec(other), "coupled")
+                            .any(|r| r == text(self.spec(pin), "ref"))
+                    {
+                        related.insert(other.into());
+                    }
+                }
+            }
+        }
+        Ok(related)
+    }
+    fn impact(&self, key: &str, active: &Pins) -> Result<Pins> {
+        let seeds = if self.store.records.contains_key(key) {
+            Pins::from([key.into()])
+        } else if self.store.heads.contains_key(key) {
+            active
+                .iter()
+                .filter(|p| self.spec(p)["id"] == key)
+                .cloned()
+                .collect()
+        } else {
+            active
+                .iter()
+                .filter(|p| self.store.records[*p]["hashes"].get(key).is_some())
+                .cloned()
+                .collect()
+        };
+        ensure!(
+            !seeds.is_empty(),
+            "unknown",
+            "No active record or source matches {key:?}"
+        );
+        let mut affected = walk(&self.consumers, seeds.iter().map(String::as_str));
+        affected.retain(|p| active.contains(p));
+        let peers = self.peers(&affected)?;
+        affected.extend(
+            walk(&self.consumers, peers.iter().map(String::as_str))
+                .intersection(active)
+                .cloned(),
+        );
+        affected.extend(seeds);
+        Ok(affected)
+    }
+    pub fn query(&self, command: &str, key: Option<&str>) -> Result<Value> {
+        if let Some(key) = key
+            && key.contains(':')
+        {
+            let role = position(self, key)?;
+            let mut data = self.query(command, Some(text(&role, "pin")))?;
+            data["position"] = role;
+            return Ok(data);
+        }
+        if command != "impact"
+            && let Some(key) = key
+            && self.config.is_none()
+            && self.spec(&self.store.resolve(key)?)["kind"] == "configuration"
+        {
+            return Self::new(self.store, Some(key))?.query(command, Some(key));
+        }
+        let active = self.active();
+        let mut pins = if command == "impact" {
+            self.impact(
+                key.ok_or_else(|| Error::invalid("Expected a query"))?,
+                &active,
+            )?
+        } else if let Some(key) = key {
+            let seed = self.resolve(key)?;
+            let mut found = self.upstream(&seed);
+            if command == "why" && self.spec(&seed)["kind"] == "part" {
+                for parent in self.consumers[&seed]
+                    .intersection(&active)
+                    .filter(|p| self.spec(p)["kind"] == "bom")
+                {
+                    found.insert(parent.clone());
+                    found.extend(walk(&self.inputs, names(self.spec(parent), "uses")));
+                }
+            }
+            if self.config.is_some() {
+                ensure!(
+                    found.is_subset(&active),
+                    "invalid",
+                    "{key} is outside the configuration"
+                );
+            }
+            found
+        } else {
+            active
+        };
+        if command != "impact"
+            && let Some(config) = &self.config
+        {
+            for decision in names(self.spec(config), "decisions")
+                .chain(names(self.spec(config), "compatibility"))
+            {
+                let spec = self.spec(decision);
+                if pins.contains(text(spec, "choice")) || pins.contains(text(spec, "board")) {
+                    pins.insert(decision.into());
+                }
+            }
+        }
+        let mut nodes = Vec::new();
+        let mut edges = Vec::new();
+        for pin in &pins {
+            nodes.push(self.node(pin));
+            for (relation, target) in &self.relations[pin] {
+                if pins.contains(target) {
+                    edges.push(json!({"from":pin,"relation":relation,"to":target}));
+                }
+            }
+        }
+        Ok(json!({"nodes":nodes,"edges":edges}))
+    }
+    pub fn review(&self) -> Result<Value> {
+        let config = self
+            .config
+            .as_ref()
+            .ok_or_else(|| Error::invalid("Expected a configuration"))?;
+        let pins = self.upstream(config);
+        let rows = |kinds: &[&str]| {
+            pins.iter()
+                .filter(|p| kinds.contains(&text(self.spec(p), "kind")))
+                .map(|p| self.node(p))
+                .collect::<Vec<_>>()
+        };
+        let objectives: Vec<_> = pins
+            .iter()
+            .filter(|p| self.spec(p).get("goal").is_some())
+            .map(|p| self.node(p))
+            .collect();
+        Ok(
+            json!({"questions":model::questions(),"exclude":self.spec(config).get("exclude").unwrap_or(&json!({})),
+                  "objectives":objectives,"necessity_verified":false,"decisions":rows(&["decision","compatibility"]),
+                  "requirements":rows(&["need","function","quality","constraint","assumption","preference"])}),
+        )
+    }
+}
+
+fn revision(pin: &str) -> u32 {
+    split_pin(pin).expect("stored revision").1
+}
+
+pub fn differences(store: &Store, before: &str, after: &str) -> Result<Value> {
+    let a = &store.records[&store.resolve(before)?];
+    let b = &store.records[&store.resolve(after)?];
+    ensure!(
+        a["spec"]["id"] == b["spec"]["id"],
+        "invalid",
+        "Compare revisions of one ID"
+    );
+    let mut changes = json!({});
+    for section in ["spec", "hashes", "snapshot"] {
+        for key in [a, b]
+            .iter()
+            .filter_map(|r| r[section].as_object())
+            .flat_map(|m| m.keys())
+        {
+            if a[section].get(key) != b[section].get(key) {
+                let label = if section == "hashes" {
+                    format!("source:{key}")
+                } else {
+                    key.clone()
+                };
+                changes[label] = json!({"before":a[section][key],"after":b[section][key]});
+            }
+        }
+    }
+    for key in ["state", "reviewer"] {
+        if a[key] != b[key] {
+            changes[key] = json!({"before":a[key],"after":b[key]});
+        }
+    }
+    Ok(changes)
+}

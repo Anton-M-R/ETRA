@@ -1,0 +1,302 @@
+//! Append-only JSON records. The on-disk files are the only persistent index.
+
+use crate::error::{Error, Result, ensure};
+use crate::fields::{fields, object, string, text};
+use crate::json::{encode, read, seal, unseal};
+use crate::model::{identifier, split_pin, validate, validate_links};
+use crate::sources::{self, Policy};
+use serde_json::{Value, json};
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::Write;
+use std::path::{Path, PathBuf};
+
+pub struct Store {
+    pub root: PathBuf,
+    pub policy: Policy,
+    pub specs: BTreeMap<String, Value>,
+    pub records: BTreeMap<String, Value>,
+    pub heads: BTreeMap<String, String>,
+    pub releases: BTreeMap<String, Value>,
+    pub unbound: BTreeSet<String>,
+}
+
+fn publish(path: &Path, record: &Value) -> Result<()> {
+    let dir = path.parent().unwrap();
+    fs::create_dir_all(dir)?;
+    let mut tmp = tempfile::Builder::new()
+        .prefix(".pending-")
+        .tempfile_in(dir)?;
+    tmp.write_all(&encode(record))?;
+    tmp.as_file().sync_all()?;
+    tmp.persist_noclobber(path).map_err(|err| {
+        if err.error.kind() == std::io::ErrorKind::AlreadyExists {
+            Error::new(
+                "conflict",
+                format!(
+                    "{} already exists. Read the current revision.",
+                    path.display()
+                ),
+            )
+        } else {
+            err.error.into()
+        }
+    })?;
+    Ok(())
+}
+
+pub fn init(root: &Path, name: &str, control: &[String], ignore: &[String]) -> Result<Value> {
+    let mut data = json!({"name":name,"format":1,"control":control});
+    if !ignore.is_empty() {
+        data["ignore"] = json!(ignore);
+    }
+    Policy::new(&data)?;
+    let folder = root.join(".engtrace");
+    ensure!(
+        !folder.is_symlink() && !folder.exists(),
+        "conflict",
+        ".engtrace already exists"
+    );
+    fs::create_dir(&folder)?;
+    publish(&folder.join("project.json"), &data)?;
+    Ok(data)
+}
+
+pub fn file_for(pin: &str) -> Result<String> {
+    let (id, rev) = split_pin(pin)?;
+    Ok(format!(".engtrace/records/{id}/{rev:09}.json"))
+}
+
+pub fn register_files(root: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let mut dirs = vec![root.join(".engtrace")];
+    while let Some(dir) = dirs.pop() {
+        for file in fs::read_dir(dir)? {
+            let file = file?;
+            let path = file.path();
+            let kind = file.file_type()?;
+            ensure!(
+                !kind.is_symlink(),
+                "symlink",
+                "Symlink under .engtrace: {}",
+                path.display()
+            );
+            if kind.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            if file.file_name() == ".DS_Store"
+                || file.file_name().to_string_lossy().starts_with(".pending-")
+            {
+                continue;
+            }
+            ensure!(
+                kind.is_file() && path.extension().is_some_and(|ext| ext == "json"),
+                "unexpected",
+                "Unexpected file: {}",
+                path.display()
+            );
+            files.push(path);
+        }
+    }
+    files.sort();
+    Ok(files)
+}
+
+impl Store {
+    pub fn load(root: &Path) -> Result<Self> {
+        let folder = root.join(".engtrace");
+        let project = folder.join("project.json");
+        ensure!(
+            !folder.is_symlink() && !project.is_symlink() && project.is_file(),
+            "project",
+            "No .engtrace/project.json here. Use --root or init."
+        );
+        let policy = Policy::new(&read(&project)?)?;
+        let mut store = Self {
+            root: root.to_path_buf(),
+            policy,
+            specs: BTreeMap::new(),
+            records: BTreeMap::new(),
+            heads: BTreeMap::new(),
+            releases: BTreeMap::new(),
+            unbound: BTreeSet::new(),
+        };
+        for path in register_files(root)? {
+            if path == project {
+                continue;
+            }
+            let data = read(&path)?;
+            let label = path.strip_prefix(root).unwrap().to_string_lossy();
+            unseal(&data, &label)?;
+            if path.parent() == Some(folder.join("releases").as_path()) {
+                let name = identifier(string(&data["name"], "release name")?)?;
+                ensure!(
+                    path.file_stem().is_some_and(|stem| stem == name),
+                    "modified",
+                    "Wrong release path: {name}"
+                );
+                split_pin(string(&data["configuration"], "configuration")?)?;
+                string(&data["commit"], "commit")?;
+                store.releases.insert(name.into(), data);
+                continue;
+            }
+            let required = [
+                "pin", "previous", "state", "reviewer", "spec", "hashes", "digest",
+            ];
+            let allowed = [
+                required.as_slice(),
+                &["inputs", "snapshot", "execution", "clarification"],
+            ]
+            .concat();
+            fields(&data, &allowed, &required, "envelope")?;
+            let pin = string(&data["pin"], "pin")?;
+            let (id, rev) = split_pin(pin)?;
+            ensure!(
+                root.join(file_for(pin)?) == path,
+                "modified",
+                "Wrong path for {pin}"
+            );
+            let previous = store.heads.get(id);
+            if rev > 1 {
+                ensure!(
+                    previous.is_some_and(|p| p == &format!("{id}@{}", rev - 1)),
+                    "modified",
+                    "Missing predecessor of {pin}"
+                );
+            }
+            let expected = previous
+                .map(|p| &store.records[p]["digest"])
+                .unwrap_or(&Value::Null);
+            ensure!(
+                &data["previous"] == expected,
+                "modified",
+                "Broken revision chain for {pin}"
+            );
+            let spec = sources::effective(&data)?;
+            validate(&spec).map_err(|e| Error::new(&e.code, format!("{pin}: {e}")))?;
+            ensure!(
+                spec["id"] == id && previous.is_none_or(|p| store.specs[p]["kind"] == spec["kind"]),
+                "modified",
+                "Identity changed for {pin}"
+            );
+            let hashes = object(&data["hashes"], "hashes")?;
+            ensure!(
+                hashes.keys().cloned().collect::<BTreeSet<_>>() == sources::files(&spec)?
+                    && hashes.values().all(valid_digest),
+                "modified",
+                "Invalid sources for {pin}"
+            );
+            match text(&data, "state") {
+                "reviewed" => {
+                    string(&data["reviewer"], "reviewer")?;
+                }
+                "draft" if data["reviewer"].is_null() => (),
+                _ => return Err(Error::invalid(format!("Invalid state for {pin}"))),
+            }
+            store.heads.insert(id.into(), pin.into());
+            store.specs.insert(pin.into(), spec);
+            store.records.insert(pin.into(), data);
+        }
+        for (pin, spec) in &store.specs {
+            let expected = store.pinned(spec)?;
+            if let Some(inputs) = store.records[pin].get("inputs") {
+                ensure!(
+                    inputs == &expected,
+                    "pin-content",
+                    "{pin} was saved against different input content. Reconcile the Git conflict before review."
+                );
+            } else if expected != json!({}) {
+                store.unbound.insert(pin.clone());
+            }
+        }
+        Ok(store)
+    }
+
+    fn pinned(&self, spec: &Value) -> Result<Value> {
+        let mut result = json!({});
+        for pin in validate_links(spec, &self.specs)? {
+            result[&pin] = self.records[&pin]["digest"].clone();
+        }
+        Ok(result)
+    }
+
+    pub fn resolve(&self, key: &str) -> Result<String> {
+        if self.records.contains_key(key) {
+            return Ok(key.to_owned());
+        }
+        self.heads
+            .get(key)
+            .cloned()
+            .ok_or_else(|| Error::new("unknown", format!("Unknown record: {key}")))
+    }
+
+    pub fn save(
+        &self,
+        mut data: Value,
+        reviewer: Option<&str>,
+        execution: Option<Value>,
+        dry_run: bool,
+    ) -> Result<Value> {
+        let spec = data
+            .as_object_mut()
+            .ok_or_else(|| Error::invalid("Expected a JSON record"))?;
+        let base = spec.remove("base").unwrap_or(Value::Null);
+        let id = identifier(string(&data["id"], "id")?)?;
+        let previous = self.heads.get(id);
+        ensure!(
+            base == json!(previous),
+            "conflict",
+            "Expected base {} for {id}. Read the current revision.",
+            previous.map_or("null", String::as_str)
+        );
+        if let Some(name) = reviewer {
+            ensure!(!name.trim().is_empty(), "invalid", "Expected a reviewer");
+        }
+        let mut record = sources::capture(&self.root, &data)?;
+        let merged = sources::effective(&record)?;
+        validate(&merged)?;
+        let rev = if let Some(pin) = previous {
+            ensure!(
+                self.specs[pin]["kind"] == merged["kind"],
+                "invalid",
+                "Cannot change a record's kind"
+            );
+            split_pin(pin)?.1 + 1
+        } else {
+            1
+        };
+        let pin = format!("{id}@{rev}");
+        record["inputs"] = self.pinned(&merged)?;
+        record["pin"] = json!(pin);
+        record["previous"] = json!(previous.map(|p| &self.records[p]["digest"]));
+        record["state"] = json!(if reviewer.is_some() {
+            "reviewed"
+        } else {
+            "draft"
+        });
+        record["reviewer"] = json!(reviewer);
+        if let Some(result) = execution {
+            record["execution"] = result;
+        }
+        let record = seal(record);
+        if !dry_run {
+            publish(&self.root.join(file_for(&pin)?), &record)?;
+        }
+        Ok(record)
+    }
+
+    pub fn publish_release(&self, name: &str, data: &Value) -> Result<()> {
+        identifier(name)?;
+        publish(
+            &self.root.join(format!(".engtrace/releases/{name}.json")),
+            data,
+        )
+    }
+}
+
+pub fn valid_digest(value: &Value) -> bool {
+    value
+        .as_str()
+        .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+}

@@ -197,3 +197,48 @@ class Electronics(Project):
             role = self.run_cli("why", "input:" + ref)["data"]["position"]
             self.assertEqual(role["title"], title)
             self.assertEqual(role["coupled"], [peer])
+
+    def test_conflicting_native_and_authored_tolerance_is_rejected_at_save(self):
+        xml = Path(__file__).parents[1] / "examples/kicad/sense_divider.xml"
+        self.write("design/input.xml", xml.read_text())
+        self.run_cli(
+            "save",
+            "-",
+            code=2,
+            spec=dict(
+                self.sch,
+                id="input",
+                kind="schematic",
+                title="Reader",
+                roles=[{"refs": ["R1"], "tolerance": "2%"}],
+            ),
+        )
+        self.assertEqual(self.run_cli("list", "--kind", "schematic")["data"], [])
+
+    def test_one_sided_limits_and_fractional_tolerance_are_exact(self):
+        self.write(
+            "design/positions.json",
+            json.dumps({"components": {"R1": {"value": "0.3", "pins": {"1": "A", "2": "B"}}}}),
+        )
+        save(
+            self,
+            "input",
+            "schematic",
+            "Reader",
+            uses=["divider@1"],
+            read={"path": "design/positions.json"},
+            roles=[
+                {
+                    "refs": ["R1"],
+                    "title": "Sense",
+                    "limits": {"max": 0.33},
+                    "unit": "ohm",
+                    "tolerance": "10%",
+                    "conditions": "Initial",
+                }
+            ],
+        )
+        args = ["fit", "input:R1", "--nominal", "0.3", "--unit", "ohm", "--tolerance"]
+        self.assertTrue(self.run_cli(*args, "10%")["data"]["within_limits"])
+        self.assertIn("range", self.codes(self.run_cli(*args, "10.1%", code=1)))
+        self.run_cli(*args, "-1%", code=2)
