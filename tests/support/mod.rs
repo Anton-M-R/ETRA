@@ -162,7 +162,7 @@ impl Project {
 }
 
 // Read both pipes while waiting. A large graph can exceed the pipe capacity.
-fn run_with_timeout(command: &mut Command, spec: Option<Value>, seconds: u64) -> Output {
+pub(crate) fn run_with_timeout(command: &mut Command, spec: Option<Value>, seconds: u64) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

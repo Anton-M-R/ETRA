@@ -16,6 +16,10 @@ PYTHON = f"Python {platform.python_version()}"
 
 class Example:
     def __init__(self, path, profile):
+        executable = os.environ.get("ENGTRACE_BIN", "engtrace")
+        self.binary = shutil.which(executable)
+        if not self.binary:
+            raise SystemExit(f"Cannot find {executable!r}. Check PATH or set ENGTRACE_BIN.")
         self.path = path
         shutil.copytree(HERE / profile, path, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         self.env = dict(
@@ -42,9 +46,8 @@ class Example:
         )
 
     def cli(self, *args, data=None):
-        binary = os.environ.get("ENGTRACE_BIN", "engtrace")
         result = subprocess.run(
-            [binary, "--root", self.path, *args],
+            [self.binary, "--root", self.path, *args],
             env=self.env,
             input=json.dumps(data) if data else None,
             text=True,

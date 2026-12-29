@@ -222,6 +222,43 @@ fn missing_materials(p: Project) {
 mod generated_projects {
     use super::*;
 
+    #[cfg(unix)]
+    #[test]
+    #[ignore = "uses the Python example generator and host compiler"]
+    fn generator_uses_the_cli_on_the_callers_path() {
+        use std::{env, os::unix::fs::symlink, process::Command};
+
+        let mut p = Project::new();
+        let mut venv = Command::new("python3");
+        p.isolate(&mut venv);
+        venv.current_dir(&p.root)
+            .args(["-m", "venv", "--without-pip", "py"]);
+        assert!(run_with_timeout(&mut venv, None, 30).status.success());
+
+        // The user has selected this installation ahead of the interpreter's.
+        symlink(binary(), p.root.join("engtrace")).unwrap();
+        symlink("/usr/bin/false", p.root.join("py/bin/engtrace")).unwrap();
+        let path = env::var_os("PATH").unwrap();
+        let dirs = std::iter::once(p.root.clone()).chain(env::split_paths(&path));
+        let mut cmd = Command::new(p.root.join("py/bin/python3"));
+        p.isolate(&mut cmd);
+        cmd.current_dir(&p.root)
+            .env_remove("ENGTRACE_BIN")
+            .env("PATH", env::join_paths(dirs).unwrap())
+            .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/create.py"))
+            .args(["firmware", "reader"]);
+        let output = run_with_timeout(&mut cmd, None, 90);
+        assert!(
+            output.status.success(),
+            "generator {}: {}{}",
+            output.status,
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        p.root = p.root.join("reader");
+        p.ok(&["check", "--config", "kit"]);
+    }
+
     #[test]
     #[ignore = "uses the Python example generator and host compiler"]
     fn firmware() {
