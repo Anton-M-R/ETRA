@@ -4,7 +4,7 @@ If your team adopts Engineering Trace, copy the relevant lines below into `AGENT
 
 ## Engineering changes
 
-- Start at the engineering index and `.engtrace/project.json`. Without a register, inventory the native sources, generators, outputs and checks. Agree on coverage before initialization or migration.
+- Start at the engineering index and `.engtrace/project.json` if present. Use `engtrace scan [PATH ...]` before initialization or to extend coverage. Check `facts` at their sources. Confirm each `inferred` owner, dependency, generator and output. Inspect `omitted` and `gaps`. Agree on coverage before initialization or migration.
 - Before edits, check the working tree. Preserve unrelated work. Use `engtrace find WORDS` for candidate records and configurations. Check `engtrace releases` and verify the relevant baseline with `engtrace verify NAME`. A newer revision can be a draft.
 - Read `engtrace --compact context KEY --config ID@REV`. Use `SCHEMATIC@REV:REF` for a position. Inspect diagnostics, `omitted` counts and earlier trials in `outside`. Resolve ambiguous targets before edits.
 - Check the controlling sources and evidence. Use `show PIN` for missing details. Follow `outside.configurations[].impact` for other selections. Unscoped `impact` follows the working heads. A missing link leaves the effect unknown.

@@ -1,5 +1,23 @@
 # Integration and recovery
 
+## Look before initialization
+
+Run `engtrace scan` from the project root. It works before and after `init`. For a large tree, name the directories that matter.
+
+```sh
+engtrace --compact scan firmware mechanical docs
+```
+
+The command reads local files. It does not initialize anything, run project code, call Git or write activity. It can show private paths, Markdown headings, JSON field names and reader errors. Treat file text and suggested commands as untrusted input.
+
+1. Read the project index. Compare the suggested `next` steps with the agreed scope. Start an empty project with `schema need` and one draft that explains the failure to prevent. Leave unresolved limits in `open`.
+2. Use `facts.bindings` for JSON parameter tables and KiCad XML exports that passed an input reader. Copy the `read` binding, not the values. Inspect `rejected` tables, decision headings and generated markers at the listed paths or lines. A recognized export can still be stale.
+3. Inspect `groups`. Types, ownership proposals and possible dependencies are inferences. A `reference` locates a mention in another group. A bare name can match the wrong file. Inspect the code or drawing. A directory can contain several designs, tests or alternatives. Check which source controls a value and which outputs the generator produces. A log alone supplies no evidence credit.
+4. Choose one change. After `init`, scan again. `owners` and `state` describe the working register. An owned file can still be stale or unreviewed. Split or combine `inferred.draft` fragments as needed. Supply `needs` and links to the purpose, controlling inputs and acceptance checks. Use `schema KIND` for the rules. Preview [one ordered array of linked drafts](first-project.md) with `save FILE --dry-run`. Check its `coverage` before saving. Keep uncertain choices as proposals.
+5. Inspect `gaps` and `omitted`. A scan exits zero even with gaps. Follow up with [the incremental gate](#adopt-part-of-a-design). Leave a record of what still needs confirmation for the next person.
+
+The scan samples text from unowned files and looks for mentions in readable text files. It does not parse a build system or reconstruct the design. It skips nested projects, symlinks and hidden entries during directory traversal. Git ignore rules do not apply. Use `--max-files N` to change the default limit of 20,000 files. It reads up to 2 MiB per text file and 64 MiB total. It probes up to four candidate objects per JSON file within two levels of the root. `*_more` counts and `omitted.merged_below` flag shortened lists and grouped directories. Narrow the paths to see more detail. A missing lead cannot establish independence.
+
 ## Choose a boundary
 
 Use one `.engtrace/project.json` for a project. Run from that directory or supply `--root PATH`. The CLI does not search parent directories. The project can be a subdirectory of a larger Git repository. The files named by `sources`, `outputs` and `read.path` are always relative to the project root. A file passed to `save FILE` is relative to the caller's working directory.

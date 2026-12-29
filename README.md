@@ -74,7 +74,7 @@ Commands normally return JSON with `ok`, `data`, `diagnostics` and `format`. Use
 
 ## Start in an existing project
 
-Choose the files to track with [`engtrace init`](docs/integration.md#choose-a-boundary). It leaves existing files unregistered. [Record one change](docs/records.md#make-one-change) as a draft. A reviewed proposal remains an option until a configuration selects it through a decision.
+Start with [`engtrace scan`](docs/integration.md#look-before-initialization). It suggests owners, links and gaps without changing files. Choose the files to track with [`engtrace init`](docs/integration.md#choose-a-boundary). It leaves existing files unregistered. [Record one change](docs/records.md#make-one-change) as a draft. A reviewed proposal remains an option until a configuration selects it through a decision.
 
 - [Trace a C function without Python](docs/first-project.md). Test all 4,096 input codes, commit a release and verify it after the code changes.
 - [Inspect an electronic position](docs/records.md#inspect-an-electronic-position). Run `engtrace why circuit:R1 --config kit` in the reader to see why two 10 kΩ resistors have different roles.

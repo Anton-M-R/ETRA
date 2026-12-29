@@ -241,6 +241,13 @@ pub(crate) fn working_owners(store: &Store) -> Result<BTreeSet<String>> {
     Ok(owned(store, &heads, &active))
 }
 
+/// All pins that can own files, including working heads outside a selection.
+pub(crate) fn owner_pins(graph: &Graph) -> Pins {
+    let (heads, mut active) = scope(graph);
+    active.extend(heads);
+    active
+}
+
 pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, Vec<Value>)> {
     let store = graph.store;
     let (heads, active) = scope(graph);

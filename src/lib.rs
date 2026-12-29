@@ -18,6 +18,7 @@ mod reasoning;
 pub mod repin;
 pub mod report;
 pub mod repository;
+pub mod scan;
 pub mod sources;
 pub mod store;
 

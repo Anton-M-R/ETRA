@@ -18,6 +18,7 @@ mod report;
 mod retests;
 mod reviews;
 mod runner;
+mod scan;
 mod sources;
 mod standalone;
 mod variants;

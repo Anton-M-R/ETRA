@@ -55,6 +55,8 @@ enum Action {
     Schema { kind: Option<String> },
     /// Find a task by words, file, SKU, position or net. Show configuration candidates.
     Find(engtrace::context::Find),
+    /// Propose structure, ownership and gaps from existing files. Read-only. Works before init.
+    Scan(engtrace::scan::Scan),
     /// Brief an agent on a record or SCHEMATIC:REF. Use find to locate a target.
     Context(engtrace::context::Context),
     /// Read a project-relative KiCad XML netlist.
@@ -251,6 +253,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             ignore,
         } => return Ok((store::init(root, name, control, ignore)?, vec![])),
         Action::Schema { kind } => return Ok((schema(kind.as_deref())?, vec![])),
+        Action::Scan(scan) => return Ok((scan.read(root)?, vec![])),
         Action::Kicad { file } => {
             return Ok((
                 kicad::positions(&std::fs::read(sources::path(root, file)?)?)?,
@@ -265,6 +268,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         Action::Init { .. }
         | Action::Schema { .. }
         | Action::Kicad { .. }
+        | Action::Scan(_)
         | Action::Activity(_) => unreachable!(),
         Action::Save {
             file,
