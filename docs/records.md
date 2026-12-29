@@ -29,7 +29,7 @@ Read `review kit` to see how each result was recorded. An entry with `recording:
 2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
 3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
 
-For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
+For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
 
 An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digits, hyphens or underscores. Links require exact pins such as `carrier@1`. A bare ID in an ordinary read means the latest revision, which may be a draft. Under `--config` it means the unique selected revision. `show` returns a saved record. `history` returns all revisions. `diff` compares two pins of one ID.
 
@@ -176,6 +176,8 @@ A `bom` uses a design. Each line has a unique `slot` and an `item` pin for a par
 Read `native_omissions` in `review` and `bom`. A `dnp` flag means the source says to leave a position empty. An `exclude_from_bom` flag only removes the item from the bill. Neither flag proves the actual build. The gate rejects a purchase line for either flag. If the role is critical, explain the exclusion in `omit`, for example `{"position":"circuit@1:R2","reason":"The test socket supplies the low side"}`. Review the coupled positions and the applicable calculation. Routine exclusions need no duplicate entry.
 
 An assembly variant can leave a position empty on the same board. Declare `"variants":["bench","field"]` on the bill. Put `"variants":["bench"]` on the line for C1. Add `{"position":"circuit@1:C1","variants":["field"],"reason":"The field harness supplies the filter"}` to `omit`. Check `review CONFIG` for the active `omissions`, including the role and coupled positions. The gate checks the accounting. A reviewer must check whether the test conditions and evidence still apply to this population.
+
+The working check catches a position counted twice in the same bill and variant. This includes a line that conflicts with an omission. Use `check --config CONFIG` to find duplicates across bills and missing positions in the selected assembly. A saved draft or an estimate alone can still contain these errors.
 
 Inspect `data.critical_omissions` even when `check --config CONFIG` passes. For example, the socket might supply a different resistance from the part in the calculation. Check the linked limits and the coupled positions. Revise the design and repeat the check if the conditions change. A documented omission is an advisory. A missing explanation for a critical exclusion blocks the release.
 

@@ -260,6 +260,9 @@ fn missing_and_duplicate_placements_are_both_blocking() {
     let found = codes(&report);
     assert!(found.contains("missing-line"));
     assert!(found.contains("duplicate-position"));
+    let working = p.fail(&["check"], 1);
+    assert!(codes(&working).contains("duplicate-position"));
+    assert!(!codes(&working).contains("missing-line"));
 }
 
 #[test]

@@ -32,6 +32,35 @@ fn one_dimension_can_feed_a_previewed_set_of_drafts_without_copying_a_pass() {
     assert_eq!(p.ok(&["show", "carrier"])["pin"], "carrier@1");
     assert_eq!(p.ok(&["activity", "--operation", "repin"])["matched"], 0);
 
+    // Omitting the assembly leaves it pinned to both old sides. Report this
+    // without updating it or demanding a change to an earlier selection.
+    let partial = p.ok(&[
+        "repin",
+        "--replace",
+        "mount@1=mount@2",
+        "carrier@1",
+        "cover@1",
+        "fit@1",
+        "--dry-run",
+    ]);
+    assert_eq!(
+        partial["unchanged_consumers"]["carrier@1"],
+        json!(["device@1", "fit-run@1", "materials@1"])
+    );
+    assert_eq!(
+        partial["unchanged_consumers"]["cover@1"],
+        partial["unchanged_consumers"]["carrier@1"]
+    );
+    assert_eq!(
+        preview["unchanged_consumers"]["carrier@1"],
+        json!(["fit-run@1"])
+    );
+    assert_eq!(
+        preview["unchanged_consumers"]["materials@1"],
+        json!(["kit@1"])
+    );
+    assert!(preview["unchanged_consumers"].get("mount@1").is_none());
+
     let invalid = p.fail(&[&change[..], &["fit-run@1"]].concat(), 2);
     assert!(codes(&invalid).contains("invalid"));
     assert_eq!(p.ok(&["show", "fit"])["pin"], "fit@1");

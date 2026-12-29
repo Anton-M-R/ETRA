@@ -422,6 +422,38 @@ fn issue(code: &str, pin: &str, message: &str) -> Value {
     json!({"code": code, "pin": pin, "message": message})
 }
 
+fn account_positions<'a>(
+    pin: &str,
+    spec: &'a Value,
+    variant: Option<&str>,
+    seen: &mut BTreeSet<&'a str>,
+    out: &mut Vec<Value>,
+) {
+    for key in active(spec, variant)
+        .chain(omitted(spec, variant))
+        .flat_map(positions)
+    {
+        if !seen.insert(key) {
+            let mut finding = issue("duplicate-position", pin, &format!("Count {key} only once"));
+            if let Some(name) = variant {
+                finding["variant"] = json!(name);
+            }
+            out.push(finding);
+        }
+    }
+}
+
+/// Before selection, compare placements only within the same bill and variant.
+pub(crate) fn check_placements(pin: &str, spec: &Value, out: &mut Vec<Value>) {
+    if items(spec, "variants").is_empty() {
+        account_positions(pin, spec, None, &mut BTreeSet::new(), out);
+    } else {
+        for variant in names(spec, "variants") {
+            account_positions(pin, spec, Some(variant), &mut BTreeSet::new(), out);
+        }
+    }
+}
+
 /// Account for each reference once in the selected design, before multiplying a subassembly.
 pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
     let mut found = Vec::new();
@@ -487,6 +519,7 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
         let owned: BTreeSet<_> = names(spec, "uses")
             .flat_map(|input| graph.upstream(input))
             .collect();
+        account_positions(pin, spec, variant, &mut accounted, &mut found);
         for row in rows.into_iter().chain(omitted(spec, variant)) {
             if let Some(target) = row["design"].as_str() {
                 let installed = row.get("item").is_some();
@@ -508,13 +541,6 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
                 }
             }
             for key in positions(row) {
-                if !accounted.insert(key) {
-                    found.push(issue(
-                        "duplicate-position",
-                        pin,
-                        &format!("Count {key} only once"),
-                    ));
-                }
                 let (schematic, reference) = split_position(key);
                 let native = graph.spec(schematic)["components"].get(reference);
                 let fitted = |flag: &str| {

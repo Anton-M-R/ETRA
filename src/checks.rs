@@ -252,6 +252,9 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         if graph.spec(pin)["kind"] == "assumption" {
             assumptions.push(graph.node(pin));
         }
+        if graph.config.is_none() && graph.spec(pin)["kind"] == "bom" && heads.contains(pin) {
+            bom::check_placements(pin, graph.spec(pin), &mut out);
+        }
         inspect(graph, pin, &mut out);
     }
     let mut other_edits = Vec::new();

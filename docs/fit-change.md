@@ -68,4 +68,6 @@ Inspect `retests` for the failed trial and the reviewed repeat. The electrical r
 
 `repin` changes exact links on the named consumers. It follows newly drafted revisions in the same request. It updates all matching placements in a bill, across variants. It preserves text, alternatives, exclusions and the original records. Use `edit` and `save` to change only one occurrence or adopt changed source files. Change imported links at their controlling source.
 
+Read `unchanged_consumers` in the preview. It maps each replaced pin to the other current records that still use it directly. The list excludes retired records, stock and builds. Inspect each entry. An earlier selection can keep its pins. An unchanged test result might need a repeat. Use `impact` for indirect consumers.
+
 The command cannot draft a decision, a compatibility claim, a test result, stock or a build. Inspect each change before approval. A preview validates the full request. The write repeats that validation. Each file is published separately. A concurrent writer or a disk error can stop the sequence after some drafts. Inspect `history` and the working diff before continuing from the recorded pins.

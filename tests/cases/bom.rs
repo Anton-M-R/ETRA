@@ -611,6 +611,8 @@ fn one_bill_can_install_or_omit_a_position_by_variant() {
     );
     let normal = p.ok(&["review", "reader"]);
     let fixture = p.ok(&["review", "socket"]);
+    // Installing and omitting the same position in distinct variants is valid.
+    p.ok(&["check"]);
     assert_eq!(rows(&normal["omissions"]).len(), 1);
     assert_eq!(normal["omissions"][0]["design"], "board@1");
     assert_eq!(rows(&fixture["omissions"]).len(), 2);
@@ -640,4 +642,16 @@ fn one_bill_can_install_or_omit_a_position_by_variant() {
         assert_eq!(p.ok(&["verify", name]), baseline);
         assert_eq!(p.ok(&["bom", "--release", name]), baseline["bom"]);
     }
+    let mut conflicting = p.edit("parts");
+    conflicting["omit"][1]["variants"] = json!(["normal", "fixture"]);
+    p.cli(&["save", "-"], Some(conflicting), 0);
+    let report = p.fail(&["check"], 1);
+    let duplicates: Vec<_> = rows(&report["diagnostics"])
+        .iter()
+        .filter(|d| d["code"] == "duplicate-position")
+        .collect();
+    assert_eq!(duplicates.len(), 1);
+    assert_eq!(duplicates[0]["pin"], "parts@3");
+    assert_eq!(duplicates[0]["variant"], "normal");
+    p.ok(&["check", "--config", "socket"]);
 }

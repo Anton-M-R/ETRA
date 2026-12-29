@@ -207,7 +207,8 @@ function detailsFor(n) {
 
 function finding(row,detail=false) {
   const b=div("finding",div("flex",badge(row.code,"bad"),!detail && row.pin && traceLink(row.pin),
-    row.current && traceLink(row.current),row.ref && traceLink(row.pin+":"+row.ref,row.ref),row.slot && mono(row.slot)),
+    row.current && traceLink(row.current),row.ref && traceLink(row.pin+":"+row.ref,row.ref),row.slot && mono(row.slot),
+    row.variant && small("Variant "+row.variant)),
     row.path && mono(row.path),div("message",row.message));
   if (Array.isArray(row.limits)) b.append(...row.limits.map(t=>div("sub",t)));
   else if (row.code==="range") b.append(

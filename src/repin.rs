@@ -94,7 +94,9 @@ pub fn repin(
     }
     // Stage and validate the entire chain in memory before publishing any file.
     let mut drafts = Vec::new();
-    let order = Graph::new(&store, None)?.order;
+    let Graph {
+        order, consumers, ..
+    } = Graph::new(&store, None)?;
     for base in order.into_iter().filter(|p| requested.contains(p)) {
         let record = &store.records[&base];
         let mut spec = record["spec"].clone();
@@ -139,6 +141,22 @@ pub fn repin(
         "invalid",
         "No consumer selected for {unused:?}"
     );
+    // Include the other direct consumers of each input and each new draft's
+    // predecessor. A historical count or build is never a candidate for repin.
+    let other: Pins = store
+        .working_heads()
+        .filter(|p| {
+            !requested.contains(*p) && !matches!(text(&store.specs[*p], "kind"), "stock" | "build")
+        })
+        .cloned()
+        .collect();
+    let mut unchanged = json!({});
+    for pin in changes.keys() {
+        let remaining: Vec<_> = consumers[pin].intersection(&other).collect();
+        if !remaining.is_empty() {
+            unchanged[pin] = json!(remaining);
+        }
+    }
     if !dry_run {
         for (i, draft) in drafts.iter().enumerate() {
             let pin = text(draft, "pin");
@@ -153,5 +171,5 @@ pub fn repin(
             })?;
         }
     }
-    Ok(json!({"drafts":drafts}))
+    Ok(json!({"drafts":drafts,"unchanged_consumers":unchanged}))
 }
