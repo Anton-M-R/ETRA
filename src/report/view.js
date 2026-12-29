@@ -226,14 +226,20 @@ function finding(row,detail=false) {
   b.dataset.code=row.code;
   return b;
 }
-function credits(row,key,shared=false) {
+function credits(row,key,shared=false,scope) {
   const missing=row.missing_subjects||[];
   if(missing.includes(key)) return [badge("No coverage for "+key,"bad")];
-  if(row.passes.length) return [
-    ...row.passes.map(p=>shared && !pending.has(p) ? traceLink(p) : evidenceLink(p)),
-    ...missing.map(pin=>button("result bad",()=>inspect(pin),"Missing · "+pin)),
-  ];
-  return row.rejected?.length ? row.rejected.map(r=>evidenceLink(r.pin,r.reason)) : [badge("No passing evidence","bad")];
+  // The matrix decides credit. In the detail panel, focus on subjects
+  // that include this design, including tests of a containing assembly.
+  const relevant=pin=>!scope || (inputs.get(pin)||[]).some(e=>e.relation==="subjects" && scope.has(e.to));
+  const results=row.passes.length ? [
+    ...missing.filter(p=>!scope || scope.has(p)).map(pin=>button("result bad",()=>inspect(pin),"Missing · "+pin)),
+    ...row.passes.filter(relevant).map(p=>shared && !pending.has(p) ? traceLink(p) : evidenceLink(p)),
+  ] : (row.rejected||[]).filter(r=>relevant(r.pin)).map(r=>evidenceLink(r.pin,r.reason));
+  if(results.length<missing.length+row.passes.length+(row.rejected?.length||0)) {
+    results.push(traceLink(row.requirement,"All subjects"));
+  }
+  return results.length ? results : [badge("No passing evidence","bad")];
 }
 function matrixRow(row) {
   return div("matrix-row",
@@ -292,11 +298,14 @@ function inspect(key,push=true,open=true) {
   section(r ? roleFacts(key,r) : detailsFor(n));
   if(offer) section(div("metrics",note("Installed",amount(offer.installed)),note("Unit price",unitCost(offer))));
   const shared=kind==="part" && rows?.some(line=>line.role && !line.position && !line.design);
+  const designs=kind==="part" && !shared ? (rows||[]).map(l=>l.design||l.details?.schematic).filter(Boolean)
+    : ["position","interface","mechanical","software","schematic","pcb"].includes(kind) ? [owner] : [];
+  const scope=designs.length ? walk(designs,true) : null;
   if (rows) section(facts("Placements",chunk(rows,placement,4)));
   if (shared) section(div("hint","A role without a design or position inherits the assembly purpose. These results do not establish a test of the part."));
   if (kind!=="configuration" && kind!=="bom") section(links(shared?"Assembly purpose and decisions":"Purpose and decisions",requires));
   if (results.length) section(facts(shared?"Assembly evidence":"Evidence by requirement",chunk(results,row=>
-    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row,owner,shared))),5)));
+    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row,owner,shared,row.requirement===key ? null : scope))),5)));
   section(links("Positions",positionsHere));
   section(links("Direct inputs",sourcePins));
   section(links("Used by",direct));

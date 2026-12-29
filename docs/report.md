@@ -20,7 +20,9 @@ Select a decision to see the chosen proposal, alternatives and rationale. Check 
 
 Check **Critical omissions** and **Export reminders** even when the trace check passes. Follow an omitted position to its coupled positions and calculation. Check that the selected variant still meets the requirement.
 
-**BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements. For a shared role such as a fastener, the inherited evidence applies to the assembly.
+**BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals.
+
+Select a position to inspect its purpose, nets, limits and evidence. Select a part to see its placements. The detail panel focuses on results for the linked design and the assemblies that contain it. Use **All subjects** or select the requirement to see results for other designs. For a shared role such as a fastener, the inherited evidence applies to the assembly.
 
 Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase.
 
