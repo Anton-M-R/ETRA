@@ -392,3 +392,44 @@ fn repeat_verification_rejects_resealed_manifest() {
     p.write(".engtrace/releases/starter.json", record.to_string());
     assert!(codes(&p.fail(&["verify", "starter"], 2)).contains("modified"));
 }
+
+#[test]
+fn compatibility_review_shows_the_native_changes_beside_the_claim() {
+    let (p, config, _) = board();
+    let review = |p: &Project| {
+        let report = p.ok(&["review", "reader"]);
+        rows(&report["decisions"])
+            .iter()
+            .find(|r| r["kind"] == "compatibility")
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        review(&p)["component_changes"],
+        json!({"added":[],"removed":[],"changed":{}})
+    );
+    let mut native = p.ok(&["show", "circuit@2"])["snapshot"].take();
+    let components = native["components"].as_object_mut().unwrap();
+    components.remove("R2");
+    components.insert(
+        "C2".to_owned(),
+        json!({"value":"1nF","pins":{"1":"out","2":"low"}}),
+    );
+    components["R1"]["pins"]["2"] = json!("control");
+    components["R1"]["footprint"] = json!("Synthetic Pad");
+    components["R1"]["dnp"] = json!(true);
+    p.write("design/positions.json", native.to_string());
+    p.review(p.edit("circuit"));
+    p.revise("reuse", json!({"replacement":"circuit@3"}));
+    reselect(&p, config, json!({"compatibility":["reuse@2"]}));
+    // Compare the pinned snapshots, even if the working file is now gone.
+    fs::remove_file(p.root.join("design/positions.json")).unwrap();
+    let claim = review(&p);
+    assert_eq!(claim["reason"], "No net or footprint changed");
+    assert_eq!(
+        claim["component_changes"],
+        json!({
+            "added":["C2"],"removed":["R2"],"changed":{"R1":["dnp","footprint","pins"]}
+        })
+    );
+}

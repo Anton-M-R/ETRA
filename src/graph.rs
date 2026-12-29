@@ -1,6 +1,6 @@
 //! Rebuild a dependency index in memory. All graph keys are exact revision pins.
 
-use crate::electronics::{Role, position, role_map};
+use crate::electronics::{Role, component_changes, position, role_map};
 use crate::error::{Error, Result, ensure};
 use crate::fields::{names, text};
 use crate::materials;
@@ -284,6 +284,12 @@ impl<'a> Graph<'a> {
     pub fn node(&self, pin: &str) -> Value {
         let spec = self.spec(pin);
         let mut row = json!({"pin":pin,"state":self.store.records[pin]["state"]});
+        if spec["kind"] == "compatibility" {
+            row["component_changes"] = component_changes(
+                self.spec(text(spec, "previous")),
+                self.spec(text(spec, "replacement")),
+            );
+        }
         if let Some(retirement) = self.store.records[pin].get("retirement") {
             row["retirement"] = retirement.clone();
         }

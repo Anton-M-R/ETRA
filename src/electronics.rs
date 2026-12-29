@@ -39,6 +39,32 @@ pub const COMPONENT: Shape = Shape {
     required: &["pins", "value"],
 };
 
+/// Summarize the two saved inventories. The reviewer still judges board reuse.
+pub(crate) fn component_changes(previous: &Value, replacement: &Value) -> Value {
+    let (Some(a), Some(b)) = (
+        previous["components"].as_object(),
+        replacement["components"].as_object(),
+    ) else {
+        return Value::Null;
+    };
+    let added: Vec<_> = b.keys().filter(|r| !a.contains_key(*r)).collect();
+    let removed: Vec<_> = a.keys().filter(|r| !b.contains_key(*r)).collect();
+    let mut changed = json!({});
+    for (reference, before) in a {
+        if let Some(after) = b.get(reference)
+            && before != after
+        {
+            let keys: BTreeSet<_> = COMPONENT
+                .allowed
+                .iter()
+                .filter(|&&key| before.get(key) != after.get(key))
+                .collect();
+            changed[reference] = json!(keys);
+        }
+    }
+    json!({"added":added, "removed":removed, "changed":changed})
+}
+
 fn number(raw: &str, power: i16) -> Result<Decimal> {
     let bad = || Error::invalid(format!("Unsupported numeric value {raw:?}"));
     let (base, exponent) = if let Some((base, e)) = raw.split_once(['e', 'E']) {

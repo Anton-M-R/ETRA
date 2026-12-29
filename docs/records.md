@@ -110,6 +110,8 @@ A `pcb` uses exactly one schematic pin. It has its own `goal`, `constraints` and
 
 Update the BOM placements to `circuit@2`. Save a draft configuration with `"compatibility":["reuse@1"]` and the revised roots. Use that configuration in `run --config`. Name both `--subject board@1` and `--subject circuit@2` in the same applicable check. Review the new evidence and pin it in the final selection. The old board, the earlier release and the stock count keep their original identities.
 
+Read `component_changes` beside each compatibility decision in `review`. It lists added and removed references and the fields that changed on retained references. Use `show` on both schematic pins for the exact values. A `null` comparison means that an inventory was unavailable. Equal inventories cannot establish that the board fits or that either export is current.
+
 ## Record evidence
 
 A `test` pins the obligations it checks in `uses`. Give the `method`, `conditions` and `mode`. The mode must match each claimed verification. Use `run` for `native`, `calculation` and `simulation`. Inspect the program first. The record stores command arguments, tool description, input and output hashes and exit status.
