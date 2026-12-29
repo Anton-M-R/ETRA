@@ -226,6 +226,74 @@ fn empty_report_is_not_usable_evidence() {
 }
 
 #[test]
+fn checking_an_interface_alone_does_not_verify_the_behavior_it_serves() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    p.init();
+    p.save("read", "need", "Report a reading", json!({
+        "criterion":"Within one count","conditions":"Bench","verification":"inspection","origin":"Brief"
+    }));
+    p.save(
+        "map",
+        "interface",
+        "ADC channel",
+        json!({"uses":["read@1"]}),
+    );
+    for id in ["sensor", "logger"] {
+        let path = format!("design/{id}.c");
+        p.write(&path, "const int channel = 3;");
+        p.save(
+            id,
+            "software",
+            id,
+            json!({"uses":["map@1"],"sources":[path]}),
+        );
+    }
+    p.write("design/log", "Both use channel 3. Reading matches.");
+    for (id, target, subjects) in [
+        ("channel", "map@1", json!(["sensor@1", "logger@1"])),
+        ("reading", "read@1", json!(["map@1"])),
+    ] {
+        let test = format!("inspect-{id}");
+        p.save(
+            &test,
+            "test",
+            id,
+            json!({"uses":[target],"method":"Compare with reference",
+            "conditions":"Bench","mode":"inspection"}),
+        );
+        p.save(
+            id,
+            "evidence",
+            id,
+            json!({"test":format!("{test}@1"),"subjects":subjects,
+            "observed":"Matches","conditions":"Bench","outcome":"pass","sources":["design/log"]}),
+        );
+    }
+    p.save(
+        "unit",
+        "configuration",
+        "Reader",
+        json!({
+            "roots":["sensor@1","logger@1"],"evidence":["channel@1","reading@1"]
+        }),
+    );
+    p.commit("Check the channel map");
+    let check = p.fail(CHECK, 1);
+    assert_eq!(codes(&check), BTreeSet::from(["partial-coverage"]));
+    assert_eq!(
+        check["diagnostics"][0]["subjects"],
+        json!(["logger@1", "sensor@1"])
+    );
+    assert!(codes(&p.fail(&["release", "early", "unit@1"], 1)).contains("partial-coverage"));
+    // The logger shares only the channel map. The joint check covers this link.
+    p.revise("reading", json!({"subjects":["sensor@1"]}));
+    p.revise("unit", json!({"evidence":["channel@1","reading@2"]}));
+    p.commit("Check the reading on the sensor");
+    p.ok(&["release", "tested", "unit@2"]);
+}
+
+#[test]
 fn shared_fit_needs_both_consumer_revisions_in_one_check() {
     shared_fit(false);
 }

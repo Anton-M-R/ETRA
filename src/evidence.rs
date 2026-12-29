@@ -453,10 +453,12 @@ fn verification_matrix(
         if passes.is_empty() {
             row["rejected"] = Value::Array(rejected);
         } else if obligation {
-            // A covered joint has a separate mandatory check of all sides.
-            // Another direct path to the obligation still needs its own credit.
+            // A separate joint check covers the link to the other sides only
+            // if this obligation was checked on an actual implementation.
             let required = implementations(graph, design, pin, |p| {
-                joints.contains_key(p) && verified.contains(p)
+                joints
+                    .get(p)
+                    .is_some_and(|sides| sides.iter().any(|side| verified.contains(*side)))
             });
             let missing: Vec<_> = required
                 .into_iter()
