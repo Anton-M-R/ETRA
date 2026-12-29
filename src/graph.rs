@@ -513,6 +513,7 @@ impl<'a> Graph<'a> {
         Ok(
             json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),
                   "unallocated":unallocated, "export_reviews":self.export_reviews(pins),
+                  "native_omissions":crate::bom::native_omissions(self, &design),
                   "objectives":objectives,"necessity_verified":false,"decisions":rows(&["decision","compatibility"]),
                   "requirements":rows(&["need","function","quality","constraint","assumption","preference"])}),
         )

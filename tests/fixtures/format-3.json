@@ -1,0 +1,415 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "fixture/**"
+      ],
+      "format": 1,
+      "name": "Test socket"
+    },
+    ".engtrace/records/bound/000000001.json": {
+      "digest": "3b6d51cad5184b12005972c212807cfd24043bbf66d5e116b541ee7501f99938",
+      "hashes": {
+        "fixture/bounds.txt": "e4af8eace0c2901a4f7a9c566b62b597a48f631076f51e4c6d34a4715ced5ac9"
+      },
+      "inputs": {
+        "divide@1": "65956c3eb0cf7c13bf200ba3c4075c8ea2958d24504a0d7321f32f9b17ed11b2"
+      },
+      "pin": "bound@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "id": "bound",
+        "kind": "calculation",
+        "sources": [
+          "fixture/bounds.txt"
+        ],
+        "title": "Set resistance limits",
+        "uses": [
+          "divide@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/circuit/000000001.json": {
+      "digest": "1f7d727f63aafbf0e5d2334f5a62eff9f9d9a532cf580c51a35b0c9d99781c57",
+      "hashes": {
+        "fixture/source.json": "e6b7cc3e3edb15839eb8aa3e86391f0db41f6d37c2466cc46894a4d80d5e7fa6"
+      },
+      "inputs": {
+        "bound@1": "3b6d51cad5184b12005972c212807cfd24043bbf66d5e116b541ee7501f99938",
+        "divide@1": "65956c3eb0cf7c13bf200ba3c4075c8ea2958d24504a0d7321f32f9b17ed11b2"
+      },
+      "pin": "circuit@1",
+      "previous": null,
+      "reviewer": "tester",
+      "snapshot": {
+        "components": {
+          "H1": {
+            "exclude_from_bom": true,
+            "fields": {
+              "Role": "Locate the socket"
+            },
+            "pins": {},
+            "value": "Mount"
+          },
+          "R1": {
+            "fields": {
+              "Role": "Bias high"
+            },
+            "pins": {
+              "1": "high",
+              "2": "out"
+            },
+            "value": "10k"
+          },
+          "R2": {
+            "dnp": true,
+            "fields": {
+              "Role": "Bias low"
+            },
+            "pins": {
+              "1": "out",
+              "2": "low"
+            },
+            "value": "10k"
+          }
+        }
+      },
+      "spec": {
+        "id": "circuit",
+        "kind": "schematic",
+        "read": {
+          "path": "fixture/source.json"
+        },
+        "roles": [
+          {
+            "basis": "bound@1",
+            "conditions": "Unloaded test socket",
+            "coupled": true,
+            "critical": true,
+            "limits": {
+              "max": 10100,
+              "min": 9900
+            },
+            "refs": [
+              "R1",
+              "R2"
+            ],
+            "tolerance": "1%",
+            "unit": "ohm"
+          }
+        ],
+        "title": "Socket",
+        "uses": [
+          "divide@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/divide/000000001.json": {
+      "digest": "65956c3eb0cf7c13bf200ba3c4075c8ea2958d24504a0d7321f32f9b17ed11b2",
+      "hashes": {},
+      "inputs": {
+        "sample@1": "1f94748a5a1a309f68151abd65ee6c4baa51a5cbc983cbb1a4e5ab0bf4927913"
+      },
+      "pin": "divide@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "id": "divide",
+        "kind": "proposal",
+        "title": "Use a divider",
+        "uses": [
+          "sample@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "75db47944a6f3f8d7f20a160dbe0dc577a9c26cb0687c7b47f59ca33382e9e40",
+      "hashes": {},
+      "inputs": {
+        "parts@1": "bd34214341e82129d8b52ca4fd68c6e9eb3b5084ad460535319015263d66c532",
+        "select@1": "e460fe4df955b494084af94d57852c8d314fcd51a16f65f5beca18dc4c1934fc",
+        "trial@1": "de3482e3bb8dd60b55730a97fdb1be70af927d5912060dba686f4199e389cc6c"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "decisions": [
+          "select@1"
+        ],
+        "evidence": [
+          "trial@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "parts@1"
+        ],
+        "title": "Test socket",
+        "variant": "a"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/parts/000000001.json": {
+      "digest": "bd34214341e82129d8b52ca4fd68c6e9eb3b5084ad460535319015263d66c532",
+      "hashes": {},
+      "inputs": {
+        "circuit@1": "1f7d727f63aafbf0e5d2334f5a62eff9f9d9a532cf580c51a35b0c9d99781c57",
+        "res@1": "f19aed6dc7344f6a743b2b852a33015141dcb386b9f5b5e455d8be749e20e6ad"
+      },
+      "pin": "parts@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "id": "parts",
+        "kind": "bom",
+        "lines": [
+          {
+            "item": "res@1",
+            "position": "circuit@1:R1",
+            "slot": "bias"
+          }
+        ],
+        "title": "Materials",
+        "uses": [
+          "circuit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/ratio/000000001.json": {
+      "digest": "5443d983bcfadc02b837d44f4361fc9acaac05bafbbc155830fd268828739005",
+      "hashes": {},
+      "inputs": {
+        "sample@1": "1f94748a5a1a309f68151abd65ee6c4baa51a5cbc983cbb1a4e5ab0bf4927913"
+      },
+      "pin": "ratio@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Unloaded test socket",
+        "id": "ratio",
+        "kind": "test",
+        "method": "Evaluate both limits with the socket installed",
+        "mode": "calculation",
+        "title": "Check ratio",
+        "uses": [
+          "sample@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/res/000000001.json": {
+      "digest": "f19aed6dc7344f6a743b2b852a33015141dcb386b9f5b5e455d8be749e20e6ad",
+      "hashes": {},
+      "inputs": {},
+      "pin": "res@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "id": "res",
+        "kind": "part",
+        "sku": "R10K",
+        "title": "Resistance"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sample/000000001.json": {
+      "digest": "1f94748a5a1a309f68151abd65ee6c4baa51a5cbc983cbb1a4e5ab0bf4927913",
+      "hashes": {},
+      "inputs": {},
+      "pin": "sample@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Unloaded test socket",
+        "criterion": "The ratio is between 0.495 and 0.505",
+        "id": "sample",
+        "kind": "need",
+        "origin": "Exercise",
+        "title": "Sample a voltage",
+        "verification": "calculation"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/select/000000001.json": {
+      "digest": "e460fe4df955b494084af94d57852c8d314fcd51a16f65f5beca18dc4c1934fc",
+      "hashes": {},
+      "inputs": {
+        "divide@1": "65956c3eb0cf7c13bf200ba3c4075c8ea2958d24504a0d7321f32f9b17ed11b2"
+      },
+      "pin": "select@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "assessment": {
+          "existing": "Only the low side is present",
+          "simpler": "A wire does not divide the voltage",
+          "without": "Full voltage reaches the output"
+        },
+        "choice": "divide@1",
+        "id": "select",
+        "kind": "decision",
+        "options": [
+          "divide@1"
+        ],
+        "reason": "Use the existing test fixture",
+        "title": "Select the divider"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/trial/000000001.json": {
+      "digest": "de3482e3bb8dd60b55730a97fdb1be70af927d5912060dba686f4199e389cc6c",
+      "hashes": {
+        "fixture/results.txt": "66194d321f9a03d520235f96ed2b6ef3ae9cc1068060319ad557b95507275b77"
+      },
+      "inputs": {
+        "circuit@1": "1f7d727f63aafbf0e5d2334f5a62eff9f9d9a532cf580c51a35b0c9d99781c57",
+        "ratio@1": "5443d983bcfadc02b837d44f4361fc9acaac05bafbbc155830fd268828739005"
+      },
+      "pin": "trial@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Unloaded test socket",
+        "id": "trial",
+        "kind": "evidence",
+        "observed": "0.495 to 0.505",
+        "outcome": "pass",
+        "sources": [
+          "fixture/results.txt"
+        ],
+        "subjects": [
+          "circuit@1"
+        ],
+        "test": "ratio@1",
+        "title": "Corner cases"
+      },
+      "state": "reviewed"
+    },
+    "fixture/bounds.txt": "Evaluate the tolerance endpoints.\n",
+    "fixture/results.txt": "The external part closes the divider.\n",
+    "fixture/source.json": "{\"components\":{\"H1\":{\"value\":\"Mount\",\"fields\":{\"Role\":\"Locate the socket\"},\"pins\":{},\"exclude_from_bom\":true},\"R1\":{\"value\":\"10k\",\"fields\":{\"Role\":\"Bias high\"},\"pins\":{\"1\":\"high\",\"2\":\"out\"}},\"R2\":{\"value\":\"10k\",\"fields\":{\"Role\":\"Bias low\"},\"pins\":{\"1\":\"out\",\"2\":\"low\"},\"dnp\":true}}}\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": {
+      "bom": "parts@1",
+      "configuration": "kit@1",
+      "estimated": true,
+      "installed_cost": {},
+      "lines": [
+        {
+          "details": {
+            "basis": "bound@1",
+            "conditions": "Unloaded test socket",
+            "coupled": [
+              "R2"
+            ],
+            "critical": true,
+            "fields": {
+              "Role": "Bias high"
+            },
+            "limits": {
+              "max": 10100,
+              "min": 9900
+            },
+            "pin": "circuit@1",
+            "pins": {
+              "1": "high",
+              "2": "out"
+            },
+            "ref": "R1",
+            "refs": [
+              "R1",
+              "R2"
+            ],
+            "schematic": "circuit@1",
+            "title": "Bias high",
+            "tolerance": "1%",
+            "unit": "ohm",
+            "value": "10k"
+          },
+          "item": "res@1",
+          "origin": null,
+          "path": "bias",
+          "position": "circuit@1:R1",
+          "quantity": 1,
+          "role": "Bias high",
+          "sku": "R10K",
+          "source": "parts@1"
+        }
+      ],
+      "omissions": [],
+      "purchase_cost": {},
+      "stock": null,
+      "totals": [
+        {
+          "installed": 1,
+          "item": "res@1",
+          "on_hand": null,
+          "pack": 1,
+          "sku": "R10K",
+          "to_buy": 1
+        }
+      ],
+      "unpriced": [
+        "res@1"
+      ],
+      "variant": "a"
+    },
+    "commit": "0c0f076b2445668f47be33913b5d75b300e2db88",
+    "configuration": "kit@1",
+    "digest": "89902d7389d5614c69b6fdcd9a49a87f2dfa7a0409e4bec2df80603d918fffd6",
+    "format": 3,
+    "matrix": [
+      {
+        "criterion": "The ratio is between 0.495 and 0.505",
+        "fit_subjects": [],
+        "passes": [
+          "trial@1"
+        ],
+        "requirement": "sample@1",
+        "title": "Sample a voltage",
+        "verification": "calculation"
+      }
+    ],
+    "name": "socket",
+    "native": {
+      "fixture/bounds.txt": "82b7553fe7958a20b10cfde27342562ca9a03995",
+      "fixture/results.txt": "d52e57ff4bbd5b87d05144c2dc9c70e300d4831d",
+      "fixture/source.json": "55ed63f73ec8928c442463ed1a3019bc1ec1fff6"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "3611a6662c2768d6faf681e60612e98ebc27f4ed",
+    "records": {
+      "bound@1": "3b6d51cad5184b12005972c212807cfd24043bbf66d5e116b541ee7501f99938",
+      "circuit@1": "1f7d727f63aafbf0e5d2334f5a62eff9f9d9a532cf580c51a35b0c9d99781c57",
+      "divide@1": "65956c3eb0cf7c13bf200ba3c4075c8ea2958d24504a0d7321f32f9b17ed11b2",
+      "kit@1": "75db47944a6f3f8d7f20a160dbe0dc577a9c26cb0687c7b47f59ca33382e9e40",
+      "parts@1": "bd34214341e82129d8b52ca4fd68c6e9eb3b5084ad460535319015263d66c532",
+      "ratio@1": "5443d983bcfadc02b837d44f4361fc9acaac05bafbbc155830fd268828739005",
+      "res@1": "f19aed6dc7344f6a743b2b852a33015141dcb386b9f5b5e455d8be749e20e6ad",
+      "sample@1": "1f94748a5a1a309f68151abd65ee6c4baa51a5cbc983cbb1a4e5ab0bf4927913",
+      "select@1": "e460fe4df955b494084af94d57852c8d314fcd51a16f65f5beca18dc4c1934fc",
+      "trial@1": "de3482e3bb8dd60b55730a97fdb1be70af927d5912060dba686f4199e389cc6c"
+    },
+    "reviews": {
+      "bound@1": "tester",
+      "circuit@1": "tester",
+      "divide@1": "tester",
+      "kit@1": "tester",
+      "parts@1": "tester",
+      "ratio@1": "tester",
+      "res@1": "tester",
+      "sample@1": "tester",
+      "select@1": "tester",
+      "trial@1": "tester"
+    }
+  }
+}

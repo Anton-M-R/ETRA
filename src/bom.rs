@@ -3,7 +3,7 @@
 use crate::electronics::position;
 use crate::error::{Error, Result, ensure};
 use crate::fields::{items, names, text};
-use crate::graph::Graph;
+use crate::graph::{Graph, Pins, walk};
 use crate::materials::{active, cost, positions, quantity, split_position};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
@@ -43,11 +43,19 @@ fn describe_design(graph: &Graph, row: &Value, view: &mut Value) {
     }
 }
 
-fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<(Vec<Line>, Vec<Value>)> {
+struct Expansion {
+    lines: Vec<Line>,
+    omissions: Vec<Value>,
+    designs: Pins,
+}
+
+fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<Expansion> {
     let mut pending = vec![(root.to_owned(), String::new(), [1u64, 1])];
     let (mut lines, mut omissions) = (Vec::new(), Vec::new());
+    let mut designs = Pins::new();
     while let Some((source, prefix, multiple)) = pending.pop() {
         let spec = graph.spec(&source);
+        designs.extend(names(spec, "uses").map(String::from));
         let declared = &spec["variants"];
         ensure!(
             offers(spec, variant),
@@ -113,7 +121,35 @@ fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<(Vec<Line
         "No material lines apply to this variant"
     );
     lines.sort_by(|a, b| a.path.cmp(&b.path));
-    Ok((lines, omissions))
+    Ok(Expansion {
+        lines,
+        omissions,
+        designs,
+    })
+}
+
+fn skipped(part: &Value) -> bool {
+    part["dnp"] == true || part["exclude_from_bom"] == true
+}
+
+/// Keep source flags separate from purchasing decisions and installed counts.
+pub(crate) fn native_omissions(graph: &Graph, design: &Pins) -> Vec<Value> {
+    let mut entries = Vec::new();
+    for pin in design {
+        let Some(components) = graph.spec(pin)["components"].as_object() else {
+            continue;
+        };
+        for (reference, part) in components.iter().filter(|(_, c)| skipped(c)) {
+            let key = format!("{pin}:{reference}");
+            let role = position(graph, &key).unwrap_or_default();
+            entries.push(json!({
+                "position":key, "role":role["title"], "critical":role["critical"] == true,
+                "coupled":items(&role,"coupled"), "dnp":part["dnp"] == true,
+                "exclude_from_bom":part["exclude_from_bom"] == true
+            }));
+        }
+    }
+    entries
 }
 
 fn money(costs: BTreeMap<&str, [Decimal; 2]>) -> Value {
@@ -279,7 +315,11 @@ pub fn bill(
     built: Option<&str>,
     reprice: bool,
 ) -> Result<Value> {
-    let (lines, omissions) = flatten(graph, root, variant)?;
+    let Expansion {
+        lines,
+        omissions,
+        designs,
+    } = flatten(graph, root, variant)?;
     let mut result = rollup(graph, &lines, stock, reprice)?;
     if let Some(pin) = built {
         result["built"] = observed(graph, &lines, pin)?;
@@ -289,6 +329,11 @@ pub fn bill(
     result["variant"] = json!(variant);
     result["stock"] = json!(stock);
     result["omissions"] = json!(omissions);
+    let inputs = match &graph.config {
+        Some(config) => walk(&graph.inputs, names(graph.spec(config), "roots")),
+        None => walk(&graph.inputs, designs.iter().map(String::as_str)),
+    };
+    result["native_omissions"] = json!(native_omissions(graph, &inputs));
     result["lines"] = lines.into_iter().map(|line| line.view).collect();
     Ok(result)
 }
@@ -431,13 +476,27 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
             .into_iter()
             .flatten()
         {
-            let skipped = part["dnp"] == true || part["exclude_from_bom"] == true;
-            if !skipped && !accounted.contains(format!("{pin}:{reference}").as_str()) {
-                let message = format!("Install or explicitly exclude {reference}");
-                let mut entry = issue("missing-line", pin, &message);
-                entry["ref"] = json!(reference);
-                found.push(entry);
+            let key = format!("{pin}:{reference}");
+            if accounted.contains(key.as_str()) {
+                continue;
             }
+            let mut entry = if !skipped(part) {
+                issue(
+                    "missing-line",
+                    pin,
+                    &format!("Install or explicitly exclude {reference}"),
+                )
+            } else if position(graph, &key).is_ok_and(|r| r["critical"] == true) {
+                issue(
+                    "critical-omission",
+                    pin,
+                    &format!("Explain the native exclusion of {key} in the BOM omit list"),
+                )
+            } else {
+                continue;
+            };
+            entry["ref"] = json!(reference);
+            found.push(entry);
         }
     }
     found

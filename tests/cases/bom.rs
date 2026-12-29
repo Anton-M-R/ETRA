@@ -454,16 +454,27 @@ fn a_reference_excluded_in_the_source_needs_no_line_and_takes_no_part() {
         "fields": {"Role": "Mount the board"},
         "exclude_from_bom": true,
     });
+    native["components"]["R3"] = json!({
+        "value": "0R", "pins": {"1":"out","2":"low"}, "dnp":true,
+        "fields": {"Role":"Optional link"}
+    });
     p.write("design/positions.json", native.to_string());
     p.review(p.edit("circuit"));
     p.revise("reuse", json!({"replacement": "circuit@3"}));
     let report = gate(&p, &config, &["R1", "R2"]);
     let found = codes(&report);
-    for code in ["missing-line", "unknown-position", "excluded-position"] {
+    for code in [
+        "missing-line",
+        "unknown-position",
+        "excluded-position",
+        "dnp",
+        "critical-omission",
+    ] {
         assert!(!found.contains(code), "{code}");
     }
-    let report = gate(&p, &config, &["R1", "R2", "H1"]);
+    let report = gate(&p, &config, &["R1", "R2", "H1", "R3"]);
     assert!(codes(&report).contains("excluded-position"));
+    assert!(codes(&report).contains("dnp"));
 }
 
 #[test]
@@ -495,4 +506,40 @@ fn find_the_roles_of_a_purchased_item_and_the_owner_of_a_position() {
         .find(|row| row["pin"] == "circuit@2")
         .unwrap();
     assert_eq!(circuit["read"]["path"], "design/positions.json");
+}
+
+#[test]
+fn an_all_excluded_sheet_has_no_lines_but_stays_in_the_configured_bill() {
+    let p = Project::new();
+    let (config, _) = reader(&p);
+    p.write("design/socket.json",json!({"components":{"J1":{
+        "value":"Socket","pins":{"1":"out"},"fields":{"Role":"Connect the probe"},"exclude_from_bom":true
+    }}}).to_string());
+    p.save(
+        "socket",
+        "schematic",
+        "Socket",
+        json!({
+            "uses":["divider@1"],"read":{"path":"design/socket.json"}
+        }),
+    );
+    p.revise(
+        "result",
+        json!({"subjects":["board@1","circuit@2","socket@1"]}),
+    );
+    p.revise(
+        "reader",
+        merge(
+            config,
+            json!({"roots":["parts@1","socket@1"],"evidence":["result@2"]}),
+        ),
+    );
+    p.ok(&["check", "--config", "reader"]);
+    let bill = p.ok(&["bom", "reader"]);
+    assert_eq!(bill["native_omissions"][0]["position"], "socket@1:J1");
+    assert_eq!(
+        bill["native_omissions"],
+        p.ok(&["review", "reader"])["native_omissions"]
+    );
+    assert_eq!(p.ok(&["bom", "parts"])["native_omissions"], json!([]));
 }

@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 3;
+const FORMAT: u64 = 4;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -69,6 +69,11 @@ fn manifest(
             line.as_object_mut().unwrap().remove("alternatives");
         }
     }
+    if format < 4
+        && let Some(bill) = bom.as_object_mut()
+    {
+        bill.remove("native_omissions");
+    }
     let mut body = json!({"name":name,"format":format,"configuration":config,"commit":tree.commit,
         "policy":tree.entries[POLICY].oid,"records":records,"reviews":reviews,"native":native,
         "matrix":report["matrix"],"physical_verification":false,"bom":bom});
@@ -103,6 +108,9 @@ fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value,
     // Reproduce their original bills, without qualifying them for a new release.
     if format < 3 {
         findings.retain(|d| d["code"] != "missing-material");
+    }
+    if format < 4 {
+        findings.retain(|d| d["code"] != "critical-omission");
     }
     if !findings.is_empty() {
         return Ok((Value::Null, findings));

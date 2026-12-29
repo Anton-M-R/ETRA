@@ -125,3 +125,44 @@ fn format_two_can_rebuild_its_unbound_bill_but_cannot_issue_it_again() {
     assert_eq!(codes(&blocked), BTreeSet::from(["missing-material"]));
     assert_eq!(blocked["diagnostics"][0]["pin"], "spacer@1");
 }
+
+#[test]
+fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills() {
+    // Produced at 40367e9. The socket supplies R2, but the original bill never said so.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-3.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/socket.json", release.to_string());
+    assert_eq!(p.ok(&["verify", "socket"]), *release);
+    assert_eq!(p.ok(&["bom", "--release", "socket"]), release["bom"]);
+    let blocked = p.fail(&["release", "silent", "kit@1"], 1);
+    assert_eq!(codes(&blocked), BTreeSet::from(["critical-omission"]));
+    assert_eq!(blocked["diagnostics"][0]["ref"], "R2");
+    let review = p.ok(&["review", "kit"]);
+    let flags = &review["native_omissions"];
+    assert_eq!(flags[0]["position"], "circuit@1:H1");
+    assert_eq!(flags[0]["exclude_from_bom"], true);
+    assert_eq!(flags[0]["dnp"], false);
+    assert_eq!(flags[1]["position"], "circuit@1:R2");
+    assert_eq!(flags[1]["dnp"], true);
+    assert_eq!(flags[1]["critical"], true);
+    assert_eq!(flags[1]["coupled"], json!(["R1"]));
+    assert_eq!(&p.ok(&["bom", "kit"])["native_omissions"], flags);
+
+    p.revise(
+        "parts",
+        json!({"omit":[{"position":"circuit@1:R2","reason":"The socket supplies the low side"}]}),
+    );
+    p.revise("kit", json!({"roots":["parts@2"]}));
+    p.commit("Explain the absent critical role");
+    let current = p.ok(&["release", "documented", "kit@2"]);
+    assert_eq!(current["format"], 4);
+    let bill = &current["bom"];
+    assert_eq!(&bill["native_omissions"], flags);
+    assert_eq!(bill["omissions"][0]["position"], "circuit@1:R2");
+    assert_eq!(bill["totals"][0]["installed"], 1);
+    p.write("fixture/source.json", "{}");
+    assert_eq!(&p.ok(&["bom", "--release", "documented"]), bill);
+    assert_eq!(p.ok(&["verify", "socket"]), *release);
+}

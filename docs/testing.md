@@ -36,6 +36,8 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 
 The [format 1 fixture](../tests/fixtures/python-v1.json) contains synthetic files and a released bill from the first writer. The test reconstructs the original Git commit. It checks every record digest, appends the expected revision and verifies the old release after a source edit. The [format 2 fixture](../tests/fixtures/format-2.json) has a fabricated spacer without a design link in the bill. Its original release still verifies. A new release must include that link or explain the omission.
 
+The [format 3 fixture](../tests/fixtures/format-3.json) leaves a critical resistor unpopulated. Its old bill verifies. A new release must explain the omission. The test checks that the new bill distinguishes this resistor from a mounting hole excluded from purchasing.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 ## Run optional integrations
