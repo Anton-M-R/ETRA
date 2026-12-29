@@ -1,4 +1,5 @@
 //! Explicit investigations and coordination points, derived from existing records.
+mod refs;
 use crate::error::Result;
 use crate::fields::{items, names, text};
 use crate::graph::{Graph, Pins};
@@ -13,6 +14,12 @@ pub struct Work {
     /// Limit shared inputs, consumers and checks to this selection.
     #[arg(long)]
     config: Option<String>,
+    /// Compare local files and named commits against this common ancestor.
+    #[arg(long, value_name = "COMMIT")]
+    base: Option<String>,
+    /// Include a local Git ref. Repeat to compare multiple branches. Never switches branches.
+    #[arg(long, value_name = "REF")]
+    with: Vec<String>,
 }
 
 fn id(pin: &str) -> &str {
@@ -78,9 +85,23 @@ struct Scope {
     inputs: Pins,
     affected: Pins,
     unknown: Pins,
+    unowned: Pins,
+    revisions: BTreeMap<String, String>,
+    policy_changed: bool,
 }
 
 impl Scope {
+    fn collect_inputs(&mut self, g: &Graph, pin: &str) {
+        for input in g.upstream(pin) {
+            let kind = text(g.spec(&input), "kind");
+            if OBLIGATIONS.contains(&kind)
+                || matches!(kind, "assumption" | "interface" | "calculation")
+            {
+                self.inputs.insert(input);
+            }
+        }
+    }
+
     fn trace(&mut self, g: &Graph) -> Result<()> {
         let mut found = Pins::new();
         for p in &g.active {
@@ -89,14 +110,7 @@ impl Scope {
             }
             found.insert(id(p).into());
             self.affected.extend(g.impact(p, None)?);
-            for input in g.upstream(p) {
-                let kind = text(g.spec(&input), "kind");
-                if OBLIGATIONS.contains(&kind)
-                    || matches!(kind, "assumption" | "interface" | "calculation")
-                {
-                    self.inputs.insert(input);
-                }
-            }
+            self.collect_inputs(g, p);
         }
         self.unknown.extend(self.ids.difference(&found).cloned());
         Ok(())
@@ -118,6 +132,17 @@ impl Scope {
     fn compare(&self, other: &Self, g: &Graph) -> Value {
         let same_ids: Vec<_> = self.ids.intersection(&other.ids).collect();
         let same_files: Vec<_> = self.paths.intersection(&other.paths).collect();
+        let divergent: Vec<_> = self
+            .revisions
+            .iter()
+            .filter_map(|(pin, digest)| {
+                other
+                    .revisions
+                    .get(pin)
+                    .filter(|d| *d != digest)
+                    .map(|_| pin)
+            })
+            .collect();
         let common_inputs: Vec<_> = self.inputs.intersection(&other.inputs).collect();
         let mut repeat = Vec::new();
         let mut integration = Vec::new();
@@ -138,13 +163,16 @@ impl Scope {
             "combined-check"
         } else if !common_inputs.is_empty() || !consumers.is_empty() {
             "shared-work"
-        } else if !self.unknown.is_empty() || !other.unknown.is_empty() {
+        } else if [self, other]
+            .iter()
+            .any(|s| !s.unknown.is_empty() || !s.unowned.is_empty() || s.policy_changed)
+        {
             "unknown"
         } else {
             "no-known-overlap"
         };
         json!({"left":self.name,"right":other.name,"relation":relation,
-            "same_ids":same_ids,"same_files":same_files,"common_inputs":common_inputs,
+            "same_ids":same_ids,"same_files":same_files,"divergent_pins":divergent,"common_inputs":common_inputs,
             "common_consumers":consumers,"repeat_together":repeat,"integration":integration})
     }
 }
@@ -159,9 +187,20 @@ fn comparisons(g: &Graph, scopes: &[Scope]) -> Vec<Value> {
     rows
 }
 
+fn graph<'a>(store: &'a Store, config: Option<&str>) -> Result<Graph<'a>> {
+    if config.is_some() {
+        Graph::new(store, config)
+    } else {
+        Graph::working(store, &mut vec![])
+    }
+}
+
 impl Work {
     pub fn read(&self, store: &Store) -> Result<Value> {
-        let g = Graph::new(store, self.config.as_deref())?;
+        if self.base.is_some() || !self.with.is_empty() {
+            return refs::compare(self, store);
+        }
+        let g = graph(store, self.config.as_deref())?;
         let mut plans = Vec::new();
         let mut scopes = Vec::new();
         for pin in investigations(store) {

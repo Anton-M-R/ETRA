@@ -79,6 +79,7 @@ Start with [`engtrace scan`](docs/integration.md#look-before-initialization). It
 - [Trace a C function without Python](docs/first-project.md). Test all 4,096 input codes, commit a release and verify it after the code changes.
 - [Inspect an electronic position](docs/records.md#inspect-an-electronic-position). Run `engtrace why circuit:R1 --config kit` in the reader to see why two 10 kΩ resistors have different roles.
 - [Adopt one part of a design](docs/integration.md). Choose which files to track, review drafts and protect earlier revisions in CI. See [project size and shared work](docs/scale.md) for larger repositories.
+- [Coordinate parallel changes](docs/integration.md#parallel-work). Share plans before editing files. Use `engtrace work --with BRANCH` to find overlapping changes and checks to repeat together.
 - [Challenge a requirement](docs/reasoning.md). Check whether a material inspection can support a claim about stiffness. Trace the decision to its options, calculations and tests.
 - [Inspect local activity](docs/activity.md). Find a failed check and its next comparable run. Activity stays outside Git. Set `ENGTRACE_LOG=off` to disable it.
 

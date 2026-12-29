@@ -213,3 +213,220 @@ fn an_investigation_names_exact_inputs_and_does_not_own_the_files() {
         "tools"
     );
 }
+
+fn side<'a>(data: &'a Value, name: &str) -> &'a Value {
+    data["sides"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == name)
+        .unwrap_or_else(|| panic!("Missing side {name} in {}", data["sides"]))
+}
+
+#[test]
+fn compare_published_intent_to_uncommitted_work_without_switching_branches() {
+    let p = examples::bench();
+    let base = p.commit("Keep the released selection");
+    p.git(&["switch", "-c", "cover-trial"]);
+    announce(&p, "smaller", "workshop", "Reduce the hole", "cover@1");
+    let left = p.commit("Announce the trial");
+    p.git(&["switch", "-c", "carrier-trial", &base]);
+    announce(&p, "pins", "machining", "Use thinner posts", "carrier@1");
+    p.commit("Share proposed posts");
+    p.git(&["switch", "-c", "wiring", &base]);
+    p.write("electrical/layout.txt", "Move the probe");
+    p.commit("Move a trace");
+    p.git(&["switch", "-c", "discussion", &base]);
+    p.write("mechanical/cover.txt", "New cover");
+    p.write("notes.md", "Do not claim these notes");
+    let status = p.git(&["status", "--porcelain"]);
+    let info = p.ok(&[
+        "work",
+        "--config",
+        "kit",
+        "--with",
+        "cover-trial",
+        "--with",
+        "carrier-trial",
+        "--with",
+        "wiring",
+    ]);
+    assert_eq!(info["configuration"], "kit@1");
+    assert_eq!(info["base"], base);
+    assert_eq!(info["sides"].as_array().unwrap().len(), 4);
+    let announced = side(&info, "cover-trial");
+    assert_eq!(announced["commit"], left);
+    assert_eq!(announced["investigations"][0]["investigator"], "workshop");
+    assert_eq!(
+        announced["investigations"][0]["changes"],
+        json!(["cover@1"])
+    );
+    assert_eq!(announced["files"], json!([]));
+    let local = side(&info, "working");
+    assert_eq!(
+        local["files"],
+        json!([{"path":"mechanical/cover.txt","change":"modified","owners":["cover@1"]}])
+    );
+    assert_eq!(local["records"], json!([]));
+    assert_eq!(pair(&info, "cover-trial", "working")["relation"], "overlap");
+    assert_eq!(
+        pair(&info, "cover-trial", "carrier-trial")["relation"],
+        "combined-check"
+    );
+    assert_eq!(
+        pair(&info, "working", "carrier-trial")["repeat_together"][0]["test"],
+        "fit@1"
+    );
+    assert_eq!(
+        pair(&info, "wiring", "carrier-trial")["relation"],
+        "no-known-overlap"
+    );
+    assert_eq!(p.git(&["status", "--porcelain"]), status);
+    assert_eq!(p.git(&["branch", "--show-current"]), "discussion");
+    assert_eq!(p.git(&["rev-parse", "HEAD"]), base);
+    assert!(p.git(&["diff", "--cached", "--name-only"]).is_empty());
+    assert_eq!(p.ok(&["work", "--base", "HEAD"])["sides"][0], *local);
+    p.ok(&["verify", "baseline"]);
+}
+
+#[test]
+fn competing_interface_revisions_expose_different_values_and_the_shared_checks() {
+    let p = examples::bench();
+    let base = p.commit("Freeze the starting revisions");
+    for (branch, value) in [("long", 30), ("short", 24)] {
+        p.git(&["switch", "-c", branch, &base]);
+        let path = "mechanical/interface.json";
+        let mut data: Value =
+            serde_json::from_slice(&fs::read(p.root.join(path)).unwrap()).unwrap();
+        data["parameters"]["pitch"]["value"] = json!(value);
+        p.write(path, data.to_string());
+        p.cli(
+            &["save", "-"],
+            Some(merge(
+                p.edit("mount"),
+                json!({"open":["Can the fixture reach this spacing?"]}),
+            )),
+            0,
+        );
+        p.commit("Change mounting pitch");
+    }
+    let data = p.ok(&[
+        "work", "--config", "kit@1", "--with", "long", "--base", &base,
+    ]);
+    let row = pair(&data, "working", "long");
+    assert_eq!(row["relation"], "overlap");
+    assert_eq!(row["divergent_pins"], json!(["mount@2"]));
+    assert_eq!(row["same_files"], json!(["mechanical/interface.json"]));
+    assert_eq!(row["same_ids"], json!(["mount"]));
+    assert!(
+        strings(&row["common_consumers"]).is_superset(&BTreeSet::from(["carrier@1", "cover@1"]))
+    );
+    assert_eq!(row["repeat_together"][0]["pin"], "fit-run@1");
+    for (name, pitch) in [("working", 24), ("long", 30)] {
+        let record = &side(&data, name)["records"][0];
+        assert_eq!(record["pin"], "mount@2");
+        assert_eq!(record["before"], "mount@1");
+        assert_eq!(record["state"], "draft");
+        assert_eq!(
+            record["parameters"]["pitch"],
+            json!({"value":pitch,"unit":"mm","tolerance":0.08})
+        );
+        assert_eq!(record["open"][0], "Can the fixture reach this spacing?");
+    }
+    for args in [
+        &["work", "--base", "long", "--with", "long"][..],
+        &["work", "--with", "missing"],
+        &["work", "--with", "long", "--with", "long"],
+        &["work", "--with", "working"],
+    ] {
+        p.fail(args, 2);
+    }
+}
+
+#[test]
+fn unknown_and_ignored_controlled_files_cannot_suggest_independence() {
+    let p = project();
+    let base = p.git(&["rev-parse", "HEAD"]);
+    p.git(&["switch", "-c", "import"]);
+    p.write("design/extra.c", "int left;");
+    p.write("unrelated.c", "external notes");
+    p.commit("Unowned file");
+    p.git(&["switch", "-c", "current", &base]);
+    p.write("notes.txt", "Scratch work");
+    let initial = p.ok(&["work", "--with", "import"]);
+    assert_eq!(side(&initial, "working")["files"], json!([]));
+    assert_eq!(initial["comparisons"], json!([]));
+    assert_eq!(
+        side(&initial, "import")["unowned"],
+        json!(["design/extra.c"])
+    );
+    p.write(".git/info/exclude", "design/*.c\n");
+    p.write("design/other.c", "int other;");
+    let unknown = p.ok(&["work", "--with", "import"]);
+    assert_eq!(pair(&unknown, "working", "import")["relation"], "unknown");
+    p.write("design/extra.c", "int right;");
+    let collision = p.ok(&["work", "--with", "import"]);
+    assert_eq!(
+        pair(&collision, "working", "import")["same_files"],
+        json!(["design/extra.c"])
+    );
+    assert_eq!(pair(&collision, "working", "import")["relation"], "overlap");
+    assert!(!collision.to_string().contains("unrelated.c"));
+    assert_eq!(p.git(&["status", "--porcelain"]), "?? notes.txt");
+}
+
+#[test]
+fn a_comparison_needs_a_common_register_and_honest_local_history() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    p.write("design/existing.txt", "Earlier work");
+    let early = p.commit("Legacy project");
+    p.init();
+    p.draft("read", "need", "Read a bar code", json!({}));
+    p.commit("Start planning");
+    assert!(codes(&p.fail(&["work", "--base", &early], 2)).contains("base-project"));
+    p.ok(&["approve", "read@1", "--reviewed-by", "bench"]);
+    fs::remove_file(p.root.join("design/existing.txt")).unwrap();
+    let view = p.ok(&["work", "--base", "HEAD"]);
+    let local = side(&view, "working");
+    assert_eq!(local["files"][0]["change"], "removed");
+    assert_eq!(local["records"][0]["pin"], "read@1");
+    assert_eq!(local["records"][0]["state"], "reviewed");
+    assert_eq!(local["policy_changed"], false);
+    p.write(
+        ".engtrace/project.json",
+        json!({"control":["other/**"],"format":1,"name":"Bar code"}).to_string(),
+    );
+    p.write("design/new.txt", "Uncontrolled here, controlled at base");
+    let changed = p.ok(&["work", "--base", "HEAD"]);
+    assert_eq!(side(&changed, "working")["policy_changed"], true);
+    assert_eq!(
+        side(&changed, "working")["unowned"],
+        json!(["design/existing.txt", "design/new.txt"])
+    );
+}
+
+#[test]
+fn new_contributors_can_share_a_budget_before_the_common_graph_knows_their_ids() {
+    let p = project();
+    let base = p.git(&["rev-parse", "HEAD"]);
+    for name in ["bezel", "shade"] {
+        p.git(&["switch", "-c", name, &base]);
+        let path = format!("design/{name}.txt");
+        p.write(&path, "Projects over the dial");
+        p.draft(
+            name,
+            "mechanical",
+            name,
+            json!({"sources":[path],"uses":["view@1"]}),
+        );
+        p.commit("Try a new optical part");
+    }
+    let work = p.ok(&["work", "--with", "bezel"]);
+    let link = pair(&work, "working", "bezel");
+    assert_eq!(link["common_inputs"], json!(["view@1"]));
+    assert_eq!(link["relation"], "shared-work");
+    assert_eq!(link["repeat_together"], json!([]));
+    assert_eq!(side(&work, "working")["unmapped"], json!(["shade"]));
+    assert_eq!(side(&work, "bezel")["unowned"], json!([]));
+}

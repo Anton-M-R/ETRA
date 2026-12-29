@@ -1,0 +1,204 @@
+//! Read the register from each published commit. Native files stay in Git.
+//! All impact and repeat advice uses the common design, before the edits.
+use super::{Scope, Work, comparisons, graph, id, investigations, questions};
+use crate::checks::owner_pins;
+use crate::error::{Result, ensure};
+use crate::fields::text;
+use crate::graph::{Edges, Graph, Pins};
+use crate::repository::{POLICY, Tree, common_base};
+use crate::sources;
+use crate::store::Store;
+use serde_json::{Value, json};
+
+fn register(tree: &Tree) -> Result<Store> {
+    ensure!(
+        tree.entries.contains_key(POLICY),
+        "base-project",
+        "No register at this project path in {}",
+        tree.commit
+    );
+    let temp = tempfile::tempdir()?;
+    tree.restore(&mut tree.blobs()?, temp.path(), tree.register())?;
+    // Only the graph and policy are used. Do not check native files here.
+    Store::load(temp.path())
+}
+
+fn owners(g: &Graph) -> Edges {
+    let mut files = Edges::new();
+    for pin in owner_pins(g) {
+        for path in g.store.records[&pin]["hashes"].as_object().unwrap().keys() {
+            files.entry(path.clone()).or_default().insert(pin.clone());
+        }
+    }
+    files
+}
+
+struct Base<'a> {
+    tree: &'a Tree,
+    graph: &'a Graph<'a>,
+    owners: Edges,
+}
+
+impl Base<'_> {
+    fn files(&self, g: &Graph, side: Option<&Tree>, scope: &mut Scope) -> Result<Vec<Value>> {
+        let here = &g.store.policy;
+        let before = &self.graph.store.policy;
+        let mut owned = owners(g);
+        for (file, pins) in &self.owners {
+            owned
+                .entry(file.clone())
+                .or_default()
+                .extend(pins.iter().cloned());
+        }
+        let controlled = |p: &String| here.controls(p) || before.controls(p);
+        let mut paths: Pins = self
+            .tree
+            .entries
+            .keys()
+            .filter(|p| controlled(p))
+            .cloned()
+            .collect();
+        paths.extend(owned.keys().cloned());
+        let mut blobs = None;
+        if let Some(tree) = side {
+            paths.extend(tree.entries.keys().filter(|p| controlled(p)).cloned());
+        } else {
+            paths.extend(here.inventory(&g.store.root)?);
+            if scope.policy_changed {
+                paths.extend(before.inventory(&g.store.root)?);
+            }
+            blobs = Some(self.tree.blobs()?);
+        }
+        let mut changed = Vec::new();
+        for path in paths {
+            let original = self.tree.entries.get(&path);
+            let (exists, same) = if let Some(tree) = side {
+                let next = tree.entries.get(&path);
+                (
+                    next.is_some(),
+                    original
+                        .zip(next)
+                        .is_some_and(|(a, b)| a.regular && b.regular && a.oid == b.oid),
+                )
+            } else {
+                let file = sources::path(&g.store.root, &path)?;
+                (
+                    file.try_exists()?,
+                    blobs.as_mut().unwrap().matches(&file, original)?,
+                )
+            };
+            let change = match (original.is_some(), exists) {
+                (true, true) if !same => "modified",
+                (true, false) => "removed",
+                (false, true) => "added",
+                _ => continue,
+            };
+            scope.paths.insert(path.clone());
+            let pins = owned.remove(&path).unwrap_or_default();
+            if pins.is_empty() {
+                scope.unowned.insert(path.clone());
+            }
+            scope.ids.extend(pins.iter().map(|p| id(p).to_owned()));
+            changed.push(json!({"path":path,"change":change,"owners":pins}));
+        }
+        Ok(changed)
+    }
+
+    fn side(&self, name: &str, g: &Graph, tree: Option<&Tree>) -> Result<(Value, Scope)> {
+        let before = self.graph.store;
+        let after = g.store;
+        let mut scope = Scope {
+            name: name.to_owned(),
+            policy_changed: before.policy.digest != after.policy.digest,
+            ..Scope::default()
+        };
+        let mut records = Vec::new();
+        for (pin, old) in &before.records {
+            if !after.records.contains_key(pin) {
+                scope.ids.insert(id(pin).into());
+                scope.revisions.insert(pin.clone(), String::new());
+                records.push(json!({"pin":pin,"change":"removed","kind":old["spec"]["kind"]}));
+            }
+        }
+        for (pin, record) in &after.records {
+            let change = match before.records.get(pin) {
+                Some(old) if old == record => continue,
+                Some(old) if old["digest"] != record["digest"] => "rewritten",
+                Some(_) => "review",
+                None => "added",
+            };
+            let key = id(pin);
+            scope.ids.insert(key.into());
+            // A new contributor can already share a limit even though no
+            // consumer or result for its new ID exists in the common base.
+            if after.heads[key] == *pin {
+                scope.collect_inputs(g, pin);
+            }
+            scope
+                .revisions
+                .insert(pin.clone(), text(record, "digest").to_owned());
+            let mut row = g.node(pin);
+            row["change"] = json!(change);
+            row["before"] = json!(before.heads.get(key));
+            records.push(row);
+        }
+        let mut announced = Vec::new();
+        for pin in investigations(after)
+            .filter(|p| scope.revisions.contains_key(*p))
+            .cloned()
+            .collect::<Pins>()
+        {
+            scope.announce(g, &pin);
+            announced.push(g.node(&pin));
+        }
+        let files = self.files(g, tree, &mut scope)?;
+        scope.trace(self.graph)?;
+        // New announcement IDs are expected to be absent in the common design.
+        // Keep any of their intended targets which could not be located.
+        for plan in &announced {
+            scope.unknown.remove(id(text(plan, "pin")));
+        }
+        let data = json!({"name":name,"commit":tree.map(|t|&t.commit),"records":records,"files":files,
+            "policy_changed":scope.policy_changed,"investigations":announced,
+            "unowned":scope.unowned,"unmapped":scope.unknown});
+        Ok((data, scope))
+    }
+}
+
+pub(super) fn compare(query: &Work, store: &Store) -> Result<Value> {
+    let mut names = Pins::from(["working".into()]);
+    for name in &query.with {
+        ensure!(
+            names.insert(name.clone()),
+            "invalid",
+            "Duplicate or reserved side name: {name}"
+        );
+    }
+    let (base, tips) = common_base(&store.root, query.base.as_deref(), &query.with)?;
+    let tree = Tree::read(&store.root, &base)?;
+    let original = register(&tree)?;
+    let g = graph(&original, query.config.as_deref())?;
+    let reference = Base {
+        tree: &tree,
+        owners: owners(&g),
+        graph: &g,
+    };
+    let working = graph(store, g.config.as_deref())?;
+    let mut sides = Vec::new();
+    let mut scopes = Vec::new();
+    let mut add = |(row, scope): (Value, Scope)| {
+        sides.push(row);
+        if !scope.ids.is_empty() || !scope.paths.is_empty() || scope.policy_changed {
+            scopes.push(scope);
+        }
+    };
+    add(reference.side("working", &working, None)?);
+    for (name, tip) in query.with.iter().zip(&tips[1..]) {
+        let tree = Tree::read(&store.root, tip)?;
+        let branch = register(&tree)?;
+        add(reference.side(name, &graph(&branch, None)?, Some(&tree))?);
+    }
+    Ok(json!({"base":base,"head":tips[0],"configuration":g.config,
+        "questions":questions(&working)?,"sides":sides,"comparisons":comparisons(&g,&scopes),
+        "visibility":"Local working files and named commits at this project path only. Questions are local. Impact uses the base links. Recheck the combined work."}))
+}

@@ -66,11 +66,25 @@ engtrace context cover --config kit@1
 
 `comparisons` pairs local announcements. `overlap` identifies a common logical ID or file. `combined-check` identifies results to repeat on the combined design. `shared-work` marks other common inputs or consumers. An aggregate assembly, bill or configuration appears under `integration`. A shared aggregate alone says little about a collision. Check `unmapped` IDs, even if another link matched. Neither `unknown` nor `no-known-overlap` establishes independence. Always check the integrated inputs.
 
+### Compare branches or copies
+
+Give each worker a branch from the same commit. For separate copies, fetch each authorized branch into a distinct local ref. For example, `git fetch --no-tags ../tooling refs/heads/trial:refs/remotes/tooling/trial` reads a published local branch. You can also exchange Git bundles. Use `engtrace work --config kit@1 --with refs/remotes/tooling/trial --with layout` to compare the working files and both commits. Repeat `--with` for more branches.
+
+The command resolves the tips once. It uses the unique common ancestor of `HEAD` and all named tips. To set the starting point explicitly, add `--base COMMIT`. It must precede or equal all tips. `work --base HEAD` compares the working files with the last commit. Keep a complete local history. Each tree needs a register at the same project path. The command reads Git blobs without switching branches or merging. It cannot see another agent's uncommitted changes. Refresh the refs to see later work.
+
+- `base`, `head` and `sides[].commit` give exact commits. The `working` side has a null commit and includes current files on disk. `questions` covers local work. For other branches inspect `sides[].records` for open points, changed parameters and reviews, and `investigations` for new or revised plans.
+- `files` includes changes to controlled or bound files. Both policies count. Local changes include ignored and untracked files. Check `unowned` paths, `unmapped` IDs and `policy_changed` first. The comparison omits unrelated files and release manifests. It does not check the integrity of prior history. Use `check --base` for that.
+- `comparisons` pairs sides with changes. `divergent_pins` identifies the same pin with different saved content. The impact analysis uses the selection **at the base**. New records can contribute common inputs before their consumers are known. Check `repeat_together` even on an overlap. The command reports leads and exits zero when it can compare the inputs. A clean comparison gives no permission to integrate.
+
+### Integrate and recover
+
 Use separate Git branches or worktrees for independent native edits. One new JSON file records each revision. `save` never overwrites an existing revision. A stale `base` or a lost race returns exit 2 with `conflict`. Read `edit ID` again and reconcile the change.
 
 If two branches both create `id@2`, keep the already integrated revision. Reapply the other edit as a later revision with the current base. Recreate any dependent branch records against the correct inputs. Recheck the affected work. Each record stores the digest of each exact input, including unselected options. Keeping the wrong input under the same pin triggers `pin-content`. Resolve the Git conflict before asking the tool to load an inconsistent register. Keep the original branch until the work has been recovered.
 
 `engtrace impact ID` considers in-use revisions of that ID. Use `impact ID@2` to inspect one exact revision. Use `impact PATH --config NAME` for the consumers in one selection. Compare `history ID`, `diff ID@1 ID@2` and the native Git diff. Reviewers decide which conclusions still hold. A draft does not supersede a reviewed input. A newer reviewed engineering revision requires attention from its consumers.
+
+For a shared limit, try the proposals together in a disposable integration branch. Inspect the combined diff. Run the actual check on all the proposed subjects. Keep a failing run. If it fails, keep the branches, select a different combination and record the repeat. Reuse an existing result only where its exact inputs and conditions still apply. The [combined mass example](reasoning.md#require-stronger-checks) explains why passing each branch alone is insufficient.
 
 ## Retire unused work
 

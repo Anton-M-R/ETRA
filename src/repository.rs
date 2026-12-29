@@ -46,6 +46,68 @@ fn utf8(data: &[u8]) -> Result<&str> {
     std::str::from_utf8(data).map_err(|_| Error::new("git", "Expected UTF-8 paths in the Git tree"))
 }
 
+fn resolve(root: &Path, reference: &str) -> Result<String> {
+    ensure!(
+        !reference.trim().is_empty(),
+        "git",
+        "Specify a Git revision"
+    );
+    let raw = git(
+        root,
+        &[
+            "rev-parse",
+            "--verify",
+            "--end-of-options",
+            &format!("{reference}^{{commit}}"),
+        ],
+    )?;
+    let commit = utf8(&raw)?.trim();
+    ensure!(
+        matches!(commit.len(), 40 | 64) && commit.bytes().all(|c| c.is_ascii_hexdigit()),
+        "git",
+        "Expected one Git commit"
+    );
+    Ok(commit.into())
+}
+
+/// Freeze all tips before reading any tree. If the caller supplies the base,
+/// it must itself be a common ancestor of HEAD and each published tip.
+pub(crate) fn common_base(
+    root: &Path,
+    base: Option<&str>,
+    refs: &[String],
+) -> Result<(String, Vec<String>)> {
+    let tips = std::iter::once("HEAD")
+        .chain(refs.iter().map(String::as_str))
+        .map(|r| resolve(root, r))
+        .collect::<Result<Vec<_>>>()?;
+    let supplied = base.map(|r| resolve(root, r)).transpose()?;
+    let mut args = vec!["merge-base", "--all", "--octopus"];
+    args.extend(tips.iter().chain(&supplied).map(String::as_str));
+    let result = git(root, &args).map_err(|e| {
+        if e.message.is_empty() {
+            Error::new(
+                "git",
+                "No common ancestor. Check that the histories are available locally.",
+            )
+        } else {
+            e
+        }
+    })?;
+    let common = utf8(&result)?.trim();
+    ensure!(
+        !common.is_empty() && !common.contains('\n'),
+        "git",
+        "Expected a unique common ancestor. Supply --base explicitly."
+    );
+    ensure!(
+        supplied.as_deref().is_none_or(|s| s == common),
+        "git",
+        "The base must be an ancestor of HEAD and every named revision"
+    );
+    Ok((common.to_owned(), tips))
+}
+
 pub struct Entry {
     pub oid: String,
     pub regular: bool,
@@ -87,27 +149,7 @@ impl Tree {
     /// Use the same literal path in the Git tree for release and verification.
     /// The original directory need not exist in the current checkout.
     pub(crate) fn read_at(root: &Path, reference: &str, original: Option<&str>) -> Result<Self> {
-        ensure!(
-            !reference.trim().is_empty(),
-            "git",
-            "Specify a Git revision"
-        );
-        let commit = utf8(&git(
-            root,
-            &[
-                "rev-parse",
-                "--verify",
-                "--end-of-options",
-                &format!("{reference}^{{commit}}"),
-            ],
-        )?)?
-        .trim()
-        .to_owned();
-        ensure!(
-            matches!(commit.len(), 40 | 64) && commit.bytes().all(|c| c.is_ascii_hexdigit()),
-            "git",
-            "Expected one Git commit"
-        );
+        let commit = resolve(root, reference)?;
         let project_path = match original {
             Some(path) => path.to_owned(),
             None => {
