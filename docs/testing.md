@@ -1,0 +1,55 @@
+# Test the CLI
+
+Use a current stable Rust toolchain, Git, a POSIX shell and a C17 compiler named `cc` on Linux or macOS. Run these commands in the repository.
+
+```sh
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+The standard suite needs no Python. The CLI tests start the actual executable in disposable projects. They check the exit code, the JSON reply and stderr. The standalone case restricts PATH to Git and the executable. It creates a project, commits the inputs, follows an upstream reason and verifies a release.
+
+## Check a separate installation
+
+```sh
+work=$(mktemp -d)
+cargo install --locked --path . --root "$work/tools"
+export ENGTRACE_BIN="$work/tools/bin/engtrace"
+"$ENGTRACE_BIN" --version
+cargo test --locked --test cli
+```
+
+Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary Cargo builds. To run one group, use a filter such as `cargo test --locked --test cli cases::release`.
+
+## What the tests cover
+
+| Cases in [tests/cases](../tests/cases) | Checks |
+| --- | --- |
+| `adoption`, `cli`, `parallel`, `sources` | Existing work, external edits, deleted history, concurrent writers, merge conflicts, authoritative data and generated files |
+| `protocol`, `purpose`, `configuration` | Structured errors, graph direction, role groups, reasons, decisions, scope, joint checks, contradictions and limited clarifications |
+| `electronics`, `kicad` | Exported nets, pins, excluded positions, units, tolerances, coupled limits and schematic revisions |
+| `bom`, `release`, `migration` | Variants, stock, price history, build deviations, compatibility, incomplete bills, Git bytes and recovery in another clone |
+| `reviews`, `runner` | Exact draft approvals, retirement, changed inputs, nonzero exits, unavailable tools and timeouts |
+| `standalone`, `variants`, `examples` | Independent installations, two compiled implementations, shared interfaces, unallocated needs and missing physical designs |
+
+The [historical fixture](../tests/fixtures/python-v1.json) contains synthetic files and a released bill from the first writer. The test reconstructs the original Git commit. It checks every record digest, appends the expected revision and verifies the old release after a source edit.
+
+The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
+
+## Run optional integrations
+
+The following Rust tests use the documented Python examples. They fail if you request a check and its tools are absent. Run the first command with Python 3.11 or later and `cc`. It generates both example projects. It repeats the missing materials, dropped branch and contradictory measurement cases on the generated reader.
+
+```sh
+cargo test --locked --test cli generated_projects -- --ignored
+```
+
+The next two commands require Clang with ARM support and [KiCad 10](../examples/kicad/README.md) with build123d respectively. Put the tools on PATH. Use a Python environment that can import build123d.
+
+```sh
+cargo test --locked --test cli arm_firmware -- --ignored
+cargo test --locked --test cli native_scope -- --ignored
+```
+
+Run all three with `cargo test --locked --test cli -- --ignored`. CI tests the installed CLI and the regular example generator on Linux and macOS. The ARM, KiCad and solid checks are local integrations. None of these tests measures a physical product.

@@ -108,6 +108,6 @@ Read commands do not execute project code. Only `run` launches a command supplie
 
 ## Development
 
-Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` and `cargo build --locked`. Run `python3 -m unittest discover -s tests -v` for CLI acceptance tests. Set `ENGTRACE_BIN` to an absolute path to test another installation. The native integration test uses KiCad and build123d when both are available.
+Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. The standard Rust suite uses Git, a POSIX shell and a host C compiler. It runs the CLI in temporary projects without Python. See [testing](docs/testing.md) for installed binaries, historical releases and optional integrations with the example generator, KiCad, build123d and Clang.
 
 No project license has been selected.

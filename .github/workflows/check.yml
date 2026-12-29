@@ -27,13 +27,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
       - run: cargo install --locked --path . --root "$RUNNER_TEMP/trace"
       - name: Test the installed CLI outside the checkout
         run: |
           cd "$RUNNER_TEMP"
           export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
           "$ENGTRACE_BIN" --version
-          python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v
+          cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" --test cli
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Exercise the optional example generator
+        run: |
+          export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
+          cargo test --locked --release --test cli generated_projects -- --ignored

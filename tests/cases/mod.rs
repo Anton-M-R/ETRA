@@ -3,6 +3,7 @@ mod bom;
 mod cli;
 mod configuration;
 mod electronics;
+mod examples;
 mod kicad;
 mod migration;
 mod parallel;
