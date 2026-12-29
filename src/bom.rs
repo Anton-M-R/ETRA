@@ -34,6 +34,15 @@ fn offers(spec: &Value, variant: Option<&str>) -> bool {
     items(spec, "variants").is_empty() || names(spec, "variants").any(|name| Some(name) == variant)
 }
 
+fn describe_design(graph: &Graph, row: &Value, view: &mut Value) {
+    if let Some(design) = row["design"].as_str() {
+        view["design"] = json!(design);
+        if view["role"].is_null() {
+            view["role"] = graph.spec(design)["title"].clone();
+        }
+    }
+}
+
 fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<(Vec<Line>, Vec<Value>)> {
     let mut pending = vec![(root.to_owned(), String::new(), [1u64, 1])];
     let (mut lines, mut omissions) = (Vec::new(), Vec::new());
@@ -77,6 +86,7 @@ fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<(Vec<Line
                     "role": row["role"],
                     "origin": part["origin"],
                 });
+                describe_design(graph, row, &mut view);
                 if let Some(key) = key {
                     // Each reference of a group is its own path and keeps its own role.
                     if row.get("positions").is_some() {
@@ -322,6 +332,7 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
         found.push(issue("bom-root", config, message));
     }
     let mut accounted = BTreeSet::new();
+    let mut fabricated = BTreeMap::new();
     for pin in boms {
         let spec = graph.spec(pin);
         if !offers(spec, variant) {
@@ -341,7 +352,9 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
             if row["qty"].is_array() {
                 at_slot("estimate", "Resolve the installed quantity");
             }
-            let bound = positions(row).next().is_some() || row.get("role").is_some();
+            let bound = positions(row).next().is_some()
+                || row.get("role").is_some()
+                || row.get("design").is_some();
             if !bound && kind(text(row, "item")) == "part" {
                 at_slot("no-role", "Give the line a role or bind a position");
             }
@@ -350,6 +363,25 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
             .flat_map(|input| graph.upstream(input))
             .collect();
         for row in rows.into_iter().chain(items(spec, "omit")) {
+            if let Some(target) = row["design"].as_str() {
+                let installed = row.get("item").is_some();
+                if !owned.contains(target) {
+                    found.push(issue(
+                        "unknown-design",
+                        pin,
+                        &format!("{target} is outside this BOM's design"),
+                    ));
+                } else if fabricated
+                    .insert(target, installed)
+                    .is_some_and(|prior| !installed || !prior)
+                {
+                    found.push(issue(
+                        "conflicting-material",
+                        pin,
+                        &format!("Check the omission of {target} against other BOM lines"),
+                    ));
+                }
+            }
             for key in positions(row) {
                 if !accounted.insert(key) {
                     found.push(issue(
@@ -379,6 +411,17 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
                     continue;
                 };
                 found.push(issue(code, pin, &message));
+            }
+        }
+    }
+    if roots == 1 {
+        for pin in design {
+            if matches!(kind(pin), "pcb" | "mechanical") && !fabricated.contains_key(pin.as_str()) {
+                found.push(issue(
+                    "missing-material",
+                    pin,
+                    "Link the design to its BOM line or explain its omission",
+                ));
             }
         }
     }
@@ -412,6 +455,7 @@ pub fn placements(graph: &Graph, selected: &BTreeSet<String>, key: &str) -> Valu
             let item = text(line, "item");
             let mut entry = json!({"source":pin,"slot":line["slot"],"item":item,"role":line["role"],
                 "per_assembly":line.get("qty").unwrap_or(&json!(1))});
+            describe_design(graph, line, &mut entry);
             if positions(line).next().is_none() {
                 if item == key {
                     found.push(entry);

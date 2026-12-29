@@ -324,7 +324,10 @@ def reader(project, native):
         "bom",
         "Populated board",
         uses=["board@1"],
-        lines=[*lines, {"slot": "pcb", "item": "blank@1", "role": "Carry the circuit"}],
+        lines=[
+            *lines,
+            {"slot": "pcb", "item": "blank@1", "design": "board@1", "role": "Carry the circuit"},
+        ],
         omit=[
             {"position": "circuit@1:TP1", "reason": "Copper feature"},
             {"position": "circuit@1:H1", "reason": "Hole in the board"},
@@ -337,8 +340,18 @@ def reader(project, native):
         uses=["device@1"],
         lines=[
             {"slot": "reader", "item": "populated@1"},
-            {"slot": "carrier", "item": "body@1", "role": "Support the board"},
-            {"slot": "cover", "item": "lid@1", "role": "Protect the probe area"},
+            {
+                "slot": "carrier",
+                "item": "body@1",
+                "design": "carrier@1",
+                "role": "Support the board",
+            },
+            {
+                "slot": "cover",
+                "item": "lid@1",
+                "design": "cover@1",
+                "role": "Protect the probe area",
+            },
             {"slot": "case", "item": "screw@1", "qty": 4, "role": "Secure the case to the bench"},
         ],
     )

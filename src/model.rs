@@ -194,6 +194,7 @@ const ASSESSMENT: Shape = Shape {
     required: &[],
 };
 const PHYSICAL: &[&str] = &["part", "pcb", "mechanical", "assembly"];
+const FABRICATED: &[&str] = &["pcb", "mechanical"];
 const MATERIAL: &[&str] = &["part", "bom"];
 
 fn can_use(kind: &str) -> bool {
@@ -276,6 +277,8 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
         "stock" | "build" => relations["items[].item"] = json!(PHYSICAL),
         "bom" => {
             relations["lines[].item"] = json!(MATERIAL);
+            relations["lines[].design"] = json!(FABRICATED);
+            relations["omit[].design"] = json!(FABRICATED);
             for k in ["lines[].position", "lines[].positions", "omit[].position"] {
                 relations[k] = json!(["schematic"]);
             }
@@ -449,6 +452,7 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
         let targets: &[&str] = match relation.as_str() {
             "contains" => MATERIAL,
             "observed" => PHYSICAL,
+            "design" => FABRICATED,
             "places" => &["schematic"],
             "uses" => &[],
             _ => RELATIONS
@@ -465,9 +469,12 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
     for row in items(spec, "lines") {
         let child = text(&specs[text(row, "item")], "kind");
         ensure!(
-            child == "part" || (row.get("position").is_none() && row.get("positions").is_none()),
+            child == "part"
+                || (row.get("position").is_none()
+                    && row.get("positions").is_none()
+                    && row.get("design").is_none()),
             "invalid",
-            "A position needs a part"
+            "A position or fabricated design needs a part"
         );
         for pin in names(row, "alternatives") {
             include(pin, "alternatives", &[child])?;

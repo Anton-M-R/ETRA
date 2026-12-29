@@ -14,6 +14,7 @@ pub const LINE: Shape = Shape {
         "slot",
         "position",
         "positions",
+        "design",
         "variants",
         "role",
         "alternatives",
@@ -21,8 +22,8 @@ pub const LINE: Shape = Shape {
     required: &["item", "slot"],
 };
 pub const OMIT: Shape = Shape {
-    allowed: &["position", "reason"],
-    required: &["position", "reason"],
+    allowed: &["position", "design", "reason"],
+    required: &["reason"],
 };
 pub const STOCK_ITEM: Shape = Shape {
     allowed: &["item", "qty", "lot", "note"],
@@ -100,11 +101,13 @@ pub(crate) fn split_position(key: &str) -> (&str, &str) {
 pub fn links(spec: &Value, variant: Option<&str>) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut link = |relation: &str, pin: &str| found.push((relation.to_owned(), pin.to_owned()));
-    for row in active(spec, variant) {
-        link("contains", text(row, "item"));
-        positions(row).for_each(|key| link("places", split_position(key).0));
-    }
-    for row in items(spec, "omit") {
+    for row in active(spec, variant).chain(items(spec, "omit")) {
+        if let Some(item) = row["item"].as_str() {
+            link("contains", item);
+        }
+        if let Some(design) = row["design"].as_str() {
+            link("design", design);
+        }
         positions(row).for_each(|key| link("places", split_position(key).0));
     }
     for row in items(spec, "items") {
@@ -181,6 +184,14 @@ fn bom(spec: &Value) -> Result<()> {
         }
         let grouped = !listed(row, "positions", true)?.is_empty();
         let single = row.get("position");
+        if let Some(pin) = row.get("design") {
+            split_pin(string(pin, "design")?)?;
+            ensure!(
+                !grouped && single.is_none(),
+                "invalid",
+                "Use a design or positions at {slot}"
+            );
+        }
         ensure!(
             !grouped || single.is_none(),
             "invalid",
@@ -212,7 +223,16 @@ fn bom(spec: &Value) -> Result<()> {
         .map_or(Ok(&[][..]), |list| array(list, "omit"))?
     {
         OMIT.check(entry, "omission")?;
-        placement(&entry["position"])?;
+        if let Some(pin) = entry.get("design") {
+            split_pin(string(pin, "design")?)?;
+            ensure!(
+                entry.get("position").is_none(),
+                "invalid",
+                "Omit one design or position"
+            );
+        } else {
+            placement(&entry["position"])?;
+        }
         string(&entry["reason"], "reason")?;
     }
     Ok(())
@@ -331,7 +351,10 @@ mod tests {
         cases(line, good, bad);
         let row = json!({"slot": "a", "item": "screw@1"});
         let bom = |extra: &Value| with(json!({"kind": "bom", "lines": [row]}), extra);
-        let good = json!([{"omit": [{"position": "circuit@1:J1", "reason": "Debug only"}]}]);
+        let good = json!([
+            {"omit": [{"position": "circuit@1:J1", "reason": "Debug only"}]},
+            {"omit": [{"design":"plate@1","reason":"Supplied test fixture"}]}
+        ]);
         let bad = json!([
             {"lines": []},
             {"lines": [row, row]},
@@ -339,6 +362,8 @@ mod tests {
             {"omit": [{"position": "circuit@1:J1"}]},
             {"omit": [{"position": "circuit@1", "reason": "x"}]},
             {"omit": [{"position": "circuit@1:J1", "reason": "x", "qty": 1}]},
+            {"omit": [{"reason":"x"}]},
+            {"omit": [{"design":"board@1","position":"circuit@1:J1","reason":"x"}]},
         ]);
         cases(bom, good, bad);
     }

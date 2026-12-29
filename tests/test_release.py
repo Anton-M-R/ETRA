@@ -194,7 +194,15 @@ def reader(project):
         origin="Lot quote",
     )
     lines = [{"item": "res@1", "slot": ref, "position": "circuit@2:" + ref} for ref in ["R1", "R2"]]
-    save(project, "parts", "bom", "Reader parts", uses=["board@1"], lines=lines)
+    save(
+        project,
+        "parts",
+        "bom",
+        "Reader parts",
+        uses=["board@1"],
+        lines=lines,
+        omit=[{"design": "board@1", "reason": "The fixture supplies the bare board."}],
+    )
     save(
         project,
         "sweep",
@@ -243,6 +251,7 @@ class BoardRelease(Project):
         self.assertNotIn("circuit@1", release["records"])
         self.assertIn("board@1", release["records"])
         self.assertEqual(release["bom"]["installed_cost"], {"EUR": "0.14"})
+        self.assertEqual(release["bom"]["omissions"][0]["design"], "board@1")
         self.assertEqual(
             [line["role"] for line in release["bom"]["lines"]], ["Bias high", "Bias low"]
         )
@@ -404,6 +413,7 @@ class BoardRelease(Project):
             "Reader parts",
             base="parts@1",
             uses=["board@1"],
+            omit=[{"design": "board@1", "reason": "The fixture supplies the bare board."}],
             lines=[
                 {
                     "item": "res@1",

@@ -11,7 +11,7 @@ use crate::store::{Store, file_for};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 2;
+const FORMAT: u64 = 3;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -58,7 +58,7 @@ fn manifest(
     } else {
         Value::Null
     };
-    if format == FORMAT
+    if format >= 2
         && let Some(lines) = bom.get_mut("lines").and_then(Value::as_array_mut)
     {
         for line in lines {
@@ -68,7 +68,7 @@ fn manifest(
     let mut body = json!({"name":name,"format":format,"configuration":config,"commit":tree.commit,
         "policy":tree.entries[POLICY].oid,"records":records,"reviews":reviews,"native":native,
         "matrix":report["matrix"],"physical_verification":false,"bom":bom});
-    if format == FORMAT {
+    if format >= 2 {
         if !items(report, "clarifications").is_empty() {
             body["clarifications"] = report["clarifications"].clone();
         }
@@ -91,7 +91,12 @@ fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value,
         // can supply their context. They cannot pass the current release gate.
         archived.unbound.clear();
     }
-    let (report, findings) = check(&archived, Some(config))?;
+    let (report, mut findings) = check(&archived, Some(config))?;
+    // Older releases did not bind each fabricated design to a BOM line.
+    // Reproduce their original bills, without qualifying them for a new release.
+    if format < 3 {
+        findings.retain(|d| d["code"] != "missing-material");
+    }
     if !findings.is_empty() {
         return Ok((Value::Null, findings));
     }
@@ -164,7 +169,7 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         .ok_or_else(|| Error::new("unknown", format!("Unknown release: {name}")))?;
     let format = result["format"]
         .as_u64()
-        .filter(|f| matches!(*f, 1 | FORMAT))
+        .filter(|f| (1..=FORMAT).contains(f))
         .ok_or_else(|| Error::invalid("Unknown release format"))?;
     let reference = text(result, "commit");
     let tree = Tree::read(&store.root, reference)?;

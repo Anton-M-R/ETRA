@@ -100,6 +100,30 @@ class Examples(Project):
         )
         self.run_cli("verify", "baseline")
 
+    def test_bill_accounts_for_the_board_and_mechanical_designs(self):
+        self.create("reader")
+        for key, slots in [("populated", {"pcb"}), ("materials", {"carrier", "cover"})]:
+            edit = self.run_cli("edit", key)["data"]
+            edit["lines"] = [row for row in edit["lines"] if row["slot"] not in slots]
+            if key == "materials":
+                edit["lines"][0]["item"] = "populated@2"
+            self.run_cli("save", "-", "--reviewed-by", "tester", spec=edit)
+        edit = self.run_cli("edit", "kit")["data"]
+        self.run_cli("save", "-", "--reviewed-by", "tester", spec=dict(edit, roots=["materials@2"]))
+        commit(self.root)
+        report = self.run_cli("release", "short", "kit@2", code=1)
+        self.assertEqual(
+            sorted(d["pin"] for d in report["diagnostics"] if d["code"] == "missing-material"),
+            ["board@1", "carrier@1", "cover@1"],
+        )
+        released = self.run_cli("bom", "--release", "baseline")["data"]
+        self.assertEqual(
+            {row["path"]: row["design"] for row in released["lines"] if "design" in row},
+            {"reader/pcb": "board@1", "carrier": "carrier@1", "cover": "cover@1"},
+        )
+        why = self.run_cli("why", "lid", "--config", "kit@1")["data"]
+        self.assertEqual(why["placements"][0]["design"], "cover@1")
+
     @unittest.skipUnless(
         shutil.which("kicad-cli") and importlib.util.find_spec("build123d"),
         "Optional KiCad and build123d integration",
