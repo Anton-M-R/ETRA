@@ -76,32 +76,36 @@ fn removed_legacy_file_is_visible_even_without_a_record() {
 
 #[test]
 fn existing_ownership_cannot_be_silently_removed() {
-    let (p, _) = legacy();
+    let (p, initial) = legacy();
     p.save(
         "drawing",
         "need",
         "Read the drawing",
         json!({"sources":["old.kicad_sch"]}),
     );
-    let base = p.commit("Bind drawing");
+    let bound = p.commit("Bind drawing");
     p.save(
         "drawing",
         "need",
         "Read the drawing",
         json!({"base":"drawing@1"}),
     );
-    let r = p.fail(&["check", "--incremental", "--base", &base], 1);
-    assert!(
-        r["diagnostics"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|d| d["path"] == "old.kicad_sch")
-    );
-    assert_eq!(
-        r["data"]["deferred"],
-        json!(["hardware/to-review.kicad_sch"])
-    );
+    let dropped = p.commit("Leave the old drawing unowned");
+    p.save("other", "need", "Read the counter", json!({}));
+    for base in [bound, dropped, initial] {
+        let r = p.fail(&["check", "--incremental", "--base", &base], 1);
+        assert!(
+            r["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "uncovered" && d["path"] == "old.kicad_sch")
+        );
+        assert_eq!(
+            r["data"]["deferred"],
+            json!(["hardware/to-review.kicad_sch"])
+        );
+    }
 }
 
 #[cfg(unix)]

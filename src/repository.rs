@@ -256,21 +256,13 @@ pub fn history(
     if !incremental {
         return Ok(());
     }
-    let mut previous = BTreeSet::<String>::new();
-    if tree.entries.contains_key(POLICY) {
-        let dir = tempfile::tempdir()?;
-        tree.restore(&mut blobs, dir.path(), tree.register())?;
-        let old = Store::load(dir.path())?;
-        for pin in old.heads.values() {
-            previous.extend(
-                old.records[pin]["hashes"]
-                    .as_object()
-                    .unwrap()
-                    .keys()
-                    .cloned(),
-            );
-        }
-    }
+    // The base comparison above protects every prior record. A path stays
+    // adopted even if an intermediate revision was its only owner.
+    let previous: BTreeSet<_> = store
+        .records
+        .values()
+        .flat_map(|r| r["hashes"].as_object().unwrap().keys().map(String::as_str))
+        .collect();
     let mut deferred = BTreeSet::new();
     for name in names(report, "uncovered") {
         if !previous.contains(name)

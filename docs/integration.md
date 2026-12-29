@@ -21,7 +21,7 @@ Use a fixed path prefix when you know where the inputs live. For example, `hardw
 
 1. Save a draft for the first change. Use `engtrace check` to list unowned files, missing inputs, orphan positions and affected records.
 2. Use `engtrace check --incremental --base "$BASE_SHA"` during adoption. Set the base to a trusted commit that contains the previous tree. Unowned files with unchanged bytes and no prior owner appear in `data.deferred`. The full gap list stays in `data.uncovered`.
-3. New, changed and deleted controlled files need attention. Dropping an owner cannot turn a previously covered file into a deferred gap. Ordinary findings on recorded work still fail the check.
+3. New, changed and deleted controlled files need attention. The first revision that binds a path ends its deferral, even if a later revision drops that path. Assign another owner or review a change to the coverage boundary. Ordinary findings on recorded work still fail the check.
 4. Switch to the full check when ready. Incremental mode cannot be combined with a configuration or a release. It never approves the deferred files.
 
 Keep a new experiment in a separate branch or outside the controlled paths until you can name its purpose. If it belongs in the design, give it a draft owner and link the question it investigates. A new unowned controlled file blocks every configuration in the checkout. `verify` still checks an existing release against its own source commit.
