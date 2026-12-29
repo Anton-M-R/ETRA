@@ -110,7 +110,7 @@ engtrace verify first
 engtrace edit levels
 ```
 
-The current check reports `changed` and `stale`. The historical verification still succeeds. Use the `data` from `edit` to prepare a new revision. The following input retains the expected base. In a real project, compare the code change and review the new result before you select it.
+The current check reports `changed` and `stale`. The loss of test coverage also gives `untested-design` and `unverified`. The historical verification still succeeds. Use the `data` from `edit` to prepare a new revision. The following input retains the expected base. In a real project, compare the code change and review the new result before you select it.
 
 ```sh
 engtrace save - --reviewed-by Example <<'JSON'

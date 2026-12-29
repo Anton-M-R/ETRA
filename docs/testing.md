@@ -51,6 +51,8 @@ The [format 8 fixture](../tests/fixtures/format-8.json) has two devices that sha
 
 The [format 9 fixture](../tests/fixtures/format-9.json) lists a coupling on only one leg of a divider. Check that the frozen bill stays identical and a new bill reports the link on both legs.
 
+The [format 10 fixture](../tests/fixtures/format-10.json) replaces the ID of a purchased assembly on its bill. Both saved releases reproduce exactly. The release without a linked repeat returns the inspection conflict.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.

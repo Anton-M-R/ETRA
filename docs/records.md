@@ -146,7 +146,9 @@ An assembly check includes its direct design members and their members. A board 
 
 Use `review CONFIG` to compare each result's `subjects` with `subject_designs`. The latter lists the selected designs within the scope of the test. Use `matrix CONFIG` to see whether the result counts for each requirement.
 
-For a purchased assembly with no drawing or source files, pin the selected bill in the test. For example, `list@1` uses `lead@1`. The inspection has `"uses":["route@1","list@1"]` and the result has `"subjects":["lead@1"]`. Check the lead against that list. A new list revision requires a new inspection.
+For a purchased assembly with no drawing or source files, pin the selected bill in the test. For example, `list@1` uses `lead@1`. The inspection has `"uses":["route@1","list@1"]` and the result has `"subjects":["lead@1"]`. Check the lead against that list. If the test covers the whole unit, it can instead pin a selected parent bill whose installed lines include that exact list. A new list revision requires a new inspection.
+
+A failed inspection can follow a purchased assembly to a new ID on the next revision of the same bill. This applies when the test pinned the bill and the new assembly still depends on a tested target. A matching SKU on a separate bill does not establish a link. Preserve IDs where possible. If you change both the assembly and bill IDs, review the old results explicitly.
 
 For a shared interface, check the requirement on at least one implementation. Checking the pin map alone cannot establish temperature accuracy. After a sensor passes the accuracy test, a joint pin-map check covers the link to firmware that only selects the ADC channel. If the firmware also implements the transfer function directly, check that behavior too.
 

@@ -165,7 +165,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 10);
+    assert_eq!(current["format"], 11);
     assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
@@ -233,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 10);
+    assert_eq!(current["format"], 11);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -377,7 +377,7 @@ fn a_derived_constraint_does_not_make_an_interface_an_implementation() {
     );
     p.commit("Check the reading on a sensor");
     let corrected = p.ok(&["release", "tested", "unit@2"]);
-    assert_eq!(corrected["format"], 10);
+    assert_eq!(corrected["format"], 11);
     assert_eq!(p.ok(&["verify", "tested"]), corrected);
     assert_eq!(p.fail(&["verify", "original"], 1)["data"], *release);
 }
@@ -452,7 +452,7 @@ fn coupling_declared_once_is_visible_from_either_leg_without_rewriting_a_bill() 
     }
 
     let updated = p.ok(&["release", "both", "kit@1"]);
-    assert_eq!(updated["format"], 10);
+    assert_eq!(updated["format"], 11);
     assert_eq!(
         updated["bom"]["lines"][1]["details"]["coupled"],
         json!(["R1"])
@@ -528,4 +528,106 @@ fn shared_requirement_needs_coverage_on_each_implementation() {
     assert_eq!(p.ok(&["verify", "complete"]), current);
     assert_eq!(current["matrix"][1]["passes"], json!(["together@1"]));
     assert_eq!(p.fail(&["verify", "baseline"], 1)["data"], *release);
+}
+
+#[test]
+fn a_new_assembly_number_on_the_same_purchase_does_not_clear_a_failure() {
+    // At 3092c43, both checks passed after the same lead received a new ID.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-10.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/old.json", release.to_string());
+    p.write(".engtrace/releases/linked.json", old["linked"].to_string());
+
+    let blocked = p.fail(&["check", "--config", "unit"], 1);
+    let issue = conflict(&blocked);
+    assert_eq!(issue["pin"], "short@1");
+    assert_eq!(issue["subjects"], json!(["lead2@1"]));
+    assert_eq!(
+        strings(&issue["targets"]),
+        BTreeSet::from(["route@1", "list@2"])
+    );
+    assert!(p.fail(&["release", "other", "unit@1"], 1)["data"].is_null());
+    let verify = p.fail(&["verify", "old"], 1);
+    assert_eq!(conflict(&verify)["pin"], "short@1");
+    assert_eq!(verify["data"], *release);
+    assert_eq!(
+        p.fail(&["bom", "--release", "old"], 1)["data"],
+        release["bom"]
+    );
+    assert_eq!(p.ok(&["verify", "linked"]), old["linked"]);
+    let next = p.ok(&["release", "new", "checked@1"]);
+    assert_eq!(next["format"], 11);
+    assert_eq!(next["retests"][0]["repeat"], "repeat@1");
+    assert_eq!(p.ok(&["verify", "new"]), next);
+
+    // Another assembly and bill can use the same SKU and requirement.
+    p.save(
+        "spare",
+        "assembly",
+        "Spare harness",
+        json!({"uses":["route@1"]}),
+    );
+    p.save(
+        "spares",
+        "bom",
+        "Spares",
+        json!({"uses":["spare@1"],
+        "lines":[{"slot":"line","item":"cord@1","role":"Bridge the panels"}]}),
+    );
+    let mut test = p.edit("measure");
+    test["id"] = json!("inspect");
+    test["base"] = Value::Null;
+    test["uses"] = json!(["route@1", "spares@1"]);
+    p.review(test);
+    let mut result = p.edit("fine");
+    result["id"] = json!("spare-check");
+    result["base"] = Value::Null;
+    result["test"] = json!("inspect@1");
+    result["subjects"] = json!(["spare@1"]);
+    p.review(result);
+    p.save(
+        "second",
+        "configuration",
+        "Independent",
+        json!({"roots":["spares@1"],"evidence":["spare-check@1"]}),
+    );
+    p.ok(&["check", "--config", "second"]);
+}
+
+#[test]
+fn a_selected_parent_bill_pins_the_purchased_member_for_an_assembly_test() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-10.json")).unwrap();
+    let p = Project::new();
+    restore(&p, &old["files"]);
+    p.save(
+        "outer",
+        "assembly",
+        "Bench unit",
+        json!({"uses":["lead2@1"]}),
+    );
+    p.save(
+        "full",
+        "bom",
+        "Bench bill",
+        json!({"uses":["outer@1"],"lines":[{"slot":"cable","item":"list@2"}]}),
+    );
+    p.revise("measure", json!({"uses":["route@1","full@1"]}));
+    p.revise(
+        "repeat",
+        json!({"test":"measure@3","subjects":["outer@1","lead2@1"]}),
+    );
+    p.revise(
+        "checked",
+        json!({"roots":["full@1"],"evidence":["repeat@2"]}),
+    );
+    let outputs = p.ok(&["review", "checked"]);
+    assert!(strings(&outputs["evidence"][0]["subject_designs"]).contains("lead2@1"));
+    p.ok(&["check", "--config", "checked"]);
+    p.revise("checked", json!({"roots":["list@2"]}));
+    let unselected = p.ok(&["review", "checked"]);
+    assert!(!strings(&unselected["evidence"][0]["subject_designs"]).contains("lead2@1"));
+    let stale = p.fail(&["check", "--config", "checked"], 1);
+    assert_eq!(stale["data"]["matrix"][0]["passes"], json!([]));
 }

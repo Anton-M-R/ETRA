@@ -980,3 +980,75 @@ fn an_explicit_repeat_can_separate_two_procedures_that_shared_one_result_id() {
     );
     assert_eq!(p.ok(&["verify", "separate"]), release);
 }
+
+#[test]
+fn the_assembly_test_names_the_missing_purchase_and_can_pin_the_top_level_bill() {
+    let p = examples::bench();
+    p.save(
+        "probe",
+        "assembly",
+        "Reference probe",
+        json!({"uses":["sample@1"]}),
+    );
+    p.save("end", "part", "Sensor", json!({"sku":"END"}));
+    p.save(
+        "sensors",
+        "bom",
+        "Sensor kit",
+        json!({"uses":["probe@1"],"lines":[
+        {"slot":"sensor","item":"end@1","role":"Sense the input"}]}),
+    );
+    let mut device = p.edit("device");
+    device["uses"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!("probe@1"));
+    p.review(device);
+    let mut bill = p.edit("materials");
+    bill["uses"] = json!(["device@2"]);
+    bill["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"slot":"reference","item":"sensors@1"}));
+    p.review(bill);
+    p.revise("kit", json!({"roots":["materials@2"]}));
+    let problem = p.fail(&["check", "--config", "kit"], 1);
+    let gap = problem["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "partial-coverage")
+        .unwrap();
+    assert_eq!(gap["subjects"], json!(["probe@1"]));
+    assert!(gap["message"].as_str().unwrap().contains("bill"));
+    p.revise("ratio", json!({"uses":["sample@1","materials@2"]}));
+    p.revise(
+        "ratio-run",
+        json!({"test":"ratio@2","subjects":["device@2"]}),
+    );
+    p.revise("kit", json!({"evidence":["ratio-run@2","fit-run@1"]}));
+    p.ok(&["check", "--config", "kit"]);
+    let review = p.ok(&["review", "kit"]);
+    let pass = review["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["pin"] == "ratio-run@2")
+        .unwrap();
+    assert!(strings(&pass["subject_designs"]).contains("probe@1"));
+    p.commit("Bind all purchased members");
+    p.ok(&["release", "selected", "kit@3"]);
+    p.revise(
+        "sensors",
+        json!({"lines":[{"slot":"sensor","item":"end@1","qty":2,"role":"Sense the input"}]}),
+    );
+    let after = p.fail(&["check", "--config", "kit"], 1);
+    assert!(
+        after["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "stale" && d["pin"] == "ratio-run@2")
+    );
+    p.ok(&["verify", "selected"]);
+}

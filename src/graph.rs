@@ -43,6 +43,14 @@ pub struct Graph<'a> {
 
 impl<'a> Graph<'a> {
     pub fn new(store: &'a Store, config: Option<&str>) -> Result<Self> {
+        Self::at_format(store, config, None)
+    }
+
+    pub(crate) fn at_format(
+        store: &'a Store,
+        config: Option<&str>,
+        format: Option<u64>,
+    ) -> Result<Self> {
         let selected = config.map(|key| store.resolve(key)).transpose()?;
         let mut substitutions = BTreeMap::new();
         if let Some(pin) = &selected {
@@ -57,7 +65,7 @@ impl<'a> Graph<'a> {
                 substitutions.insert(text(claim, "board"), claim);
             }
         }
-        Self::index(store, selected, substitutions)
+        Self::index(store, selected, substitutions, format)
     }
 
     /// The working view follows a board reuse decision only if reviewed selections agree.
@@ -101,13 +109,14 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        Self::index(store, None, substitutions)
+        Self::index(store, None, substitutions, None)
     }
 
     fn index(
         store: &'a Store,
         config: Option<String>,
         substitutions: BTreeMap<&str, &Value>,
+        historical_format: Option<u64>,
     ) -> Result<Self> {
         let variant = config
             .as_ref()
@@ -149,7 +158,7 @@ impl<'a> Graph<'a> {
         }
         let mut adverse = Vec::new();
         if let Some(key) = &config {
-            adverse = crate::evidence::adverse(store, key, &inputs, &reviewed);
+            adverse = crate::evidence::adverse(store, key, &inputs, &reviewed, historical_format);
             for pin in adverse.iter().filter_map(|a| a.retest.as_ref()) {
                 if inputs.get_mut(key).unwrap().insert(pin.clone()) {
                     consumers.get_mut(pin).unwrap().insert(key.clone());
@@ -194,7 +203,7 @@ impl<'a> Graph<'a> {
             config,
             active,
             adverse,
-            historical_format: None,
+            historical_format,
             inputs,
             consumers,
             reviewed,

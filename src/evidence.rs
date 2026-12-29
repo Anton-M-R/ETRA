@@ -122,6 +122,30 @@ fn assembly_subjects(
     subjects
 }
 
+/// A selected parent pins its nested bills through installed lines. A bill
+/// mentioned as background, or in a different variant, cannot stand in for one.
+fn pinned_bills<'a>(
+    store: &'a Store,
+    selection: &Value,
+    roots: impl Iterator<Item = &'a String>,
+    nested: bool,
+) -> Pins {
+    let variant = selection["variant"].as_str();
+    let mut bills = Pins::new();
+    let mut pending: Vec<_> = roots.map(String::as_str).collect();
+    while let Some(pin) = pending.pop() {
+        let spec = &store.specs[pin];
+        if spec["kind"] == "bom" && bills.insert(pin.to_owned()) && nested {
+            pending.extend(
+                crate::materials::active(spec, variant)
+                    .map(|r| text(r, "item"))
+                    .filter(|p| store.specs[*p]["kind"] == "bom"),
+            );
+        }
+    }
+    bills
+}
+
 /// A failure follows the affected work forward, including reissued assemblies.
 /// A trial of a later draft does not disqualify an earlier selection.
 pub(crate) fn adverse(
@@ -129,6 +153,7 @@ pub(crate) fn adverse(
     config: &str,
     inputs: &Edges,
     reviewed: &BTreeMap<String, String>,
+    historical_format: Option<u64>,
 ) -> Vec<Adverse> {
     let selected = &store.specs[config];
     let design = walk(inputs, names(selected, "roots"));
@@ -150,6 +175,14 @@ pub(crate) fn adverse(
             .cloned()
             .collect()
     };
+    let purchased = |pin: &str| {
+        store.specs[pin]["kind"] == "assembly"
+            && store.records[pin]["hashes"] == json!({})
+            && !inputs[pin]
+                .iter()
+                .any(|p| DESIGNS.contains(&text(&store.specs[p], "kind")))
+    };
+    let follow_bills = historical_format.is_none_or(|f| f >= 11);
     let mut findings = Vec::new();
     'results: for (pin, result) in &store.specs {
         if result["kind"] != "evidence"
@@ -176,6 +209,26 @@ pub(crate) fn adverse(
                 subjects.extend(assembly_subjects(
                     store, inputs, old, &design, &targets, &retained,
                 ));
+                // A bought unit may have neither drawings nor design members.
+                // Its pinned bill supplies the continuity across a renumber.
+                // Do not match other units by a common requirement or SKU.
+                if follow_bills && purchased(old) {
+                    let bills =
+                        pinned_bills(store, selected, inputs[text(result, "test")].iter(), true);
+                    for before in bills.iter().filter(|b| inputs[*b].contains(old)) {
+                        let Some(after) = active(before) else {
+                            continue;
+                        };
+                        for next in &inputs[after] {
+                            if purchased(next)
+                                && !inputs[before].iter().any(|p| id(p) == id(next))
+                                && !walk(inputs, [next.as_str()]).is_disjoint(&targets)
+                            {
+                                subjects.insert(next.clone());
+                            }
+                        }
+                    }
+                }
             } else {
                 subjects.extend(current);
             }
@@ -212,10 +265,14 @@ pub(crate) fn adverse(
                 .any(|s| !names(repeat, "subjects").any(|p| p == s))
             {
                 "missing-subject"
-            } else if targets
-                .iter()
-                .any(|p| !matches_target(store, &inputs[text(repeat, "test")], p))
-            {
+            } else if targets.iter().any(|p| {
+                let uses = &inputs[text(repeat, "test")];
+                !matches_target(store, uses, p)
+                    && !(follow_bills
+                        && store.specs[p]["kind"] == "bom"
+                        && pinned_bills(store, selected, uses.intersection(&design), true)
+                            .contains(p))
+            }) {
                 "missing-target"
             } else {
                 retest = Some(new.to_owned());
@@ -396,7 +453,7 @@ pub(crate) fn tested_designs(
     claim: &Value,
 ) -> Pins {
     let subjects = names(claim, "subjects").filter(|p| design.contains(*p));
-    if let Some(format) = graph.historical_format {
+    if let Some(format) = graph.historical_format.filter(|f| *f < 9) {
         return walk(
             &graph.inputs,
             subjects.filter(|p| format < 8 || implemented.contains(*p)),
@@ -424,12 +481,16 @@ pub(crate) fn tested_designs(
     // A purchased assembly may have no drawing. Bind the check to its
     // selected bill so changing the purchased parts invalidates the result.
     let targets = &graph.inputs[text(claim, "test")];
+    let bills = pinned_bills(
+        graph.store,
+        graph.spec(graph.config.as_ref().unwrap()),
+        targets.intersection(design),
+        graph.historical_format.is_none_or(|f| f >= 11),
+    );
     tested.retain(|p| {
         implemented.contains(p)
             || (graph.spec(p)["kind"] == "assembly"
-                && targets
-                    .intersection(design)
-                    .any(|b| graph.spec(b)["kind"] == "bom" && graph.inputs[b].contains(p)))
+                && bills.iter().any(|b| graph.inputs[b].contains(p)))
     });
     tested
 }
@@ -621,9 +682,16 @@ pub fn evaluate(
             .collect();
         if !missing.is_empty() {
             review.extend(missing.iter().map(|s| s.to_string()));
+            let message = if missing
+                .iter()
+                .any(|p| graph.spec(p)["kind"] == "assembly" && !implemented.contains(*p))
+            {
+                "Check the remaining implementations. For a purchased assembly, pin its bill in the test's uses"
+            } else {
+                "Check this requirement on the remaining implementations"
+            };
             out.push(
-                json!({"code":"partial-coverage","pin":pin,"subjects":missing,
-                "message":"Check this requirement on the remaining implementations"}),
+                json!({"code":"partial-coverage","pin":pin,"subjects":missing,"message":message}),
             );
         }
         if row["passes"] != json!([]) {

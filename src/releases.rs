@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 10;
+const FORMAT: u64 = 11;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -58,9 +58,7 @@ fn manifest(
         has_bom |= store.specs[pin]["kind"] == "bom";
     }
     let mut bom = if has_bom {
-        let mut graph = Graph::new(store, Some(config))?;
-        // Older bills recorded only the declared direction of a coupling.
-        graph.historical_format = (format < FORMAT).then_some(format);
+        let graph = Graph::at_format(store, Some(config), (format < FORMAT).then_some(format))?;
         crate::bill_for(&graph, config, None, None, None, false, None)?
     } else {
         Value::Null
@@ -115,51 +113,53 @@ fn rebuild(
         // can supply their context. They cannot pass the current release gate.
         archived.unbound.clear();
     }
-    let mut graph = Graph::new(&archived, Some(config))?;
-    let historical = previous
-        .filter(|_| format < 5 && graph.adverse.iter().any(|a| a.retest.is_some()))
-        .map(|release| graph.legacy_pins(config, &release["records"]))
-        .filter(|pins| *pins != graph.active);
+    let graph = Graph::new(&archived, Some(config))?;
     let mut paths = files(&archived, tree, &graph.active);
-    if let Some(pins) = &historical {
-        // An inferred repeat outside the old selection can refer to an absent
-        // report. Let the evidence check see that gap. Require all frozen files.
-        let required = files(&archived, tree, pins);
-        paths.retain(|p| required.contains(p) || tree.entries.contains_key(p));
-    }
+    // Reconstruct inferred repeats from the original rules. A new match can
+    // change both the required source files and the frozen repeat list.
+    let mut original = if format < FORMAT {
+        let mut old = Graph::at_format(&archived, Some(config), Some(format))?;
+        if format < 5
+            && let Some(release) = previous
+        {
+            old.active = old.legacy_pins(config, &release["records"]);
+            old.inputs
+                .get_mut(config)
+                .unwrap()
+                .retain(|p| old.active.contains(p));
+        }
+        // A newly inferred repeat may rely on a missing file. Report that
+        // conflict but still require every file in the frozen selection.
+        paths.retain(|p| tree.entries.contains_key(p));
+        paths.extend(files(&archived, tree, &old.active));
+        Some(old)
+    } else {
+        None
+    };
     tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
     let (mut report, mut findings) = check_graph(&graph, vec![])?;
     let mut new_findings = Vec::new();
-    if historical.is_some() || findings.iter().any(|d| d["code"] == "conflicting-evidence") {
-        // An inferred repeat outside the old selection may itself be stale.
-        // Keep the conflict and evaluate coverage on the frozen inputs.
-        new_findings = findings
-            .into_iter()
-            .filter(|d| d["code"] == "conflicting-evidence")
-            .collect();
-        if let Some(pins) = historical {
-            graph.active = pins;
-            graph
-                .inputs
-                .get_mut(config)
-                .unwrap()
-                .retain(|p| graph.active.contains(p));
+    if let Some(old) = &mut original {
+        // A newly inferred repeat may itself be stale. Keep the conflict,
+        // then evaluate coverage on the frozen inputs without that repeat.
+        new_findings.extend(
+            findings
+                .into_iter()
+                .filter(|d| d["code"] == "conflicting-evidence"),
+        );
+        old.adverse
+            .retain(|a| a.retest.as_ref().is_some_and(|p| old.active.contains(p)));
+        if format < 9 {
+            old.historical_format = None;
+            let (_, coverage) = check_graph(old, vec![])?;
+            new_findings.extend(coverage.into_iter().filter(|d| match text(d, "code") {
+                "fit" => format < 6,
+                "empty-design" | "partial-coverage" | "untested-design" | "unverified" => true,
+                _ => false,
+            }));
+            old.historical_format = Some(format);
         }
-        graph
-            .adverse
-            .retain(|a| a.retest.as_ref().is_some_and(|p| graph.active.contains(p)));
-        (report, findings) = check_graph(&graph, vec![])?;
-    }
-    if format < 9 {
-        // Earlier writers could credit a device through a shared dependency.
-        // Keep current findings blocking. Reproduce the original matrix separately.
-        new_findings.extend(findings.into_iter().filter(|d| match text(d, "code") {
-            "fit" => format < 6,
-            "empty-design" | "partial-coverage" | "untested-design" | "unverified" => true,
-            _ => false,
-        }));
-        graph.historical_format = Some(format);
-        (report, findings) = check_graph(&graph, vec![])?;
+        (report, findings) = check_graph(old, vec![])?;
     }
     // Older releases did not bind each fabricated design to a BOM line.
     // Reproduce their original bills, without qualifying them for a new release.

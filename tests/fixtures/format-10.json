@@ -1,0 +1,498 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "lead"
+    },
+    ".engtrace/records/checked/000000001.json": {
+      "digest": "ec1f8e7d1f597c60ff45bf75d42652aec89badb45dad204e8437f19e45db0db2",
+      "hashes": {},
+      "inputs": {
+        "list@2": "a1278cdbf8ac8be42c339b3452fcca74c60d2106e8d86a92a971692260178227",
+        "repeat@1": "aefed8477fe1b2be3bf0b1e2a502e8ff76e974349bda35f3766d2e4639e367af"
+      },
+      "pin": "checked@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "evidence": [
+          "repeat@1"
+        ],
+        "id": "checked",
+        "kind": "configuration",
+        "roots": [
+          "list@2"
+        ],
+        "title": "Lead"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/cord/000000001.json": {
+      "digest": "285f9dc66278c982143794dbd1bc419dcff24e4e84d75f71886801122672b27b",
+      "hashes": {},
+      "inputs": {},
+      "pin": "cord@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "currency": "EUR",
+        "id": "cord",
+        "kind": "part",
+        "origin": "Estimate",
+        "sku": "LEAD",
+        "title": "Cord",
+        "unit_cost": "2.00"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/fine/000000001.json": {
+      "digest": "fde4086cf7cf79ae2343eb28cf7a42192e4dc70ebb357d223e2f4f3c7413d498",
+      "hashes": {
+        "reports/ok.txt": "6b68f1b8e318d86513651f8a04e2d798630ee115095c425f78f3bc47ec007296"
+      },
+      "inputs": {
+        "lead2@1": "8cb7ccf0a92fc472dc2a5768daf29a6e97ba6acf8ba52a2ffc94344934a02d9a",
+        "measure@2": "1da0ff27b48c3870bfc998baec9b5f774a9c48ab5ea04403276fa5e35d0c4c70"
+      },
+      "pin": "fine@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "conditions": "Straight",
+        "id": "fine",
+        "kind": "evidence",
+        "observed": "1.0 m",
+        "outcome": "pass",
+        "sources": [
+          "reports/ok.txt"
+        ],
+        "subjects": [
+          "lead2@1"
+        ],
+        "test": "measure@2",
+        "title": "Lead check"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/lead/000000001.json": {
+      "digest": "b1da346ec3245eb28bb8b6ec5993cf32639113f2f9a7c4ed0b2039708fe52c0b",
+      "hashes": {},
+      "inputs": {
+        "route@1": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d"
+      },
+      "pin": "lead@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "id": "lead",
+        "kind": "assembly",
+        "title": "Patch lead",
+        "uses": [
+          "route@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/lead2/000000001.json": {
+      "digest": "8cb7ccf0a92fc472dc2a5768daf29a6e97ba6acf8ba52a2ffc94344934a02d9a",
+      "hashes": {},
+      "inputs": {
+        "route@1": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d"
+      },
+      "pin": "lead2@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "id": "lead2",
+        "kind": "assembly",
+        "title": "Patch lead",
+        "uses": [
+          "route@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/list/000000001.json": {
+      "digest": "09daf92df1d0d6c308a28efe5c1abc2d4fce3fba16caddba7e36ba2a4524da73",
+      "hashes": {},
+      "inputs": {
+        "cord@1": "285f9dc66278c982143794dbd1bc419dcff24e4e84d75f71886801122672b27b",
+        "lead@1": "b1da346ec3245eb28bb8b6ec5993cf32639113f2f9a7c4ed0b2039708fe52c0b"
+      },
+      "pin": "list@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "id": "list",
+        "kind": "bom",
+        "lines": [
+          {
+            "item": "cord@1",
+            "role": "Bridge the panels",
+            "slot": "line"
+          }
+        ],
+        "title": "Patch kit",
+        "uses": [
+          "lead@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/list/000000002.json": {
+      "digest": "a1278cdbf8ac8be42c339b3452fcca74c60d2106e8d86a92a971692260178227",
+      "hashes": {},
+      "inputs": {
+        "cord@1": "285f9dc66278c982143794dbd1bc419dcff24e4e84d75f71886801122672b27b",
+        "lead2@1": "8cb7ccf0a92fc472dc2a5768daf29a6e97ba6acf8ba52a2ffc94344934a02d9a"
+      },
+      "pin": "list@2",
+      "previous": "09daf92df1d0d6c308a28efe5c1abc2d4fce3fba16caddba7e36ba2a4524da73",
+      "reviewer": "bench",
+      "spec": {
+        "id": "list",
+        "kind": "bom",
+        "lines": [
+          {
+            "item": "cord@1",
+            "role": "Bridge the panels",
+            "slot": "line"
+          }
+        ],
+        "title": "Patch kit",
+        "uses": [
+          "lead2@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/measure/000000001.json": {
+      "digest": "da42b88f8f542ca34c7e145a045a6c829559272cd1b9d230609f1c531caae0ec",
+      "hashes": {},
+      "inputs": {
+        "list@1": "09daf92df1d0d6c308a28efe5c1abc2d4fce3fba16caddba7e36ba2a4524da73",
+        "route@1": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d"
+      },
+      "pin": "measure@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "conditions": "Straight",
+        "id": "measure",
+        "kind": "test",
+        "method": "Compare with scale",
+        "mode": "inspection",
+        "title": "Inspect",
+        "uses": [
+          "route@1",
+          "list@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/measure/000000002.json": {
+      "digest": "1da0ff27b48c3870bfc998baec9b5f774a9c48ab5ea04403276fa5e35d0c4c70",
+      "hashes": {},
+      "inputs": {
+        "list@2": "a1278cdbf8ac8be42c339b3452fcca74c60d2106e8d86a92a971692260178227",
+        "route@1": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d"
+      },
+      "pin": "measure@2",
+      "previous": "da42b88f8f542ca34c7e145a045a6c829559272cd1b9d230609f1c531caae0ec",
+      "reviewer": "bench",
+      "spec": {
+        "conditions": "Straight",
+        "id": "measure",
+        "kind": "test",
+        "method": "Compare with scale",
+        "mode": "inspection",
+        "title": "Inspect",
+        "uses": [
+          "route@1",
+          "list@2"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/repeat/000000001.json": {
+      "digest": "aefed8477fe1b2be3bf0b1e2a502e8ff76e974349bda35f3766d2e4639e367af",
+      "hashes": {
+        "reports/ok.txt": "6b68f1b8e318d86513651f8a04e2d798630ee115095c425f78f3bc47ec007296"
+      },
+      "inputs": {
+        "lead2@1": "8cb7ccf0a92fc472dc2a5768daf29a6e97ba6acf8ba52a2ffc94344934a02d9a",
+        "measure@2": "1da0ff27b48c3870bfc998baec9b5f774a9c48ab5ea04403276fa5e35d0c4c70",
+        "short@1": "4055c669c93c8b570cfe84a78bb383fbd65205be7c8840ccb35357f304476108"
+      },
+      "pin": "repeat@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "conditions": "Straight",
+        "id": "repeat",
+        "kind": "evidence",
+        "observed": "1.0 m",
+        "outcome": "pass",
+        "retests": [
+          "short@1"
+        ],
+        "sources": [
+          "reports/ok.txt"
+        ],
+        "subjects": [
+          "lead2@1"
+        ],
+        "test": "measure@2",
+        "title": "Lead check"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/route/000000001.json": {
+      "digest": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d",
+      "hashes": {},
+      "inputs": {},
+      "pin": "route@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "conditions": "Straight",
+        "criterion": "One metre between ends",
+        "id": "route",
+        "kind": "need",
+        "origin": "Plan",
+        "title": "Reach both panels",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/short/000000001.json": {
+      "digest": "4055c669c93c8b570cfe84a78bb383fbd65205be7c8840ccb35357f304476108",
+      "hashes": {
+        "reports/short.txt": "0e169ba64ea9a78fc2633aadd2ae2670e664ffd9c64afb32eed15ff653728d6e"
+      },
+      "inputs": {
+        "lead@1": "b1da346ec3245eb28bb8b6ec5993cf32639113f2f9a7c4ed0b2039708fe52c0b",
+        "measure@1": "da42b88f8f542ca34c7e145a045a6c829559272cd1b9d230609f1c531caae0ec"
+      },
+      "pin": "short@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "conditions": "Straight",
+        "id": "short",
+        "kind": "evidence",
+        "observed": "0.9 m",
+        "outcome": "fail",
+        "sources": [
+          "reports/short.txt"
+        ],
+        "subjects": [
+          "lead@1"
+        ],
+        "test": "measure@1",
+        "title": "Lead check"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/unit/000000001.json": {
+      "digest": "766e021482d544f88f8ec45abcfd434c9afdd8717d2e0b624a5519e72a2355d1",
+      "hashes": {},
+      "inputs": {
+        "fine@1": "fde4086cf7cf79ae2343eb28cf7a42192e4dc70ebb357d223e2f4f3c7413d498",
+        "list@2": "a1278cdbf8ac8be42c339b3452fcca74c60d2106e8d86a92a971692260178227"
+      },
+      "pin": "unit@1",
+      "previous": null,
+      "reviewer": "bench",
+      "spec": {
+        "evidence": [
+          "fine@1"
+        ],
+        "id": "unit",
+        "kind": "configuration",
+        "roots": [
+          "list@2"
+        ],
+        "title": "Lead"
+      },
+      "state": "reviewed"
+    },
+    "reports/ok.txt": "1.0 m\n",
+    "reports/short.txt": "0.9 m\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": {
+      "bom": "list@2",
+      "configuration": "unit@1",
+      "estimated": false,
+      "installed_cost": {
+        "EUR": "2.00"
+      },
+      "lines": [
+        {
+          "item": "cord@1",
+          "origin": "Estimate",
+          "path": "line",
+          "quantity": 1,
+          "role": "Bridge the panels",
+          "sku": "LEAD",
+          "source": "list@2"
+        }
+      ],
+      "native_omissions": [],
+      "omissions": [],
+      "purchase_cost": {
+        "EUR": "2.00"
+      },
+      "stock": null,
+      "totals": [
+        {
+          "currency": "EUR",
+          "installed": 1,
+          "item": "cord@1",
+          "on_hand": null,
+          "origin": "Estimate",
+          "pack": 1,
+          "sku": "LEAD",
+          "to_buy": 1,
+          "unit_cost": "2.00"
+        }
+      ],
+      "unpriced": [],
+      "variant": null
+    },
+    "commit": "bdfe0b6c9594023800c7623e0cd070debf69911f",
+    "configuration": "unit@1",
+    "digest": "5d9b358b09b171ce9c557e37daefda5467b623e6b8c31095abee5a039e1936b1",
+    "format": 10,
+    "matrix": [
+      {
+        "criterion": "One metre between ends",
+        "fit_subjects": [],
+        "passes": [
+          "fine@1"
+        ],
+        "requirement": "route@1",
+        "title": "Reach both panels",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "reports/ok.txt": "b5a8a64c9de280d0de9ebab2def3a129b75ca234"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "b4cf815aa6dde9d8299e6f302746f3d767bf5a1a",
+    "project_path": ".",
+    "records": {
+      "cord@1": "285f9dc66278c982143794dbd1bc419dcff24e4e84d75f71886801122672b27b",
+      "fine@1": "fde4086cf7cf79ae2343eb28cf7a42192e4dc70ebb357d223e2f4f3c7413d498",
+      "lead2@1": "8cb7ccf0a92fc472dc2a5768daf29a6e97ba6acf8ba52a2ffc94344934a02d9a",
+      "list@2": "a1278cdbf8ac8be42c339b3452fcca74c60d2106e8d86a92a971692260178227",
+      "measure@2": "1da0ff27b48c3870bfc998baec9b5f774a9c48ab5ea04403276fa5e35d0c4c70",
+      "route@1": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d",
+      "unit@1": "766e021482d544f88f8ec45abcfd434c9afdd8717d2e0b624a5519e72a2355d1"
+    },
+    "retests": [],
+    "reviews": {
+      "cord@1": "bench",
+      "fine@1": "bench",
+      "lead2@1": "bench",
+      "list@2": "bench",
+      "measure@2": "bench",
+      "route@1": "bench",
+      "unit@1": "bench"
+    }
+  },
+  "linked": {
+    "assumptions": [],
+    "bom": {
+      "bom": "list@2",
+      "configuration": "checked@1",
+      "estimated": false,
+      "installed_cost": {
+        "EUR": "2.00"
+      },
+      "lines": [
+        {
+          "item": "cord@1",
+          "origin": "Estimate",
+          "path": "line",
+          "quantity": 1,
+          "role": "Bridge the panels",
+          "sku": "LEAD",
+          "source": "list@2"
+        }
+      ],
+      "native_omissions": [],
+      "omissions": [],
+      "purchase_cost": {
+        "EUR": "2.00"
+      },
+      "stock": null,
+      "totals": [
+        {
+          "currency": "EUR",
+          "installed": 1,
+          "item": "cord@1",
+          "on_hand": null,
+          "origin": "Estimate",
+          "pack": 1,
+          "sku": "LEAD",
+          "to_buy": 1,
+          "unit_cost": "2.00"
+        }
+      ],
+      "unpriced": [],
+      "variant": null
+    },
+    "commit": "bdfe0b6c9594023800c7623e0cd070debf69911f",
+    "configuration": "checked@1",
+    "digest": "1cdd7bae291181ccb5ad99373736b00b17e5639f1661ce7474f7dc1eeeedd4b7",
+    "format": 10,
+    "matrix": [
+      {
+        "criterion": "One metre between ends",
+        "fit_subjects": [],
+        "passes": [
+          "repeat@1"
+        ],
+        "requirement": "route@1",
+        "title": "Reach both panels",
+        "verification": "inspection"
+      }
+    ],
+    "name": "linked",
+    "native": {
+      "reports/ok.txt": "b5a8a64c9de280d0de9ebab2def3a129b75ca234"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "b4cf815aa6dde9d8299e6f302746f3d767bf5a1a",
+    "project_path": ".",
+    "records": {
+      "checked@1": "ec1f8e7d1f597c60ff45bf75d42652aec89badb45dad204e8437f19e45db0db2",
+      "cord@1": "285f9dc66278c982143794dbd1bc419dcff24e4e84d75f71886801122672b27b",
+      "lead2@1": "8cb7ccf0a92fc472dc2a5768daf29a6e97ba6acf8ba52a2ffc94344934a02d9a",
+      "list@2": "a1278cdbf8ac8be42c339b3452fcca74c60d2106e8d86a92a971692260178227",
+      "measure@2": "1da0ff27b48c3870bfc998baec9b5f774a9c48ab5ea04403276fa5e35d0c4c70",
+      "repeat@1": "aefed8477fe1b2be3bf0b1e2a502e8ff76e974349bda35f3766d2e4639e367af",
+      "route@1": "a4be81f0429f33617cb5dbb1ec0c2885aac04ad756e1bb993e885a2b9dee865d"
+    },
+    "retests": [],
+    "reviews": {
+      "checked@1": "bench",
+      "cord@1": "bench",
+      "lead2@1": "bench",
+      "list@2": "bench",
+      "measure@2": "bench",
+      "repeat@1": "bench",
+      "route@1": "bench"
+    }
+  }
+}
