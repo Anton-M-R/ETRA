@@ -315,6 +315,11 @@ fn title_only_clarification_keeps_evidence_and_discloses_the_decision() {
     assert_eq!(decisions[0]["pin"], "read@2");
     assert_eq!(decisions[0]["base"], "read@1");
     assert_eq!(decisions[0]["reviewer"], "reviewer");
+    let delta = p.ok(&["diff", "read@1", "read@2"]);
+    assert_eq!(
+        delta["clarification"]["after"]["reason"],
+        decisions[0]["reason"]
+    );
     assert_eq!(&p.ok(&["review", "unit"])["clarifications"], decisions);
     assert_eq!(
         &p.ok(&["why", "firmware", "--config", "unit"])["clarifications"],

@@ -76,3 +76,35 @@ fn generator_and_output_are_both_controlled() {
         json!(["plate@1"])
     );
 }
+
+#[test]
+fn diff_follows_a_value_when_the_generator_takes_over() {
+    let (p, table) = layout();
+    p.save(
+        "joint",
+        "interface",
+        "Hole locations",
+        json!({
+            "uses":["align@1"],"datum":"base corner",
+            "parameters":{"pitch":{"value":19,"unit":"mm"}}
+        }),
+    );
+    p.save(
+        "joint",
+        "interface",
+        "Hole locations",
+        json!({
+            "base":"joint@1","uses":["align@1"],
+            "read":{"path":"design/layout.json","pointer":"/joint"}
+        }),
+    );
+    let change = p.ok(&["diff", "joint@1", "joint@2"]);
+    assert_eq!(change["parameters"]["before"]["pitch"]["value"], 19);
+    assert_eq!(change["parameters"]["after"], table["joint"]["parameters"]);
+    assert!(change.get("datum").is_none());
+    assert_eq!(change["read"]["after"]["pointer"], "/joint");
+    assert_eq!(
+        change["source:design/layout.json"]["after"],
+        p.ok(&["show", "joint"])["hashes"]["design/layout.json"]
+    );
+}

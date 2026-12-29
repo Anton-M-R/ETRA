@@ -217,6 +217,12 @@ fn unused_alternative_can_leave_the_working_set_without_losing_its_reason() {
         json!({"title":"Use a removable jumper"}),
     );
     let changed = p.cli(&["save", "-"], Some(edit), 0);
+    let delta = p.ok(&["diff", "experimental@1", "experimental@2"]);
+    assert_eq!(
+        delta["retirement"]["before"]["reason"],
+        "Requires a service visit"
+    );
+    assert_eq!(delta["retirement"]["after"], Value::Null);
     assert!(strings(&p.ok(&["check"])["pins"]).contains(changed["data"]["pin"].as_str().unwrap()));
     assert!(
         p.ok(&["history", "experimental"])[0]

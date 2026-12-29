@@ -570,31 +570,34 @@ pub(crate) fn revision(pin: &str) -> u32 {
 }
 
 pub fn differences(store: &Store, before: &str, after: &str) -> Result<Value> {
-    let a = &store.records[&store.resolve(before)?];
-    let b = &store.records[&store.resolve(after)?];
+    let before = store.resolve(before)?;
+    let after = store.resolve(after)?;
+    let a = &store.records[&before];
+    let b = &store.records[&after];
     ensure!(
         a["spec"]["id"] == b["spec"]["id"],
         "invalid",
         "Compare revisions of one ID"
     );
     let mut changes = json!({});
-    for section in ["spec", "hashes", "snapshot"] {
-        for key in [a, b]
+    // Compare the effective value once, even if its owner changed.
+    for (prefix, left, right) in [
+        ("", &store.specs[&before], &store.specs[&after]),
+        ("source:", &a["hashes"], &b["hashes"]),
+        ("execution:", &a["execution"], &b["execution"]),
+    ] {
+        let keys: BTreeSet<_> = [left, right]
             .iter()
-            .filter_map(|r| r[section].as_object())
+            .filter_map(|r| r.as_object())
             .flat_map(|m| m.keys())
-        {
-            if a[section].get(key) != b[section].get(key) {
-                let label = if section == "hashes" {
-                    format!("source:{key}")
-                } else {
-                    key.clone()
-                };
-                changes[label] = json!({"before":a[section][key],"after":b[section][key]});
+            .collect();
+        for key in keys {
+            if left.get(key) != right.get(key) {
+                changes[format!("{prefix}{key}")] = json!({"before":left[key],"after":right[key]});
             }
         }
     }
-    for key in ["state", "reviewer"] {
+    for key in ["state", "reviewer", "retirement", "clarification"] {
         if a[key] != b[key] {
             changes[key] = json!({"before":a[key],"after":b[key]});
         }

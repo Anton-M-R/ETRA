@@ -462,3 +462,27 @@ fn a_linked_process_repeat_rechecks_the_current_subject_under_its_own_id() {
         event["events"][0]["id"]
     );
 }
+
+#[test]
+fn diff_distinguishes_two_successful_processes_with_the_same_observation() {
+    let p = line();
+    let a = p.ok(&[RUN, &["--", "sh", "-c", "echo old"]].concat());
+    let mut args = RUN.to_vec();
+    *args.iter_mut().find(|arg| **arg == "POSIX sh").unwrap() = "Second tool";
+    let b = p.ok(&[
+        args.as_slice(),
+        &["--base", "observed@1", "--", "sh", "-c", "echo new"],
+    ]
+    .concat());
+    assert_eq!(a["spec"], b["spec"]);
+    let change = p.ok(&["diff", "observed@1", "observed@2"]);
+    for key in ["argv", "tool", "stdout_sha256"] {
+        assert_eq!(
+            change[format!("execution:{key}")],
+            json!({
+                "before":a["execution"][key],"after":b["execution"][key]
+            })
+        );
+    }
+    assert_eq!(change.as_object().unwrap().len(), 3);
+}
