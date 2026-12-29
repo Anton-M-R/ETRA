@@ -242,3 +242,27 @@ class Electronics(Project):
         self.assertTrue(self.run_cli(*args, "10%")["data"]["within_limits"])
         self.assertIn("range", self.codes(self.run_cli(*args, "10.1%", code=1)))
         self.run_cli(*args, "-1%", code=2)
+
+    def test_fit_cannot_read_the_other_variants_schematic(self):
+        xml = Path(__file__).parents[1] / "examples/kicad/sense_divider.xml"
+        self.write("design/input.xml", xml.read_text())
+        role = {
+            "refs": ["R1"],
+            "unit": "ohm",
+            "limits": {"min": 9800, "max": 10200},
+            "conditions": "Initial",
+        }
+        save(self, "input", "schematic", "Reader", **self.sch, roles=[role])
+        save(
+            self,
+            "input",
+            "schematic",
+            "Revised",
+            base="input@1",
+            **self.sch,
+            roles=[dict(role, limits={"max": 10100})],
+        )
+        save(self, "unit", "configuration", "Selected reader", variant="small", roots=["input@2"])
+        args = ["--unit", "ohm", "--nominal", "10000", "--tolerance", "2%", "--config", "unit"]
+        self.run_cli("fit", "input:R1", *args, code=1)
+        self.run_cli("fit", "input@1:R1", *args, code=2)

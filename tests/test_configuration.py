@@ -382,7 +382,7 @@ class Clarifications(Project):
         ]
 
     def test_title_only_clarification_keeps_evidence_and_discloses_the_decision(self):
-        from test_cli import git, commit
+        from test_cli import commit, git
 
         git(self.root, "init", "-q")
         change = dict(

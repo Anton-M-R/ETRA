@@ -180,7 +180,7 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
         active.extend(heads.iter().cloned());
         active
     } else {
-        graph.active()
+        graph.active.clone()
     };
     let owned: BTreeSet<_> = heads
         .union(&active)

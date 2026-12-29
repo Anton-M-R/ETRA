@@ -33,6 +33,7 @@ pub struct Graph<'a> {
     pub consumers: Edges,
     pub reviewed: BTreeMap<String, String>,
     pub order: Vec<String>,
+    pub active: Pins,
     pub(crate) roles: BTreeMap<&'a str, BTreeMap<&'a str, Role<'a>>>,
     relations: BTreeMap<String, Vec<(String, String)>>,
 }
@@ -145,9 +146,15 @@ impl<'a> Graph<'a> {
             "cycle",
             "Circular inputs. Check the compatibility decisions and record history."
         );
+        let active = if let Some(pin) = &config {
+            walk(&inputs, [pin.as_str()])
+        } else {
+            walk(&inputs, store.heads.values().map(String::as_str))
+        };
         Ok(Self {
             store,
             config,
+            active,
             inputs,
             consumers,
             reviewed,
@@ -163,28 +170,21 @@ impl<'a> Graph<'a> {
     pub fn upstream(&self, pin: &str) -> Pins {
         walk(&self.inputs, [pin])
     }
-    pub fn active(&self) -> Pins {
-        if let Some(config) = &self.config {
-            self.upstream(config)
-        } else {
-            walk(&self.inputs, self.store.heads.values().map(String::as_str))
-        }
-    }
     pub fn resolve(&self, key: &str) -> Result<String> {
-        if self.config.is_none() || self.store.records.contains_key(key) {
+        if self.config.is_none() {
             return self.store.resolve(key);
         }
-        let mut candidates = self
-            .active()
-            .into_iter()
-            .filter(|p| self.spec(p)["id"] == key);
+        if self.active.contains(key) {
+            return Ok(key.to_owned());
+        }
+        let mut candidates = self.active.iter().filter(|p| self.spec(p)["id"] == key);
         let first = candidates.next();
         ensure!(
             first.is_some() && candidates.next().is_none(),
             "unknown",
             "Expected one revision of {key} in the configuration"
         );
-        Ok(first.unwrap())
+        Ok(first.unwrap().clone())
     }
     pub fn same_part(&self, a: &str, b: &str) -> bool {
         a == b
@@ -318,7 +318,7 @@ impl<'a> Graph<'a> {
                 .collect()
         };
         ensure!(
-            !seeds.is_empty(),
+            !seeds.is_empty() && (self.config.is_none() || seeds.is_subset(active)),
             "unknown",
             "No active record or source matches {key:?}"
         );
@@ -346,7 +346,7 @@ impl<'a> Graph<'a> {
             let mut data = self.query(command, Some(pin))?;
             if command == "why" {
                 let location = format!("{}:{}", text(&role, "schematic"), text(&role, "ref"));
-                data["placements"] = crate::bom::placements(self, &self.active(), &location);
+                data["placements"] = crate::bom::placements(self, &self.active, &location);
             }
             data["position"] = role;
             return Ok(data);
@@ -358,36 +358,29 @@ impl<'a> Graph<'a> {
         {
             return Self::new(self.store, Some(key))?.query(command, Some(key));
         }
-        let active = self.active();
+        let active = &self.active;
         let mut placements = None;
         let mut pins = if command == "impact" {
             self.impact(
                 key.ok_or_else(|| Error::invalid("Expected a query"))?,
-                &active,
+                active,
             )?
         } else if let Some(key) = key {
             let seed = self.resolve(key)?;
             let mut found = self.upstream(&seed);
             if command == "why" && self.spec(&seed)["kind"] == "part" {
-                placements = Some(crate::bom::placements(self, &active, &seed));
+                placements = Some(crate::bom::placements(self, active, &seed));
                 for parent in self.consumers[&seed]
-                    .intersection(&active)
+                    .intersection(active)
                     .filter(|p| self.spec(p)["kind"] == "bom")
                 {
                     found.insert(parent.clone());
                     found.extend(walk(&self.inputs, names(self.spec(parent), "uses")));
                 }
             }
-            if self.config.is_some() {
-                ensure!(
-                    found.is_subset(&active),
-                    "invalid",
-                    "{key} is outside the configuration"
-                );
-            }
             found
         } else {
-            active
+            active.clone()
         };
         if command != "impact"
             && let Some(config) = &self.config

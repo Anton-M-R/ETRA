@@ -91,7 +91,7 @@ impl Run {
         let graph = Graph::new(store, self.config.as_deref())?;
         let subjects: Vec<_> = self.subject.iter().map(String::as_str).collect();
         if graph.config.is_some() {
-            let active = graph.active();
+            let active = &graph.active;
             ensure!(
                 subjects.iter().all(|p| active.contains(*p)),
                 "wrong-subject",

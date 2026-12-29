@@ -83,7 +83,7 @@ fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value,
     let mut blobs = tree.blobs()?;
     tree.restore(&mut blobs, temp.path(), tree.register())?;
     let mut archived = Store::load(temp.path())?;
-    let pins = Graph::new(&archived, Some(config))?.active();
+    let pins = Graph::new(&archived, Some(config))?.active;
     let paths = files(&archived, tree, &pins);
     tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
     if format == 1 {
