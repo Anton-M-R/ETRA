@@ -231,7 +231,11 @@ fn shared_fit(derived: bool) {
         };
         let path = format!("design/{id}.py");
         p.write(&path, "# geometry");
-        p.save(id,"mechanical",id,json!({"uses":[datum],"sources":[path],"goal":"Light","constraints":["Keep hole center"]}));
+        let mut spec = json!({"uses":[datum],"sources":[path]});
+        if id == "knob" {
+            spec["constraints"] = json!(["Leave room for a gloved hand"]);
+        }
+        p.save(id, "mechanical", id, spec);
     }
     p.save(
         "fit",
@@ -259,6 +263,13 @@ fn shared_fit(derived: bool) {
     p.revise("trial", json!({"subjects":["plate@1","knob@1"]}));
     p.revise("unit", json!({"evidence":["trial@2"]}));
     p.ok(CHECK);
+    let objectives = &p.ok(&["review", "unit"])["objectives"];
+    assert_eq!(objectives.as_array().unwrap().len(), 1);
+    assert_eq!(objectives[0]["pin"], "knob@1");
+    assert_eq!(
+        objectives[0]["constraints"],
+        json!(["Leave room for a gloved hand"])
+    );
 }
 
 #[test]

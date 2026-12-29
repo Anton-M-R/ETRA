@@ -74,7 +74,7 @@ Use `sources` for native files and generators. Use `outputs` for controlled prod
 
 The [interface source](../examples/reader/mechanical/interface.json) supplies the datum, envelope and a `parameters` map. Each entry has a numeric `value`, a `unit` and an optional absolute `tolerance`. A JSON pointer such as `"pointer":"/interfaces/mount"` can select a nonempty object inside a shared file. A change elsewhere in the file appears in `other_edits` and leaves the selected object current. A change to a regular `sources` or `outputs` file affects all records bound to its bytes.
 
-The `mechanical` records for the carrier and cover pin the same interface. Both record a goal and constraints. The assembly uses both. An ordinary radius that has no separate requirement can stay in the model. Pin firmware and headers in `software`. Pin their test driver in `test`. See the [C workflow](first-project.md).
+The `mechanical` records for the carrier and cover pin the same interface. Record the shared limits there once. Add a local `goal` or `constraints` only when a part has a separate objective or restriction. The assembly uses both designs. An ordinary radius that has no separate requirement can stay in the model. Pin firmware and headers in `software`. Pin their test driver in `test`. See the [C workflow](first-project.md).
 
 Check all sides of a shared interface together. This rule also applies to a pin map shared by a schematic and firmware. Pin the interface in the test's `uses`. Include each implementation in the same result's `subjects`. Inspect `fit_subjects` in the matrix for the required revisions.
 

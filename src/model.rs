@@ -302,7 +302,7 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
     }
     let selection_fields = match kind {
         k if OBLIGATIONS.contains(&k) => json!(ACCEPTANCE_FIELDS),
-        "pcb" | "mechanical" => json!(OBJECTIVES),
+        "pcb" => json!(OBJECTIVES),
         "schematic" => json!(["read"]),
         "decision" => json!(
             ASSESSMENT

@@ -156,8 +156,7 @@ pub fn bench() -> Project {
             name,
             "mechanical",
             name,
-            json!({"uses":["mount@1"],"goal":"Low profile",
-            "constraints":["Use datum"],"sources":[path]}),
+            json!({"uses":["mount@1"],"sources":[path]}),
         );
     }
     // Supplied reports exercise trace validity. Native tests run the calculators.

@@ -591,7 +591,11 @@ impl<'a> Graph<'a> {
         };
         let objectives: Vec<_> = pins
             .iter()
-            .filter(|p| self.spec(p).get("goal").is_some())
+            .filter(|p| {
+                model::OBJECTIVES
+                    .iter()
+                    .any(|k| self.spec(p).get(*k).is_some())
+            })
             .map(|p| self.node(p))
             .collect();
         let evidence: Vec<_> = pins

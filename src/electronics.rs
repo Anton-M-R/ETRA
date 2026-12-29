@@ -461,8 +461,7 @@ pub fn check(graph: &Graph, active: &BTreeSet<String>, selected: bool) -> Result
                 json!({"code":"schematic","pin":pin,"message":"A PCB needs one exact schematic"}),
             );
         }
-        if matches!(kind, "pcb" | "mechanical") && OBJECTIVES.iter().any(|k| spec.get(*k).is_none())
-        {
+        if kind == "pcb" && OBJECTIVES.iter().any(|k| spec.get(*k).is_none()) {
             result
                 .push(json!({"code":"objective","pin":pin,"message":"Set a goal and constraints"}));
         }

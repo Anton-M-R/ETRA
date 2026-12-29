@@ -261,8 +261,6 @@ def reader(project, native):
             "mechanical",
             f"Shape the {key}",
             uses=["mount@1"],
-            goal="Limit overall height",
-            constraints=["Use the mounting datum"],
             sources=["mechanical/model.py"],
             outputs=[f"mechanical/{key}.step"] if native else [],
         )

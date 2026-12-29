@@ -94,6 +94,10 @@ fn an_agent_can_distinguish_draft_fields_and_allowed_choices_before_saving() {
         p.ok(&["schema", "pcb"])["selection_fields"],
         json!(["goal", "constraints"])
     );
+    assert_eq!(
+        p.ok(&["schema", "mechanical"])["selection_fields"],
+        json!([])
+    );
     let decision = p.ok(&["schema", "decision"]);
     assert_eq!(
         strings(&decision["selection_fields"]),
