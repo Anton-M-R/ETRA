@@ -15,6 +15,7 @@ fn issue(code: &str, pin: &str, message: &str) -> Value {
 pub(crate) struct Adverse {
     pin: String,
     targets: Pins,
+    subjects: Pins,
     pub retest: Option<String>,
 }
 
@@ -59,11 +60,10 @@ pub(crate) fn adverse(
             .filter(|p| revision(p) >= revision(pin))
     };
     let mut findings = Vec::new();
-    for (pin, result) in &store.specs {
+    'results: for (pin, result) in &store.specs {
         if result["kind"] != "evidence"
             || result["outcome"] == "pass"
             || names(selected, "evidence").any(|p| p == pin)
-            || !names(result, "subjects").all(|s| active(s).is_some())
         {
             continue;
         }
@@ -74,7 +74,38 @@ pub(crate) fn adverse(
         if targets.is_empty() {
             continue;
         }
-        // A reviewed repeat must address the same subjects and requirements.
+        let mut subjects = Pins::new();
+        for old in names(result, "subjects") {
+            if let Some(current) = active(old) {
+                subjects.insert(current.clone());
+            } else if by_id.contains_key(id(old)) || store.records[old]["state"] == "draft" {
+                // This was an experiment with a later or unselected draft.
+                continue 'results;
+            } else if store.specs[old]["kind"] == "assembly" {
+                // A new assembly number can still use the same implementation.
+                // A common part unrelated to this requirement is insufficient.
+                let retained: Pins = inputs[old]
+                    .iter()
+                    .filter(|p| DESIGNS.contains(&text(&store.specs[*p], "kind")))
+                    .filter_map(|p| active(p))
+                    .filter(|p| !walk(inputs, [p.as_str()]).is_disjoint(&targets))
+                    .cloned()
+                    .collect();
+                subjects.extend(
+                    design
+                        .iter()
+                        .filter(|p| {
+                            store.specs[*p]["kind"] == "assembly"
+                                && !inputs[*p].is_disjoint(&retained)
+                        })
+                        .cloned(),
+                );
+            }
+        }
+        if subjects.is_empty() {
+            continue;
+        }
+        // A reviewed repeat must address every surviving subject and requirement.
         // Include its sources and procedure in the normal checks and the release.
         let retest = reviewed
             .get(id(pin))
@@ -84,14 +115,16 @@ pub(crate) fn adverse(
                     && repeat["outcome"] == "pass"
                     && repeats_procedure(store, pin, new)
                     && names(repeat, "subjects").all(|p| design.contains(p))
-                    && names(result, "subjects")
-                        .all(|old| names(repeat, "subjects").any(|p| id(p) == id(old)))
+                    && subjects
+                        .iter()
+                        .all(|s| names(repeat, "subjects").any(|p| p == s))
                     && targets.is_subset(&inputs[text(repeat, "test")])
             })
             .cloned();
         findings.push(Adverse {
             pin: pin.clone(),
             targets,
+            subjects,
             retest,
         });
     }
@@ -163,6 +196,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
     for Adverse {
         pin,
         targets,
+        subjects,
         retest,
     } in &graph.adverse
     {
@@ -184,7 +218,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         let mode = text(graph.spec(test), "mode");
         out.push(json!({
             "code":"conflicting-evidence", "pin":pin, "conflicts":conflicting,
-            "test":test, "targets":targets,
+            "test":test, "targets":targets, "subjects":subjects,
             "message":format!("Repeat {test} in {mode} mode on the current subjects. Review the pass under result ID {id}. Revise the test for a changed command.")
         }));
         review.extend(conflicting.into_iter().map(String::from));

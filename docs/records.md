@@ -122,6 +122,8 @@ For `measurement` or `inspection`, use `save` to record `evidence`. Give the tes
 
 A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Reissuing the assembly leaves the failure open. A trial of a later draft does not disqualify an earlier selection.
 
+If one subject of a joint test leaves the design, a failure still applies to the remaining subjects and targets. A new assembly ID can inherit the failure through a shared direct member that implements the tested requirement. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding. Keep IDs stable across revisions. The tool cannot infer that two independently numbered designs represent the same hardware.
+
 Investigate the discrepancy. Repeat the test against the current subjects and requirements. Keep the test ID, mode and result ID. Review the new result. A passing draft or a pass on another design cannot clear the failure. If a local command failed, repeat it with `run`. To correct a command or change a directly bound check script, revise the test first and record the reason. Use the new test pin for the repeat.
 
 The graph shows a `retest` link when the configuration depends on a corrective report outside its evidence list. The release includes the report and its inputs. Changing the report invalidates that resolution. Only explicitly selected passes earn credit in the matrix. The [activity log](activity.md) can show a successful rerun before a reviewer accepts it.

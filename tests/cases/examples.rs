@@ -306,3 +306,149 @@ fn native_scope() {
 fn arm_firmware() {
     check_firmware(generated("firmware", true));
 }
+
+fn bench_failure(p: &Project, subjects: Value) {
+    p.write("reports/sample.txt", "Measured 0.52");
+    p.save(
+        "bench",
+        "test",
+        "Measure ratio",
+        json!({
+            "uses":["sample@1"],"mode":"measurement","method":"Read TP1","conditions":"Unloaded"
+        }),
+    );
+    p.save(
+        "reading",
+        "evidence",
+        "Probe report",
+        json!({
+            "test":"bench@1","subjects":subjects,"outcome":"fail","conditions":"Unloaded",
+            "observed":"0.52","sources":["reports/sample.txt"]
+        }),
+    );
+}
+
+fn require_measurement(p: &Project, current: &str, subjects: Value) {
+    p.ok(&["retire", "reading@1", "--reason", "Stop the first trial"]);
+    p.commit("Use a replacement without a new measurement");
+    let r = p.fail(&["release", "unchecked", "kit@2"], 1);
+    let issue = r["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "conflicting-evidence")
+        .unwrap();
+    assert!(strings(&issue["subjects"]).contains(current));
+    let rows = p.ok(&["matrix", "kit"]);
+    let sample = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["requirement"] == "sample@1")
+        .unwrap();
+    assert_eq!(sample["passes"], json!([]));
+    p.write("reports/sample.txt", "Measured 0.50 on the current parts");
+    p.revise(
+        "reading",
+        json!({"subjects":subjects,"outcome":"pass","observed":"0.50"}),
+    );
+    p.commit("Repeat the measurement after changing the assembly");
+    let release = p.ok(&["release", "confirmed", "kit@2"]);
+    assert!(release["records"]["reading@2"].is_string());
+    assert_eq!(p.ok(&["verify", "confirmed"]), release);
+    p.ok(&["verify", "baseline"]);
+}
+
+#[test]
+fn renaming_an_assembly_cannot_hide_a_failed_measurement() {
+    let p = bench();
+    bench_failure(&p, json!(["device@1"]));
+    p.save(
+        "unit",
+        "assembly",
+        "New assembly number",
+        json!({
+            "uses":["board@1","cover@1","carrier@1"]
+        }),
+    );
+    p.revise("materials", json!({"uses":["unit@1"]}));
+    p.revise("kit", json!({"roots":["materials@2"]}));
+    require_measurement(&p, "unit@1", json!(["unit@1"]));
+}
+
+#[test]
+fn replacing_one_subject_of_a_failed_measurement_keeps_the_other_in_scope() {
+    let p = bench();
+    bench_failure(&p, json!(["board@1", "cover@1"]));
+    p.write("mechanical/cap.txt", "Alternate geometry");
+    p.save(
+        "cap",
+        "mechanical",
+        "Alternative cover",
+        json!({
+            "uses":["mount@1"],"sources":["mechanical/cap.txt"],
+            "goal":"Simplify access","constraints":["Use datum"]
+        }),
+    );
+    p.revise("fit-run", json!({"subjects":["carrier@1","cap@1"]}));
+    p.revise("device", json!({"uses":["board@1","carrier@1","cap@1"]}));
+    let mut bill = p.edit("materials");
+    bill["uses"] = json!(["device@2"]);
+    bill["lines"][2]["design"] = json!("cap@1");
+    p.review(bill);
+    p.revise(
+        "kit",
+        json!({"roots":["materials@2"],"evidence":["ratio-run@1","fit-run@2"]}),
+    );
+    require_measurement(&p, "board@1", json!(["board@1", "cap@1"]));
+}
+
+#[test]
+fn testing_a_later_draft_with_a_shared_board_does_not_invalidate_the_earlier_assembly() {
+    let p = bench();
+    let mut trial = p.edit("cover");
+    trial["title"] = json!("Trial part");
+    p.cli(&["save", "-"], Some(trial), 0);
+    bench_failure(&p, json!(["board@1", "cover@2"]));
+    p.ok(&["check", "--config", "kit"]);
+}
+
+#[test]
+fn retests_cover_all_remaining_subjects_and_targets_in_the_same_selection() {
+    let p = bench();
+    let check = ["check", "--config", "kit"];
+    let pair = json!(["board@1", "cover@1"]);
+    bench_failure(&p, pair.clone());
+    p.write("reports/sample.txt", "Measured 0.50");
+    p.revise(
+        "reading",
+        json!({"outcome":"pass","observed":"0.50","subjects":["board@1"]}),
+    );
+    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+    p.save(
+        "other",
+        "assembly",
+        "Other fixture",
+        json!({"uses":["board@1"]}),
+    );
+    p.revise(
+        "reading",
+        json!({"subjects":["board@1","cover@1","other@1"]}),
+    );
+    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+    p.revise("bench", json!({"uses":["seat@1"]}));
+    p.revise("reading", json!({"test":"bench@2","subjects":pair}));
+    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+    p.revise("bench", json!({"uses":["sample@1"]}));
+    p.revise("reading", json!({"test":"bench@3"}));
+    p.ok(&check);
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("reading"),
+            json!({"outcome":"fail","observed":"0.53"}),
+        )),
+        0,
+    );
+    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+}
