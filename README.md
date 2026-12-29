@@ -70,6 +70,8 @@ For native checks on the reader, add `--native` when you create it. Install buil
 
 For an agent-assisted project, adapt the [optional instructions for AGENTS.md](docs/agent-guidance.md). The CLI leaves your instructions and Git hooks alone.
 
+See [project size and shared work](docs/scale.md) for a reproducible 20,338-record example, a partial machine adoption and the limits of shared stock across projects.
+
 Select the paths that matter. Run from the project root or use `engtrace --root PATH`.
 
 ```sh
