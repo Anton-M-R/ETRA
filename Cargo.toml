@@ -3,6 +3,7 @@ name = "engtrace"
 version = "1.0.0-beta.1"
 edition = "2024"
 description = "Inspect versioned engineering decisions, source changes and release evidence in Git."
+license = "MIT"
 repository = "https://github.com/Anton-M-R/engineering-trace"
 publish = false
 

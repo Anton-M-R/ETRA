@@ -124,4 +124,6 @@ Read commands do not execute project code. Only `run` launches a command supplie
 
 Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings` and `cargo test --locked`. The standard Rust suite uses Git, a POSIX shell and a host C compiler. It runs the CLI in temporary projects without Python. See [testing](docs/testing.md) for installed binaries, historical releases and optional integrations with the example generator, KiCad, build123d and Clang.
 
-No project license has been selected.
+## License
+
+Engineering Trace is available under the [MIT License](LICENSE).
