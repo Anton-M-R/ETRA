@@ -19,7 +19,7 @@ Use `ENGTRACE_ACTOR=layout` for a session, or add `--actor layout` to a command.
 
 ## What appears
 
-The log observes `init`, `save`, `approve`, `retire`, `run`, `check`, `release` and `verify`. It skips dry runs, lookups and command-line parsing errors. A save compares its bound sources and outputs with the previous revision. An added file means the record first bound it. The CLI cannot tell which person or process created it. A check can observe external edits and missing or new files. It cannot reconstruct changes between commands.
+The log observes `init`, `save`, `approve`, `retire`, `run`, `check`, `release` and `verify`. It skips dry runs, lookups and command-line parsing errors. A save compares its bound sources and outputs with the previous revision. An added file means the record first bound it. A `rebound` file changed its role but kept the same bytes. The CLI cannot tell which person or process created it. A check can observe external edits and missing or new files. It cannot reconstruct changes between commands.
 
 The log records revision IDs, digests, changed relative paths, diagnostic codes and optional actor labels. It omits free-text diagnostics, argument lists and design content. Keep sensitive data out of names and labels. Store required evidence explicitly in versioned records. The release gate does not use this log.
 
@@ -55,4 +55,6 @@ Events stay in `$XDG_STATE_HOME/engtrace/activity-v1/` or `$HOME/.local/state/en
 
 The CLI writes one private file per event by atomic rename. It retains up to 256 runs, 256 checks or verifications and 256 other changes per checkout. It trims entries older than 30 days when it next reads or writes that checkout's log. No service runs in the background. Each event has a 96 KiB limit. Long lists show up to 64 entries. `truncated` marks omitted details.
 
-Storage is best effort. A disabled or inaccessible log does not block engineering work. Inspect `data.recording` and `data.invalid`. An empty history cannot prove that no work occurred. The log can be lost or edited and is unsuitable for an audit.
+Storage is best effort. A disabled or inaccessible log does not block engineering work. Inspect `data.recording` and `data.invalid`. If an event file is unreadable, the CLI withholds claims of resolution. An empty history cannot prove that no work occurred. The log can be lost or edited and is unsuitable for an audit.
+
+To discard sensitive local output, stop writers and delete the event file named `ID.json` in the matching project subdirectory. Delete that subdirectory to clear its history. Neither action removes content that you chose to save in the register or commit to Git.

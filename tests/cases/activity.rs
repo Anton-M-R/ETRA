@@ -639,3 +639,87 @@ fn failed_release_and_reviewed_recovery_are_linked_to_the_same_selection() {
     p.ok(&["release", "first", "unit@1"]);
     assert_eq!(status(&p, "release", "uncommitted")["status"], "resolved");
 }
+
+#[test]
+fn incomplete_fields_remain_separate_and_the_log_never_copies_the_diagnostic_text() {
+    let p = Project::new();
+    p.init();
+    p.save("read", "need", "Read channel", json!({}));
+    p.write("design/channel.c", "int channel;");
+    p.save(
+        "app",
+        "software",
+        "Read input",
+        json!({"uses":["read@1"],"sources":["design/channel.c"]}),
+    );
+    p.save(
+        "kit",
+        "configuration",
+        "Host",
+        json!({"variant":"standard","roots":["app@1"]}),
+    );
+    p.fail(&["check", "--config", "kit"], 1);
+    let status = p.ok(&["activity", "--findings", "--status", "open"]);
+    let fields: BTreeSet<_> = status["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["code"] == "incomplete")
+        .map(|r| r["field"].as_str().unwrap_or_default())
+        .collect();
+    assert_eq!(
+        fields,
+        BTreeSet::from(["origin", "conditions", "criterion", "verification"])
+    );
+    assert!(!log_text(&p.logs()).contains("Missing criterion"));
+}
+
+#[test]
+fn a_damaged_timeline_cannot_claim_a_resolved_finding() {
+    let p = Project::new();
+    p.init();
+    p.save("read", "need", "Read channel", json!({}));
+    p.write("design/extra.c", "int channel;");
+    p.fail(&["check"], 1);
+    fs::remove_file(p.root.join("design/extra.c")).unwrap();
+    p.ok(&["check"]);
+    p.write("design/extra.c", "int channel;");
+    p.fail(&["check"], 1);
+    let timeline = p.ok(&["activity", "--limit", "1"]);
+    let id = events(&timeline)[0]["id"].as_str().unwrap();
+    let dir = p
+        .logs()
+        .join("engtrace/activity-v1")
+        .join(timeline["project"].as_str().unwrap());
+    fs::write(dir.join(format!("{id}.json")), "truncated").unwrap();
+    let readable = p.ok(&["activity"]);
+    assert_eq!(readable["invalid"], 1);
+    assert_eq!(events(&readable).len(), 4);
+    assert_eq!(status(&p, "check", "uncovered")["status"], "unknown");
+    assert!(codes(&p.fail(&["check"], 1)).contains("uncovered"));
+}
+
+#[test]
+fn binding_the_same_bytes_as_an_output_is_a_change_of_role() {
+    let p = Project::new();
+    p.init();
+    p.write("design/frame.step", "same solid");
+    p.save("align", "need", "Align the frame", json!({}));
+    p.save(
+        "frame",
+        "mechanical",
+        "Frame",
+        json!({"uses":["align@1"],"sources":["design/frame.step"],
+        "constraints":["Fixture datum"],"goal":"Reduce mass"}),
+    );
+    p.revise(
+        "frame",
+        json!({"sources":[],"outputs":["design/frame.step"]}),
+    );
+    let report = p.ok(&["activity", "--file", "design/frame.step"]);
+    assert_eq!(events(&report).len(), 2);
+    assert_eq!(
+        events(&report)[1]["files"],
+        json!([{"path":"design/frame.step","change":"rebound","role":"output"}])
+    );
+}

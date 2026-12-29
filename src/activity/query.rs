@@ -98,8 +98,10 @@ fn detail(store: &Store, row: &Value) -> Option<Value> {
         }
     }
     if spec["kind"] == "decision" {
-        let selections:Vec<_>=store.specs.iter().filter(|(_,s)|s["kind"]=="configuration"&&names(s,"decisions").any(|n|n==pin))
-            .map(|(key,s)|json!({"pin":key,"state":store.records[key]["state"],"evidence":s["evidence"]})).collect();
+        let selections:Vec<_>=store.specs.iter()
+            .filter(|(_,s)|s["kind"]=="configuration"&&names(s,"decisions").any(|n|n==pin))
+            .map(|(key,s)|json!({"pin":key,"state":store.records[key]["state"],"evidence":s["evidence"]}))
+            .collect();
         link["configurations"] = json!(selections);
     }
     Some(link)
@@ -144,7 +146,7 @@ impl Query {
         let (status, mut rows, invalid) = Location::at(root).read();
         let retained = rows.len();
         if self.findings {
-            rows = super::findings::list(&rows, Store::load(root).ok().as_ref());
+            rows = super::findings::list(&rows, Store::load(root).ok().as_ref(), invalid);
         }
         rows.retain(|row| self.matches(row, actor));
         if self.summary {

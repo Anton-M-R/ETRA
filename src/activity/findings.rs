@@ -91,7 +91,7 @@ fn status(
     ("unknown", "other-findings")
 }
 
-pub(super) fn list(events: &[Value], store: Option<&Store>) -> Vec<Value> {
+pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> Vec<Value> {
     let mut latest = BTreeMap::new();
     let mut rows = Vec::new();
     for row in events.iter().rev() {
@@ -111,7 +111,10 @@ pub(super) fn list(events: &[Value], store: Option<&Store>) -> Vec<Value> {
             .rev()
             .filter(|v| v["code"].is_string())
         {
-            let (state, reason) = status(row, last, issue, store);
+            let (state, reason) = match status(row, last, issue, store) {
+                ("resolved", _) if invalid > 0 => ("unknown", "damaged-history"),
+                other => other,
+            };
             let mut item = issue.clone();
             for key in [
                 "operation",
@@ -149,8 +152,11 @@ pub(super) fn group(rows: Vec<Value>) -> Vec<Value> {
     for mut item in rows.into_iter().rev() {
         let key = (
             target(&item).map(str::to_owned),
-            ["status", "code", "pin", "path", "ref", "input", "current"]
-                .map(|k| text(&item, k).to_owned()),
+            (
+                text(&item, "status").to_owned(),
+                text(&item, "code").to_owned(),
+            ),
+            super::DIAGNOSTIC_KEYS.map(|k| text(&item, k).to_owned()),
         );
         if let Some(i) = index.get(&key) {
             let count = &mut result[*i]["occurrences"];

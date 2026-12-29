@@ -19,6 +19,17 @@ use std::time::Instant;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const MAX_ITEMS: usize = 64;
+const DIAGNOSTIC_KEYS: [&str; 7] = ["path", "pin", "ref", "input", "current", "field", "board"];
+
+fn file_role(spec: &Value, path: &str) -> &'static str {
+    if names(spec, "outputs").any(|n| n == path) {
+        "output"
+    } else if spec["read"]["path"] == path {
+        "read"
+    } else {
+        "source"
+    }
+}
 
 fn tail(file: &mut File) -> io::Result<Value> {
     const LIMIT: u64 = 4096;
@@ -99,25 +110,18 @@ impl Event {
             } else {
                 spec
             };
-            let role = if names(relevant, "outputs").any(|n| n == path) {
-                "output"
-            } else if relevant["read"]["path"] == *path {
-                "read"
-            } else {
-                "source"
-            };
+            let role = file_role(relevant, path);
             let change = if removed {
                 "removed"
             } else if old_hashes.get(path).is_none() {
                 "added"
             } else if old_hashes[path] != hashes[path] {
                 "changed"
+            } else if previous.is_some_and(|r| file_role(&r["spec"], path) != role) {
+                "rebound"
             } else {
-                "unchanged"
-            };
-            if change == "unchanged" {
                 continue;
-            }
+            };
             if files.len() == MAX_ITEMS || path.len() > 384 {
                 self.row["truncated"] = json!(true);
                 continue;
@@ -267,7 +271,7 @@ impl Event {
         let mut rows = Vec::new();
         for finding in diagnostics.iter().take(MAX_ITEMS) {
             let mut item = json!({"code":finding["code"]});
-            for key in ["path", "pin", "ref", "input", "current"] {
+            for key in DIAGNOSTIC_KEYS {
                 if let Some(value) = finding[key].as_str() {
                     if value.len() <= 384 {
                         item[key] = json!(value);
