@@ -7,7 +7,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs::File;
-use std::io;
+use std::io::Read;
 use std::path::Path;
 
 struct Strict(Value);
@@ -130,9 +130,23 @@ pub fn digest(bytes: &[u8]) -> String {
 }
 
 pub fn fingerprint(path: &Path) -> Result<String> {
+    Ok(inspect_file(path)?.0)
+}
+
+/// Keep large native files out of memory. Check for blank reports in the same pass.
+pub(crate) fn inspect_file(path: &Path) -> Result<(String, bool)> {
+    let mut file = File::open(path)?;
+    let mut buffer = [0; 16 * 1024];
     let mut state = Sha256::new();
-    io::copy(&mut File::open(path)?, &mut state)?;
-    Ok(format!("{:x}", state.finalize()))
+    let mut blank = true;
+    loop {
+        let n = file.read(&mut buffer)?;
+        if n == 0 {
+            return Ok((format!("{:x}", state.finalize()), blank));
+        }
+        state.update(&buffer[..n]);
+        blank = blank && buffer[..n].iter().all(u8::is_ascii_whitespace);
+    }
 }
 
 pub fn seal(mut body: Value) -> Value {

@@ -109,7 +109,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
     }
 }
 
-/// Follow local datum or calculation records to the first physical consumers.
+/// Follow local datum or calculation records to the first implementations.
 /// A whole assembly further downstream does not add another side to a fit.
 fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSet<&'a str> {
     let mut subjects = BTreeSet::new();
@@ -124,7 +124,7 @@ fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSe
         }
         for consumer in graph.consumers[input].intersection(design) {
             match text(graph.spec(consumer), "kind") {
-                "mechanical" | "pcb" => {
+                "mechanical" | "pcb" | "schematic" | "software" => {
                     subjects.insert(consumer.as_str());
                 }
                 "interface" | "calculation" => pending.push(consumer),

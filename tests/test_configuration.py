@@ -195,12 +195,14 @@ class Configuration(Project):
         self.assertNotIn("firmware@2", pins)
 
     def test_empty_report_is_not_usable_evidence(self):
-        self.write("design/log.txt", "")
-        self.run_cli(
-            "save", "-", "--reviewed-by", "tester", spec=self.run_cli("edit", "run")["data"]
-        )
-        self.select(evidence=["run@2"])
-        self.assertIn("empty-source", self.codes(self.run_cli("check", "--config", "unit", code=1)))
+        for index, content in enumerate(["", " \t\n"], 1):
+            self.write("design/log.txt", content)
+            self.run_cli(
+                "save", "-", "--reviewed-by", "tester", spec=self.run_cli("edit", "run")["data"]
+            )
+            self.select(evidence=[f"run@{index + 1}"], base=None if index == 1 else "unit@1")
+            report = self.run_cli("check", "--config", "unit", code=1)
+            self.assertIn("empty-source", self.codes(report))
 
 
 class SharedFit(Project):

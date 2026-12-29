@@ -3,7 +3,7 @@
 use crate::error::Result;
 use crate::fields::{names, text};
 use crate::graph::{Graph, Pins, walk};
-use crate::json::{digest, fingerprint};
+use crate::json::inspect_file;
 use crate::model::{DESIGNS, OBLIGATIONS};
 use crate::store::Store;
 use crate::{electronics, evidence, sources};
@@ -49,7 +49,6 @@ pub(crate) fn sources_current(
     out: &mut Vec<Value>,
 ) -> Result<()> {
     let mut actual = BTreeMap::new();
-    let empty = digest(b"");
     for pin in active {
         let record = &graph.store.records[pin];
         let read = &record["spec"]["read"];
@@ -57,19 +56,19 @@ pub(crate) fn sources_current(
             let path = sources::path(&graph.store.root, name)?;
             if !actual.contains_key(name) {
                 let current = if path.is_file() {
-                    Some(fingerprint(&path)?)
+                    Some(inspect_file(&path)?)
                 } else {
                     None
                 };
                 actual.insert(name.clone(), current);
             }
-            let Some(current) = &actual[name] else {
+            let Some((current, blank)) = &actual[name] else {
                 out.push(
                     json!({"code":"missing","pin":pin,"path":name,"message":"Source is missing"}),
                 );
                 continue;
             };
-            if graph.config.is_some() && current == &empty {
+            if graph.config.is_some() && *blank {
                 out.push(json!({"code":"empty-source","pin":pin,"path":name,"message":"The linked file is empty"}));
             }
             if read["path"] == *name {

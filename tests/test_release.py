@@ -127,6 +127,7 @@ def reader(project):
             "simpler": "A wire does not divide the voltage.",
         },
     )
+    save(project, "channels", "interface", "ADC channel map", uses=["read@1"])
     project.write("design/source.txt", "netlist generator")
     project.write(
         "design/positions.json",
@@ -152,7 +153,7 @@ def reader(project):
         "circuit",
         "schematic",
         "Reader circuit",
-        uses=["divider@1"],
+        uses=["divider@1", "channels@1"],
         sources=["design/source.txt"],
         read={"path": "design/positions.json"},
     )
@@ -247,6 +248,63 @@ class BoardRelease(Project):
         )
         self.write("design/positions.json", "{}")
         self.assertEqual(self.run_cli("bom", "--release", "first")["data"], release["bom"])
+
+    def test_schematic_and_firmware_must_check_the_shared_pin_map_together(self):
+        self.write("design/read.c", "const int channel = 3;")
+        save(
+            self,
+            "fw",
+            "software",
+            "Select the input",
+            uses=["channels@1"],
+            sources=["design/read.c"],
+        )
+        save(
+            self,
+            "pins",
+            "test",
+            "Trace the input",
+            uses=["channels@1"],
+            mode="inspection",
+            method="Compare nets with ADC selection",
+            conditions="Bench",
+        )
+        self.write("design/inspection.txt", "Selected channel matches the ADC pin")
+        check = {
+            "test": "pins@1",
+            "observed": "Channel 3",
+            "conditions": "Bench",
+            "outcome": "pass",
+            "sources": ["design/inspection.txt"],
+        }
+        save(self, "pin-map", "evidence", "Firmware only", subjects=["fw@1"], **check)
+
+        def select(base, result):
+            selection = self.config | {
+                "roots": ["parts@1", "fw@1"],
+                "evidence": ["result@1", result],
+            }
+            save(self, "reader", "configuration", "ADC", base=base, **selection)
+
+        select("reader@1", "pin-map@1")
+        report = self.run_cli("check", "--config", "reader", code=1)
+        joint = [r for r in report["diagnostics"] if r["code"] == "fit"]
+        subjects = ["circuit@2", "fw@1"]
+        self.assertEqual([r["subjects"] for r in joint], [subjects])
+        save(
+            self,
+            "pin-map",
+            "evidence",
+            "Check both sides",
+            subjects=subjects,
+            base="pin-map@1",
+            **check,
+        )
+        select("reader@2", "pin-map@2")
+        matrix = self.run_cli("check", "--config", "reader")["data"]["matrix"]
+        self.assertEqual(
+            [r["passes"] for r in matrix if r["requirement"] == "channels@1"], [["pin-map@2"]]
+        )
 
     def test_missing_and_duplicate_placements_are_both_blocking(self):
         save(
