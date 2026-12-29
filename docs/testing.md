@@ -26,6 +26,7 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 
 | Cases in [tests/cases](../tests/cases) | Checks |
 | --- | --- |
+| `activity` | Concurrent history, lookup after a broken merge, artifact changes, disabled storage, deadlines and private output |
 | `adoption`, `cli`, `parallel`, `sources` | Existing work, external edits, deleted history, concurrent writers, merge conflicts, authoritative data and generated files |
 | `protocol`, `purpose`, `configuration` | Structured errors, graph direction, role groups, reasons, decisions, scope, joint checks, contradictions and limited clarifications |
 | `electronics`, `kicad` | Exported nets, pins, excluded positions, units, tolerances, coupled limits and schematic revisions |

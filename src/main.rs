@@ -276,7 +276,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         }
         Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
         Action::Run(run) => {
-            let result=run.execute(&store)?;
+            let result=run.execute(&store,event)?;
             event.record(&store,&result.0);
             return Ok(result);
         }

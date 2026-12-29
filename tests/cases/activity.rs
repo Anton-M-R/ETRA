@@ -200,3 +200,137 @@ fn disabled_unwritable_and_in_tree_logs_do_not_change_check_results() {
     assert!(!logger.exists());
     assert_eq!(events(&p.ok(&["activity"])).len(), 2);
 }
+
+const RUN: &[&str] = &[
+    "run",
+    "--id",
+    "observed",
+    "--test",
+    "digits@1",
+    "--subject",
+    "firmware@1",
+    "--tool",
+    "sh",
+];
+
+fn event_output(p: &Project, event: &Value) -> Value {
+    let id = event["id"].as_str().unwrap();
+    let detail = p.ok(&["activity", "--event", id]);
+    assert!(detail.get("output").is_none());
+    assert!(events(&detail)[0].get("output").is_none());
+    p.ok(&["activity", "--event", id, "--output"])["output"].take()
+}
+
+#[test]
+fn explicit_local_output_is_bounded_and_separate_from_evidence() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    software(&p);
+    p.write(
+        "tools/check.sh",
+        "echo 'private report'\necho 'error details' >&2\nexit 3\n",
+    );
+    let cmd = &["--", "sh", "tools/check.sh"][..];
+    let failed = p.fail(&[RUN, &["--capture-stdout"], cmd].concat(), 1);
+    assert_eq!(failed["data"]["spec"]["observed"], "private report");
+    let history = p.ok(&["activity", "--operation", "run"]);
+    let first = &events(&history)[0];
+    assert_eq!(first["outcome"], "fail");
+    assert_eq!(first["exit"], 3);
+    assert_eq!(first["test"], "digits@1");
+    assert_eq!(first["subjects"], json!(["firmware@1"]));
+    assert_eq!(first["has_output"], false);
+    assert!(event_output(&p, first).is_null());
+    let local = log_text(&p.logs());
+    for text in [
+        "private report",
+        "error details",
+        "--capture-stdout",
+        "argv",
+    ] {
+        assert!(!local.contains(text));
+    }
+    p.write(
+        "tools/check.sh",
+        "head -c 8192 /dev/zero\necho 'end of report'\necho 'line 17: mismatch' >&2\nexit 4\n",
+    );
+    let attempt = p.fail(
+        &[RUN, &["--base", "observed@1", "--local-output"], cmd].concat(),
+        1,
+    );
+    assert_eq!(attempt["data"]["spec"]["observed"], "Process exit 4");
+    assert!(!attempt.to_string().contains("mismatch"));
+    let history = p.ok(&["activity", "--pin", "observed"]);
+    assert_eq!(events(&history).len(), 2);
+    assert!(!history.to_string().contains("mismatch"));
+    let second = &events(&history)[1];
+    assert_eq!(second["has_output"], true);
+    let output = event_output(&p, second);
+    assert_eq!(output["stderr"]["tail"], "line 17: mismatch\n");
+    assert_eq!(output["stdout"]["truncated"], true);
+    assert_eq!(output["stdout"]["tail"].as_str().unwrap().len(), 4096);
+    assert!(
+        output["stdout"]["tail"]
+            .as_str()
+            .unwrap()
+            .ends_with("end of report\n")
+    );
+    p.fail(&["activity", "--output"], 2);
+    p.commit("Record two runs");
+    assert_eq!(p.git(&["status", "--porcelain"]), "");
+    assert_eq!(p.git(&["grep", "-l", "mismatch"]), "tools/check.sh");
+}
+
+#[test]
+fn missing_tool_timeout_and_changed_inputs_retain_distinct_attempts() {
+    let p = Project::new();
+    software(&p);
+    p.fail(&[RUN, &["--", "./not-present"]].concat(), 2);
+    p.fail(
+        &[
+            RUN,
+            &[
+                "--local-output",
+                "--timeout",
+                "1",
+                "--",
+                "sh",
+                "-c",
+                "echo 'before timeout' >&2; sleep 20",
+            ],
+        ]
+        .concat(),
+        2,
+    );
+    p.fail(
+        &[
+            RUN,
+            &[
+                "--local-output",
+                "--",
+                "sh",
+                "-c",
+                "echo edit; echo stale > design/main.c",
+            ],
+        ]
+        .concat(),
+        2,
+    );
+    p.fail(&["show", "observed"], 2);
+    let history = p.ok(&["activity", "--operation", "run", "--pin", "observed"]);
+    let rows = events(&history);
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["outcome"], "skipped");
+    assert_eq!(rows[0]["diagnostics"][0]["code"], "skipped");
+    assert_eq!(rows[1]["outcome"], "timeout");
+    assert!(rows[1]["duration_ms"].as_u64().unwrap() >= 900);
+    assert_eq!(rows[1]["timeout_s"], 1);
+    assert_eq!(
+        event_output(&p, &rows[1])["stderr"]["tail"],
+        "before timeout\n"
+    );
+    assert_eq!(rows[2]["outcome"], "stale");
+    assert_eq!(rows[2]["exit"], 0);
+    assert_eq!(event_output(&p, &rows[2])["stdout"]["tail"], "edit\n");
+    assert!(!log_text(&p.logs()).contains("not-present"));
+}

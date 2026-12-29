@@ -20,6 +20,14 @@ The log observes `init`, `save`, `approve`, `retire`, `run`, `check`, `release` 
 
 The log records revision IDs, digests, changed relative paths, diagnostic codes and optional actor labels. It omits free-text diagnostics, argument lists and design content. Keep sensitive data out of names and labels. Store required evidence explicitly in versioned records. The release gate does not use this log.
 
+## Diagnose a failed run
+
+Use `engtrace activity --operation run --since 2h`. The rows include the result ID, exact test and subject pins, exit status if known and elapsed time. Filter with `--outcome fail` for completed failures. A missing tool gives `skipped`. The local outcome `timeout` distinguishes a deadline from a launch failure. Both give the CLI diagnostic `skipped` and create no evidence. A `stale` event means that the inputs did not qualify, even if the command returned zero. A `started` event has no recorded completion. It might still be running.
+
+To keep diagnostic text, add `--local-output` to `run` before the command separator `--`. The local event keeps the last 4096 bytes of stdout and stderr separately, including on failure or timeout. An event with `has_output` can be inspected with `engtrace activity --event ID --output`. Each stream includes a byte count and a truncation flag. The CLI replaces invalid UTF-8. Output is absent from ordinary lists. There is no secret detection or redaction.
+
+The versioned process record always includes the command arguments and tool label. Keep credentials out of both. The separate `--capture-stdout` option puts the first 4096 bytes of stdout in the versioned observation. Review it before committing. Local output never substitutes for the required evidence.
+
 ## Storage
 
 Events stay in `$XDG_STATE_HOME/engtrace/activity-v1/` or `$HOME/.local/state/engtrace/activity-v1/`. Set `ENGTRACE_LOG_DIR` to an absolute directory to override the state directory. Keep it outside project and Git trees. The subdirectory name in `data.project` is a hash of the canonical checkout path. A move, a clone or another worktree starts a separate history. Set `ENGTRACE_LOG=off` for sessions that must not record local activity.

@@ -30,6 +30,9 @@ pub struct Query {
     /// Read one event and follow its pinned record if still available.
     #[arg(long)]
     event: Option<String>,
+    /// Read private stream tails for this one event, if explicitly captured.
+    #[arg(long, requires = "event")]
+    output: bool,
     /// Return the most recent matching entries in chronological order.
     #[arg(long,default_value_t=50,value_parser=clap::value_parser!(u32).range(1..=1000))]
     limit: u32,
@@ -51,7 +54,7 @@ fn when(s: &str) -> std::result::Result<OffsetDateTime, String> {
 
 fn has_pin(row: &Value, key: &str) -> bool {
     let matches = |pin: &str| pin == key || pin.split_once('@').is_some_and(|(id, _)| id == key);
-    ["pin", "configuration", "test"]
+    ["pin", "configuration", "test", "result_id"]
         .iter()
         .any(|k| matches(text(row, k)))
         || names(row, "pins")
@@ -136,6 +139,12 @@ impl Query {
         if self.event.is_some() {
             ensure!(!rows.is_empty(), "unknown", "No matching retained event");
             data["record"] = json!(Store::load(root).ok().and_then(|s| detail(&s, &rows[0])));
+            if self.output {
+                data["output"] = rows[0]["output"].take();
+            }
+        }
+        for row in &mut rows {
+            row.as_object_mut().unwrap().remove("output");
         }
         data["events"] = Value::Array(rows);
         Ok(data)

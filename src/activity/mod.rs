@@ -10,11 +10,22 @@ use crate::store::Store;
 use disk::Location;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
+use std::fs::File;
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::Instant;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 const MAX_ITEMS: usize = 64;
+
+fn tail(file: &mut File) -> io::Result<Value> {
+    const LIMIT: u64 = 4096;
+    let bytes = file.metadata()?.len();
+    file.seek(SeekFrom::Start(bytes.saturating_sub(LIMIT)))?;
+    let mut buffer = Vec::new();
+    file.take(LIMIT).read_to_end(&mut buffer)?;
+    Ok(json!({"tail":String::from_utf8_lossy(&buffer),"bytes":bytes,"truncated":bytes>LIMIT}))
+}
 
 pub fn actor_label(s: &str) -> std::result::Result<String, String> {
     if !s.is_empty()
@@ -123,6 +134,48 @@ impl Event {
         }
     }
 
+    pub(crate) fn attempt(&mut self, id: &str, test: &str, subjects: &[String], timeout: u32) {
+        if identifier(id).is_ok() {
+            self.row["result_id"] = json!(id);
+        }
+        if split_pin(test).is_ok() {
+            self.row["test"] = json!(test);
+        }
+        self.row["subjects"] = json!(
+            subjects
+                .iter()
+                .take(MAX_ITEMS)
+                .filter(|s| split_pin(s).is_ok())
+                .collect::<Vec<_>>()
+        );
+        if subjects.len() > MAX_ITEMS {
+            self.row["truncated"] = json!(true);
+        }
+        self.row["timeout_s"] = json!(timeout);
+        self.row["has_output"] = json!(false);
+    }
+
+    pub(crate) fn executing(&mut self) {
+        // The same file is replaced on completion. An interruption leaves an attempt.
+        self.row["outcome"] = json!("started");
+        let _ = self.location.write(&mut self.row, "run", self.started);
+    }
+
+    pub(crate) fn process(
+        &mut self,
+        exit: Option<i32>,
+        stdout: &mut File,
+        stderr: &mut File,
+        capture: bool,
+    ) {
+        self.row["exit"] = json!(exit);
+        if capture && matches!(self.location, Location::Local(_)) {
+            let (out, err) = (tail(stdout).ok(), tail(stderr).ok());
+            self.row["has_output"] = json!(out.is_some() || err.is_some());
+            self.row["output"] = json!({"stdout":out,"stderr":err});
+        }
+    }
+
     fn details(&mut self, data: &Value) {
         match text(&self.row, "operation") {
             "approve" | "retire" => {
@@ -167,7 +220,13 @@ impl Event {
             }
             Err(e) => {
                 error = [json!({"code":e.code})];
-                ("error", &error[..])
+                let outcome = match e.code.as_str() {
+                    "skipped" if self.row.get("exit") == Some(&Value::Null) => "timeout",
+                    "skipped" => "skipped",
+                    "stale" if self.row["operation"] == "run" => "stale",
+                    _ => "error",
+                };
+                (outcome, &error[..])
             }
         };
         self.row["outcome"] = json!(outcome);

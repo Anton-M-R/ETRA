@@ -1,5 +1,6 @@
 //! Run only a command supplied directly after --. Never evaluate commands from records.
 
+use crate::activity::Event;
 use crate::checks::{execution_inputs, require_current};
 use crate::error::{Error, Result, ensure};
 use crate::fields::{array, fields, object, string, text};
@@ -37,6 +38,9 @@ pub struct Run {
     /// Keep up to 4096 bytes of stdout as the observation. Exclude secrets.
     #[arg(long)]
     capture_stdout: bool,
+    /// Keep the last 4096 bytes of each stream in local activity. May include secrets.
+    #[arg(long)]
+    local_output: bool,
     #[arg(long)]
     reviewed_by: Option<String>,
     #[arg(long,default_value_t=300,value_name="SECONDS",value_parser=clap::value_parser!(u32).range(1..))]
@@ -154,7 +158,15 @@ impl Run {
         Ok(inputs)
     }
 
-    pub fn execute(&self, store: &Store) -> Result<(Value, Vec<Value>)> {
+    pub fn execute(&self, store: &Store, event: &mut Event) -> Result<(Value, Vec<Value>)> {
+        event.attempt(&self.id, &self.test, &self.subject, self.timeout);
+        event.selection(
+            self.config
+                .as_deref()
+                .and_then(|key| store.resolve(key).ok())
+                .as_deref(),
+            None,
+        );
         split_pin(&self.test)?;
         let test = &store.specs[&store.resolve(&self.test)?];
         ensure!(
@@ -191,6 +203,7 @@ impl Run {
             .stderr(stderr.try_clone()?);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        event.executing();
         let mut child = command
             .spawn()
             .map_err(|e| Error::new("skipped", format!("Cannot run {}: {e}", self.argv[0])))?;
@@ -202,13 +215,18 @@ impl Run {
             }
             let _ = child.kill();
             let _ = child.wait();
+            if let Err(e) = status {
+                return Err(e.into());
+            }
+            event.process(None, &mut stdout, &mut stderr, self.local_output);
             return Err(Error::new(
                 "skipped",
                 format!("Check did not complete within {} seconds", self.timeout),
             ));
         };
-        let current = Store::load(&store.root)?;
         let code = status.code().unwrap_or(-1);
+        event.process(Some(code), &mut stdout, &mut stderr, self.local_output);
+        let current = Store::load(&store.root)?;
         let result = json!({"argv":self.argv,"tool":self.tool,"exit":code,
             "stdout_sha256":stream_hash(&mut stdout)?,"stderr_sha256":stream_hash(&mut stderr)?,"inputs":before});
         spec["observed"] = json!(observation(&mut stdout, code, self.capture_stdout)?);
