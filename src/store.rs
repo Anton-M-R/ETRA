@@ -167,6 +167,15 @@ fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()
 }
 
 impl Store {
+    /// Only a reviewed title clarification preserves the preceding obligation.
+    /// Keep the exact pin in the graph and in every fingerprint.
+    pub(crate) fn before_clarifications<'a>(&'a self, mut pin: &'a str) -> &'a str {
+        while let Some(note) = self.records[pin].get("clarification") {
+            pin = text(note, "base");
+        }
+        pin
+    }
+
     // A changed sheet can give the same XML after re-export. Keep the question
     // visible across title edits without changing the sealed record or its hash.
     fn export_review(&self, record: &Value) -> Option<Value> {

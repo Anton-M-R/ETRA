@@ -48,6 +48,8 @@ For drafts that did not change during review, use `approve PIN... --reviewed-by 
 
 A subsystem can derive a constraint from a proposal, interface or calculation. Give it its own `origin`. Continue through `uses` to the system need. Each selected need, function, quality and constraint requires a `criterion`, `conditions`, `origin` and `verification` method. List unresolved questions in `open` as an array of strings. Resolve them before release.
 
+An explicit title clarification preserves the same acceptance check. A test or a derived requirement can pin the earlier wording or the corrected wording. Passes and failures still apply across that correction. The graph and the release retain the exact pins. A change to the criterion, conditions or source needs a normal revision.
+
 A proposal stays an option after review. The design must use the chosen proposal. The configuration must name the decision. Rejected options may remain drafts. Answer `without`, `existing` and `simpler` in the selected decision's `assessment`. For a requirement, add these answers when they affect the design.
 
 Each reviewed `need` applies across the project. Each reviewed derived requirement applies to selections that use its parent work. Implement it or give the configuration a reason to exclude it, such as `"exclude":{"outdoor@2":"This indoor variant stays in a dry enclosure"}`. A new revision reopens that question. Use separate registers for independent products. Keep exploratory needs in draft until review.
@@ -128,7 +130,7 @@ For `measurement` or `inspection`, use `save` to record `evidence`. Give the tes
 
 A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Reissuing the assembly leaves the failure open. A trial of a later draft does not disqualify an earlier selection.
 
-If you replace one subject of a joint test, the failure still applies to the remaining subjects and targets. This includes a test on drafts. If you split an assembly, the check follows its members that implement the tested requirement. Repeat the test on their new assemblies or on the members you select directly. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding.
+If you replace one subject of a joint test, the failure still applies to the remaining subjects and targets. This includes a test on drafts. If you split an assembly, the check follows its members that implement the tested requirement. An assembly can also own a requirement directly. A new assembly that retains its members and that requirement needs a repeat. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding.
 
 Keep IDs stable across revisions. If you renumber a design of the same kind with identical file paths, hashes and source selection, the gate still detects the failure. It cannot infer identity across a change to both the ID and the source. Check these changes during review.
 

@@ -360,7 +360,7 @@ fn the_working_check_distinguishes_unplaced_missing_and_unexplained_positions() 
         "r9",
         "position",
         "Input",
-        json!({"uses":["scale@1"],"ref":"R9"}),
+        json!({"uses":["sense@1"],"ref":"R9"}),
     );
     p.draft(
         "input",
@@ -397,7 +397,11 @@ fn the_working_check_distinguishes_unplaced_missing_and_unexplained_positions() 
         .collect();
     assert_eq!(
         diagnostics,
-        BTreeMap::from([("missing-position", "R9"), ("no-role", "R1")])
+        BTreeMap::from([
+            ("missing-position", "R9"),
+            ("no-role", "R1"),
+            ("no-function", "R9")
+        ])
     );
 }
 

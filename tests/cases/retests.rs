@@ -210,3 +210,157 @@ fn renumbering_the_same_drawing_keeps_the_failure_but_a_separate_source_does_not
     p.ok(&["check", "--config", "b"]);
     blocked(&p, "a@1", json!(["tray@1"]));
 }
+
+fn clarified() -> Project {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    select(&p, "a", json!(["carrier@1"]));
+    for title in ["Close when loaded", "Close under full load"] {
+        let edit = merge(p.edit("close"), json!({"title":title}));
+        p.cli(
+            &[
+                "save",
+                "-",
+                "--reviewed-by",
+                "tester",
+                "--clarification",
+                "Use the term from the criterion",
+            ],
+            Some(edit),
+            0,
+        );
+    }
+    p
+}
+
+#[test]
+fn a_title_correction_keeps_both_failures_and_repeats_applicable() {
+    let p = clarified();
+    p.ok(&["check", "--config", "a"]);
+    p.save("gauge","test","Use the gauge",json!({
+        "uses":["close@3"],"conditions":"Full load","mode":"measurement","method":"Check maximum gap"
+    }));
+    p.write("reports/gauge.txt", "1.2 mm");
+    p.save(
+        "bench",
+        "evidence",
+        "Probe",
+        json!({
+            "test":"gauge@1","subjects":["carrier@1"],"outcome":"fail","conditions":"Full load",
+            "observed":"1.2 mm","sources":["reports/gauge.txt"]
+        }),
+    );
+    p.ok(&["retire", "bench@1", "--reason", "Remove the fixture"]);
+    p.commit("Measure after correcting the title");
+    blocked(&p, "a@1", json!(["carrier@1"]));
+    assert_eq!(p.ok(&["matrix", "a"])[0]["passes"], json!([]));
+    p.write("reports/gauge.txt", "0.3 mm");
+    p.revise("bench", json!({"observed":"0.3 mm","outcome":"pass"}));
+    p.ok(&["check", "--config", "a"]);
+    p.revise("a", json!({"evidence":["bench@2"]}));
+    p.commit("Select the repeat against the clarified requirement");
+    let release = p.ok(&["release", "fixed", "a@2"]);
+    assert_eq!(release["matrix"][0]["passes"], json!(["bench@2"]));
+    for pin in ["close@1", "close@3"] {
+        assert!(release["records"][pin].is_string());
+    }
+    assert_eq!(p.ok(&["verify", "fixed"]), release);
+    p.revise("close", json!({"criterion":"Gap below 0.1 mm"}));
+    assert!(codes(&p.fail(&["check", "--config", "a"], 1)).contains("outdated"));
+}
+
+#[test]
+fn a_requirement_derived_after_a_title_correction_still_needs_allocation() {
+    let p = clarified();
+    p.save(
+        "force",
+        "quality",
+        "Limit the closing force",
+        json!({"uses":["close@2"]}),
+    );
+    assert_eq!(p.ok(&["review", "a"])["unallocated"][0]["pin"], "force@1");
+    assert!(codes(&p.fail(&["check", "--config", "a"], 1)).contains("unallocated"));
+    p.revise(
+        "a",
+        json!({"exclude":{"force@1":"Fixture holds the door closed"}}),
+    );
+    p.ok(&["check", "--config", "a"]);
+}
+
+#[test]
+fn the_assembly_can_own_a_requirement_its_members_do_not() {
+    let p = fixture();
+    p.save("stiff","need","Resist bending",json!({
+        "origin":"Bench requirement","conditions":"Full load","criterion":"Deflection below 0.2 mm",
+        "verification":"measurement"
+    }));
+    p.save(
+        "flex",
+        "test",
+        "Measure deflection",
+        json!({
+            "uses":["stiff@1"],"mode":"measurement","method":"Gauge","conditions":"Full load"
+        }),
+    );
+    for part in ["carrier", "cover"] {
+        p.revise(part, json!({"uses":["stiff@1"]}));
+    }
+    let members = json!(["carrier@2", "cover@2"]);
+    let group = json!({"uses":["carrier@2","cover@2","close@1"]});
+    p.save("pair", "assembly", "Closure", group.clone());
+    result(&p, "bench", json!(["pair@1"]), "fail");
+    p.save("unit", "assembly", "Final assembly", group);
+    p.save(
+        "support",
+        "assembly",
+        "Open support",
+        json!({"uses":members}),
+    );
+    p.ok(&[
+        "retire",
+        "pair@1",
+        "bench@1",
+        "--reason",
+        "Use final part numbers",
+    ]);
+    result(&p, "gap", json!(["unit@1"]), "pass");
+    p.write("reports/bend.txt", "0.1 mm");
+    p.save(
+        "bend",
+        "evidence",
+        "Deflection",
+        json!({
+            "test":"flex@1","subjects":members,"outcome":"pass","conditions":"Full load",
+            "observed":"0.1 mm","sources":["reports/bend.txt"]
+        }),
+    );
+    p.save(
+        "a",
+        "configuration",
+        "Fixture",
+        json!({
+            "variant":"bench","roots":["unit@1","support@1"],"evidence":["gap@1","bend@1"]
+        }),
+    );
+    p.commit("Assign the final assembly number");
+    p.ok(&["check"]);
+    blocked(&p, "a@1", json!(["unit@1"]));
+    p.revise("gap", json!({"retests":["bench@1"]}));
+    p.revise("a", json!({"evidence":["gap@2","bend@1"]}));
+    p.commit("Repeat the assembly check");
+    let release = p.ok(&["release", "fixed", "a@2"]);
+    assert_eq!(p.ok(&["verify", "fixed"]), release);
+
+    // Reusing the carrier in a separate support with no closure requirement
+    // must not force a closure test there.
+    p.save(
+        "b",
+        "configuration",
+        "Open assembly",
+        json!({
+            "variant":"open","roots":["support@1"],"evidence":["bend@1"],
+            "exclude":{"close@1":"No closure on this variant"}
+        }),
+    );
+    p.ok(&["check", "--config", "b"]);
+}

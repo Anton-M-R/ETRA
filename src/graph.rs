@@ -248,17 +248,13 @@ impl<'a> Graph<'a> {
     }
     pub fn latest<'b>(&'b self, pin: &'b str) -> &'b str {
         let newest = self.newest(pin);
-        if self.same_part(pin, newest) {
-            return pin;
+        if self.same_part(pin, newest)
+            || self.store.before_clarifications(newest) == self.store.before_clarifications(pin)
+        {
+            pin
+        } else {
+            newest
         }
-        let mut current = newest;
-        while current != pin {
-            let Some(note) = self.store.records[current].get("clarification") else {
-                return newest;
-            };
-            current = text(note, "base");
-        }
-        pin
     }
 
     /// Show each intervening review when a design keeps an older requirement pin.
@@ -512,22 +508,22 @@ impl<'a> Graph<'a> {
     /// A need sets the project scope even when no implementation links back to it.
     /// Derived obligations apply where their parent work is selected.
     pub(crate) fn missing_requirements(&self, design: &Pins) -> Pins {
-        let mut missing: Pins = self
-            .reviewed
+        let selected: BTreeSet<_> = design
+            .iter()
+            .map(|p| self.store.before_clarifications(p))
+            .collect();
+        let included = |p: &str| selected.contains(self.store.before_clarifications(p));
+        self.reviewed
             .values()
             .filter(|pin| {
                 let kind = text(self.spec(pin), "kind");
-                !design.contains(*pin)
+                !included(pin)
                     && (kind == "need"
                         || (model::OBLIGATIONS.contains(&kind)
-                            && !self.inputs[*pin].is_disjoint(design)))
+                            && self.inputs[*pin].iter().any(|p| included(p))))
             })
             .cloned()
-            .collect();
-        for note in self.clarifications(design) {
-            missing.remove(text(&note, "pin"));
-        }
-        missing
+            .collect()
     }
 
     pub fn review(&self) -> Result<Value> {

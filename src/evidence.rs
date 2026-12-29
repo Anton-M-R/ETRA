@@ -19,6 +19,13 @@ pub(crate) struct Adverse {
     pub retest: Option<String>,
 }
 
+fn matches_target(store: &Store, candidates: &Pins, pin: &str) -> bool {
+    let target = store.before_clarifications(pin);
+    candidates
+        .iter()
+        .any(|p| store.before_clarifications(p) == target)
+}
+
 /// A test may be revised to correct its method. With an unchanged procedure,
 /// replacing a failed command or its directly bound driver is a different check.
 fn repeats_procedure(store: &Store, failed: &str, later: &str) -> bool {
@@ -56,7 +63,7 @@ fn assembly_subjects(
     targets: &Pins,
     retained: &impl Fn(&str) -> Pins,
 ) -> Pins {
-    let mut subjects = Pins::new();
+    let mut shared = Pins::new();
     let mut pending = vec![old];
     let mut seen = BTreeSet::new();
     while let Some(assembly) = pending.pop() {
@@ -72,25 +79,38 @@ fn assembly_subjects(
             if kind == "assembly" && members.is_empty() {
                 pending.push(part);
             }
-            for member in members {
-                if walk(inputs, [member.as_str()]).is_disjoint(targets) {
-                    continue;
-                }
-                // Repeat on the current assembly, or the member if it stands alone.
-                let mut parents = design
-                    .iter()
-                    .filter(|p| {
-                        store.specs[*p]["kind"] == "assembly" && inputs[*p].contains(&member)
-                    })
-                    .peekable();
-                if parents.peek().is_none() {
-                    subjects.insert(member);
-                } else {
-                    subjects.extend(parents.cloned());
-                }
-            }
+            shared.extend(members);
         }
     }
+    let applies = |pins: &Pins| targets.iter().any(|t| matches_target(store, pins, t));
+    let relevant: Pins = shared
+        .iter()
+        .filter(|p| applies(&walk(inputs, [p.as_str()])))
+        .cloned()
+        .collect();
+    let mut subjects = Pins::new();
+    let mut separate = relevant.clone();
+    for parent in design
+        .iter()
+        .filter(|p| store.specs[*p]["kind"] == "assembly")
+    {
+        let members = &inputs[parent];
+        if !members.is_disjoint(&relevant) {
+            subjects.insert(parent.clone());
+            separate.retain(|p| !members.contains(p));
+            continue;
+        }
+        // An assembly can impose its own limit even when each part has
+        // different requirements. Check that link separately from its parts.
+        let own = members
+            .iter()
+            .filter(|p| !DESIGNS.contains(&text(&store.specs[*p], "kind")))
+            .map(String::as_str);
+        if applies(&walk(inputs, own)) && !walk(inputs, [parent.as_str()]).is_disjoint(&shared) {
+            subjects.insert(parent.clone());
+        }
+    }
+    subjects.extend(separate);
     subjects
 }
 
@@ -107,10 +127,10 @@ pub(crate) fn adverse(
     let id = |p: &str| text(&store.specs[p], "id");
     let by_id: BTreeMap<_, _> = design.iter().map(|p| (id(p), p)).collect();
     let active = |pin: &str| {
-        by_id
-            .get(id(pin))
-            .copied()
-            .filter(|p| revision(p) >= revision(pin))
+        by_id.get(id(pin)).copied().filter(|p| {
+            revision(p) >= revision(pin)
+                || store.before_clarifications(p) == store.before_clarifications(pin)
+        })
     };
     let retained = |old: &str| -> Pins {
         if by_id.contains_key(id(old)) {
@@ -174,7 +194,9 @@ pub(crate) fn adverse(
                     && subjects
                         .iter()
                         .all(|s| names(repeat, "subjects").any(|p| p == s))
-                    && targets.is_subset(&inputs[text(repeat, "test")])
+                    && targets
+                        .iter()
+                        .all(|p| matches_target(store, &inputs[text(repeat, "test")], p))
             })
             .map(String::from);
         findings.push(Adverse {
@@ -265,7 +287,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
             .copied()
             .filter(|e| {
                 names(graph.spec(text(graph.spec(e), "test")), "uses")
-                    .any(|target| targets.contains(target))
+                    .any(|target| matches_target(graph.store, targets, target))
             })
             .collect();
         let failed = graph.spec(pin);
@@ -346,7 +368,7 @@ fn verification_matrix(
                 continue;
             }
             let test = graph.spec(text(claim, "test"));
-            if !names(test, "uses").any(|p| p == pin)
+            if !matches_target(graph.store, &graph.inputs[text(claim, "test")], pin)
                 || spec.get("verification").is_some_and(|v| v != &test["mode"])
             {
                 continue;
