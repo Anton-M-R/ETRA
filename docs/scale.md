@@ -39,6 +39,12 @@ These are observations from an Apple M3 with 16 GB of memory and a local disk. T
 
 Small differences between adjacent rows are within normal variation. The first large `show` took 1.70 seconds. The stock calculation used to compare every item with every stock row. A run before the change took 27.7 seconds. Looking up the part ID first produced the same 8,992,424 bytes in the stock reply.
 
+## Freeze and recover the large example
+
+The Git checks also read committed inputs. In a separate run at `7202944`, the first commit had 20,440 files and loose Git objects. Checking the configuration against that base took 10.74 seconds. Freezing it took 14.43 seconds and about 532 MB of peak resident memory. The format 6 manifest occupied 10.06 MB. A fresh clone with packed objects reproduced the release in 6.38 seconds and the frozen bill in 6.31 seconds. These are single runs. Pack state and disk caches matter.
+
+The release kept the full purchase count. The current stock observation reduced a separate order to EUR 1,000. Editing bank 70 then invalidated the one inspection report that covered all 100 banks. The check identified that bank as the cause. It showed all 100 implementations without current evidence. The frozen release still verified. Use separate checks where independent results must survive a change to another bank.
+
 ## Index decision
 
 Keep Git as the source of truth. Use the in-memory index for ordinary projects. For frequent small reads on a project of this size, a local SQLite index of an immutable revision is worth building in a later version.

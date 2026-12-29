@@ -235,7 +235,7 @@ dependencies = [
 
 [[package]]
 name = "engtrace"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 dependencies = [
  "base64",
  "clap",
