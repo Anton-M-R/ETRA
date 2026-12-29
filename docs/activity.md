@@ -1,0 +1,29 @@
+# Local activity
+
+Use `engtrace --root PATH activity` to inspect one checkout. Each event has a start time in UTC, an ID, an operation, an outcome and a duration in milliseconds. By default you get the latest 50 matching events, oldest first. `data.matched` counts all matches before the limit.
+
+```sh
+engtrace activity --since 4h --limit 100
+engtrace activity --actor layout --operation save
+engtrace activity --file mechanical/cover.step
+engtrace activity --pin architecture
+engtrace activity --operation check --outcome fail
+```
+
+Use relative times such as `30m` or an RFC 3339 timestamp such as `2026-01-15T12:00:00Z`. The start is inclusive. `--until` excludes its end time. Use `--event ID` to inspect one event. For an exact decision, `data.record` reads the rationale and assessment from the register. It lists configurations that reference the decision and their evidence pins. A missing record, a digest mismatch or an unreadable register gives `null`. The event remains visible.
+
+Use `ENGTRACE_ACTOR=layout` for a session, or add `--actor layout` to a command. Labels accept up to 64 ASCII letters, digits, dots, underscores or hyphens. The command line takes precedence. An unknown actor is `null`. A label is a caller's statement. It does not authenticate a person or grant review authority.
+
+## What appears
+
+The log observes `init`, `save`, `approve`, `retire`, `run`, `check`, `release` and `verify`. It skips dry runs, lookups and command-line parsing errors. A save compares its bound sources and outputs with the previous revision. An added file means the record first bound it. The CLI cannot tell which person or process created it. A check can observe external edits and missing or new files. It cannot reconstruct changes between commands.
+
+The log records revision IDs, digests, changed relative paths, diagnostic codes and optional actor labels. It omits free-text diagnostics, argument lists and design content. Keep sensitive data out of names and labels. Store required evidence explicitly in versioned records. The release gate does not use this log.
+
+## Storage
+
+Events stay in `$XDG_STATE_HOME/engtrace/activity-v1/` or `$HOME/.local/state/engtrace/activity-v1/`. Set `ENGTRACE_LOG_DIR` to an absolute directory to override the state directory. Keep it outside project and Git trees. The subdirectory name in `data.project` is a hash of the canonical checkout path. A move, a clone or another worktree starts a separate history. Set `ENGTRACE_LOG=off` for sessions that must not record local activity.
+
+The CLI writes one private file per event by atomic rename. It retains up to 256 runs, 256 checks or verifications and 256 other changes per checkout. It trims entries older than 30 days when it next reads or writes that checkout's log. No service runs in the background. Each event has a 96 KiB limit. Long lists show up to 64 entries. `truncated` marks omitted details.
+
+Storage is best effort. A disabled or inaccessible log does not block engineering work. Inspect `data.recording` and `data.invalid`. An empty history cannot prove that no work occurred. The log can be lost or edited and is unsuitable for an audit.

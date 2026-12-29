@@ -1,3 +1,4 @@
+mod activity;
 mod adoption;
 mod bom;
 mod cli;

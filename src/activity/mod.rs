@@ -1,0 +1,202 @@
+//! Observe CLI activity outside the register. Never trust a log as engineering evidence.
+mod disk;
+mod query;
+pub use query::Query;
+
+use crate::error::Result;
+use crate::fields::{names, text};
+use crate::model::{identifier, split_pin};
+use crate::store::Store;
+use disk::Location;
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+use std::path::Path;
+use std::time::Instant;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+const MAX_ITEMS: usize = 64;
+
+pub fn actor_label(s: &str) -> std::result::Result<String, String> {
+    if !s.is_empty()
+        && s.len() <= 64
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"._-".contains(&c))
+    {
+        Ok(s.to_owned())
+    } else {
+        Err("Use an actor label of up to 64 letters, digits, dots, underscores or hyphens".into())
+    }
+}
+
+pub struct Event {
+    location: Location,
+    started: OffsetDateTime,
+    clock: Instant,
+    row: Value,
+}
+
+impl Event {
+    pub fn start(root: &Path, operation: Option<&str>, actor: Option<&str>) -> Self {
+        let started = OffsetDateTime::now_utc();
+        let clock = Instant::now();
+        let location = if operation.is_some()
+            && (operation == Some("init") || root.join(".engtrace/project.json").is_file())
+        {
+            Location::at(root)
+        } else {
+            Location::Off
+        };
+        let configured = std::env::var("ENGTRACE_ACTOR").ok();
+        let actor = actor
+            .or(configured.as_deref())
+            .and_then(|s| actor_label(s).ok());
+        Self {
+            location,
+            started,
+            clock,
+            row: json!({"format":1,"operation":operation,"actor":actor,
+            "time":started.format(&Rfc3339).ok(),"diagnostics":[]}),
+        }
+    }
+
+    pub fn record(&mut self, store: &Store, record: &Value) {
+        let spec = &record["spec"];
+        let key = text(spec, "id");
+        self.row["kind"] = spec["kind"].clone();
+        for field in ["pin", "digest", "state"] {
+            self.row[field] = record[field].clone();
+        }
+        let previous = store.heads.get(key).map(|p| &store.records[p]);
+        if let Some(old) = previous {
+            self.row["base"] = old["pin"].clone();
+        }
+        let hashes = &record["hashes"];
+        let old_hashes = previous.map(|r| &r["hashes"]).unwrap_or(&Value::Null);
+        let all = hashes
+            .as_object()
+            .into_iter()
+            .chain(old_hashes.as_object())
+            .flat_map(|m| m.keys())
+            .collect::<BTreeSet<_>>();
+        let mut files = Vec::new();
+        for path in all {
+            let removed = hashes.get(path).is_none();
+            let relevant = if removed {
+                &previous.unwrap()["spec"]
+            } else {
+                spec
+            };
+            let role = if names(relevant, "outputs").any(|n| n == path) {
+                "output"
+            } else if relevant["read"]["path"] == *path {
+                "read"
+            } else {
+                "source"
+            };
+            let change = if removed {
+                "removed"
+            } else if old_hashes.get(path).is_none() {
+                "added"
+            } else if old_hashes[path] != hashes[path] {
+                "changed"
+            } else {
+                "unchanged"
+            };
+            if change == "unchanged" {
+                continue;
+            }
+            if files.len() == MAX_ITEMS || path.len() > 384 {
+                self.row["truncated"] = json!(true);
+                continue;
+            }
+            files.push(json!({"path":path,"role":role,"change":change}));
+        }
+        self.row["files"] = json!(files);
+    }
+
+    pub fn selection(&mut self, config: Option<&str>, name: Option<&str>) {
+        if let Some(pin) = config.filter(|s| split_pin(s).is_ok() || identifier(s).is_ok()) {
+            self.row["configuration"] = json!(pin);
+        }
+        if let Some(release) = name.filter(|s| identifier(s).is_ok()) {
+            self.row["release"] = json!(release);
+        }
+    }
+
+    fn details(&mut self, data: &Value) {
+        match text(&self.row, "operation") {
+            "approve" | "retire" => {
+                let records = data["records"].as_object().unwrap();
+                self.row["pins"] = json!(records.keys().take(MAX_ITEMS).collect::<Vec<_>>());
+                self.row["digest"] = data["digest"].clone();
+                if records.len() > MAX_ITEMS {
+                    self.row["truncated"] = json!(true);
+                }
+            }
+            "release" | "verify" => {
+                for field in ["configuration", "commit", "digest"] {
+                    if let Some(value) = data.get(field) {
+                        self.row[field] = value.clone();
+                    }
+                }
+            }
+            "check" => {
+                self.row["mode"] = data["mode"].clone();
+                self.row["review_count"] = json!(crate::fields::items(data, "needs_review").len());
+            }
+            _ => (),
+        }
+    }
+
+    pub fn finish(mut self, result: &Result<(Value, Vec<Value>)>) {
+        if !matches!(self.location, Location::Local(_)) {
+            return;
+        }
+        let error;
+        let (outcome, diagnostics) = match result {
+            Ok((data, diagnostics)) => {
+                self.details(data);
+                let outcome = if !diagnostics.is_empty() {
+                    "fail"
+                } else if matches!(text(&self.row, "operation"), "check" | "verify" | "run") {
+                    "pass"
+                } else {
+                    "ok"
+                };
+                (outcome, diagnostics.as_slice())
+            }
+            Err(e) => {
+                error = [json!({"code":e.code})];
+                ("error", &error[..])
+            }
+        };
+        self.row["outcome"] = json!(outcome);
+        self.row["duration_ms"] = json!(self.clock.elapsed().as_millis());
+        self.row["diagnostic_count"] = json!(diagnostics.len());
+        if diagnostics.len() > MAX_ITEMS {
+            self.row["truncated"] = json!(true);
+        }
+        // Messages can echo arguments, user text or program output.
+        let mut rows = Vec::new();
+        for finding in diagnostics.iter().take(MAX_ITEMS) {
+            let mut item = json!({"code":finding["code"]});
+            for key in ["path", "pin", "ref"] {
+                if let Some(value) = finding[key].as_str() {
+                    if value.len() <= 384 {
+                        item[key] = json!(value);
+                    } else {
+                        self.row["truncated"] = json!(true);
+                    }
+                }
+            }
+            rows.push(item);
+        }
+        self.row["diagnostics"] = json!(rows);
+        let group = match text(&self.row, "operation") {
+            "check" | "verify" => "check",
+            "run" => "run",
+            _ => "change",
+        };
+        let _ = self.location.write(&mut self.row, group, self.started);
+    }
+}

@@ -33,11 +33,24 @@ pub fn binary() -> PathBuf {
 impl Project {
     pub fn new() -> Self {
         let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().canonicalize().unwrap().join("project");
+        fs::create_dir(&root).unwrap();
         Self {
-            root: temp.path().canonicalize().unwrap(),
+            root,
             _temp: temp,
             path: None,
         }
+    }
+
+    pub fn logs(&self) -> PathBuf {
+        self._temp.path().join("state")
+    }
+
+    pub fn isolate(&self, command: &mut Command) {
+        command
+            .env("ENGTRACE_LOG_DIR", self.logs())
+            .env_remove("ENGTRACE_LOG")
+            .env_remove("ENGTRACE_ACTOR");
     }
 
     pub fn command(&self) -> Command {
@@ -49,6 +62,7 @@ impl Project {
             }
             None => Command::new(binary()),
         };
+        self.isolate(&mut cmd);
         cmd.current_dir(&self.root).arg("--root").arg(&self.root);
         cmd
     }

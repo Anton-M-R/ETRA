@@ -1,5 +1,6 @@
 //! Engineering Trace record format and project operations.
 
+pub mod activity;
 pub mod bom;
 pub mod checks;
 pub mod electronics;

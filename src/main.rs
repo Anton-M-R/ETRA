@@ -1,6 +1,7 @@
 //! All clients use the same commands and structured diagnostics.
 
 use clap::{Parser, Subcommand, error::ErrorKind};
+use engtrace::activity::{self, Event};
 use engtrace::error::{Error, Result};
 use engtrace::fields::{items, text};
 use engtrace::graph::{Graph, differences};
@@ -23,12 +24,17 @@ struct Cli {
     /// Directory that contains the register.
     #[arg(long, default_value = ".", global = true)]
     root: PathBuf,
+    /// Optional activity label. Filters activity queries. Never proves reviewer identity.
+    #[arg(long, global = true,value_parser=activity::actor_label)]
+    actor: Option<String>,
     #[command(subcommand)]
     command: Action,
 }
 
 #[derive(Subcommand)]
 enum Action {
+    /// Inspect local activity for this checkout, including failed attempts.
+    Activity(activity::Query),
     /// Create an empty register. Existing work keeps its current status.
     Init {
         #[arg(long)]
@@ -170,27 +176,44 @@ enum Action {
     },
 }
 
-fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
-    let root = cli.root.canonicalize()?;
+impl Action {
+    fn operation(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Init { .. } => "init",
+            Self::Save { dry_run: false, .. } => "save",
+            Self::Approve { dry_run: false, .. } => "approve",
+            Self::Retire { dry_run: false, .. } => "retire",
+            Self::Run(_) => "run",
+            Self::Check { .. } => "check",
+            Self::Release { .. } => "release",
+            Self::Verify { .. } => "verify",
+            _ => return None,
+        })
+    }
+}
+
+fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
+    let root = &cli.root;
     match &cli.command {
+        Action::Activity(query) => return Ok((query.read(root, cli.actor.as_deref())?, vec![])),
         Action::Init {
             name,
             control,
             ignore,
-        } => return Ok((store::init(&root, name, control, ignore)?, vec![])),
+        } => return Ok((store::init(root, name, control, ignore)?, vec![])),
         Action::Schema { kind } => return Ok((schema(kind.as_deref())?, vec![])),
         Action::Kicad { file } => {
             return Ok((
-                kicad::positions(&std::fs::read(sources::path(&root, file)?)?)?,
+                kicad::positions(&std::fs::read(sources::path(root, file)?)?)?,
                 vec![],
             ));
         }
         _ => (),
     }
-    let store = Store::load(&root)?;
+    let store = Store::load(root)?;
     let mut diagnostics = Vec::new();
     let data = match &cli.command {
-        Action::Init { .. } | Action::Schema { .. } | Action::Kicad { .. } => unreachable!(),
+        Action::Init { .. } | Action::Schema { .. } | Action::Kicad { .. } | Action::Activity(_) => unreachable!(),
         Action::Save {
             file,
             reviewed_by,
@@ -204,7 +227,9 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
             } else {
                 std::fs::read(file)?
             };
-            store.save(parse(&raw)?, reviewed_by.as_deref(), None, clarification.as_deref(), *dry_run)?
+            let record=store.save(parse(&raw)?, reviewed_by.as_deref(), None, clarification.as_deref(), *dry_run)?;
+            event.record(&store,&record);
+            record
         }
         Action::Approve { pins, reviewed_by, dry_run } => store.review(pins, store::Review::Approve(reviewed_by), *dry_run)?,
         Action::Retire { pins, reason, dry_run } => store.review(pins, store::Review::Retire(reason), *dry_run)?,
@@ -250,12 +275,17 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
             Graph::new(&store, config.as_deref())?.query("graph", key.as_deref())?
         }
         Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
-        Action::Run(run) => return run.execute(&store),
+        Action::Run(run) => {
+            let result=run.execute(&store)?;
+            event.record(&store,&result.0);
+            return Ok(result);
+        }
         Action::Check {
             config,
             base,
             incremental,
         } => {
+            event.selection(config.as_deref().and_then(|key|store.resolve(key).ok()).as_deref(),None);
             let (mut report, mut findings) = engtrace::checks::check(&store, config.as_deref())?;
             if let Some(base) = base {
                 engtrace::repository::history(
@@ -271,8 +301,14 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
         Action::Matrix { config } => {
             engtrace::checks::check(&store, Some(config))?.0["matrix"].take()
         }
-        Action::Release{name,config,base}=>return engtrace::releases::release(&store,name,config,base.as_deref()),
-        Action::Verify{name}=>return engtrace::releases::verify(&store,name),
+        Action::Release{name,config,base}=>{
+            event.selection(Some(config),Some(name));
+            return engtrace::releases::release(&store,name,config,base.as_deref());
+        }
+        Action::Verify{name}=>{
+            event.selection(None,Some(name));
+            return engtrace::releases::verify(&store,name);
+        }
         Action::Releases=>Value::Array(store.releases.values().map(|r|json!({"name":r["name"],"configuration":r["configuration"],"commit":r["commit"]})).collect()),
         Action::Bom{release:Some(name),..}=>{
             let (mut baseline,diagnostics)=engtrace::releases::verify(&store,name)?;
@@ -336,7 +372,7 @@ fn output(code: u8, bytes: &[u8]) -> ExitCode {
 }
 
 fn main() -> ExitCode {
-    let cli = match Cli::try_parse() {
+    let mut cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
             return output(0, e.to_string().as_bytes());
@@ -349,7 +385,14 @@ fn main() -> ExitCode {
             );
         }
     };
-    match run(&cli) {
+    cli.root = match cli.root.canonicalize() {
+        Ok(path) => path,
+        Err(e) => return reply(2, Value::Null, vec![Error::from(e).diagnostic()]),
+    };
+    let mut event = Event::start(&cli.root, cli.command.operation(), cli.actor.as_deref());
+    let result = run(&cli, &mut event);
+    event.finish(&result);
+    match result {
         Ok((data, _)) if matches!(cli.command, Action::Graph { dot: true, .. }) => {
             output(0, dot(&data).as_bytes())
         }

@@ -100,6 +100,10 @@ See [integration and recovery](docs/integration.md) for a protected job, increme
 
 Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means the request succeeded. Exit 1 indicates findings. Exit 2 indicates bad input or an operation that could not complete. Help, version and successful `graph --dot` output are plain text. Use `engtrace --help` for commands and `engtrace schema` for record fields.
 
+## Inspect a work session
+
+Run `engtrace activity --since 4h` in the project. Set `ENGTRACE_ACTOR` to a short label for an agent or person. Use `--actor LABEL` to filter the history. See [local activity](docs/activity.md) for file changes, decision links, privacy and retention. Activity stays outside Git. Set `ENGTRACE_LOG=off` to disable it.
+
 ## Limits
 
 A trace check finds inconsistencies in recorded work. It cannot prove that a requirement is necessary, that a named reviewer approved it or that hardware works. Inspect the rationale, assumptions, conditions and actual results. Git permissions and independent review protect the policy and history. Use a protected integration job with a trusted installation of the tool. Files outside declared coverage and dependencies that nobody recorded can escape detection.
