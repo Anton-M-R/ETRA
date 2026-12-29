@@ -31,12 +31,14 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 | `protocol`, `purpose`, `configuration` | Structured errors, graph direction, role groups, reasons, decisions, scope, joint checks, contradictions and limited clarifications |
 | `electronics`, `kicad` | Exported nets, pins, excluded positions, units, tolerances, coupled limits and schematic revisions |
 | `bom`, `release`, `migration` | Variants, stock, price history, build deviations, compatibility, incomplete bills, Git bytes and recovery in another clone |
-| `reviews`, `runner` | Exact draft approvals, retirement, changed inputs, nonzero exits, unavailable tools and timeouts |
+| `reviews`, `runner`, `retests` | Exact draft approvals, retirement, changed inputs, nonzero exits, unavailable tools, timeouts and repeat tests across variants |
 | `standalone`, `variants`, `examples` | Independent installations, two compiled implementations, shared interfaces, unallocated needs and missing physical designs |
 
 The [format 1 fixture](../tests/fixtures/python-v1.json) contains synthetic files and a released bill from the first writer. The test reconstructs the original Git commit. It checks every record digest, appends the expected revision and verifies the old release after a source edit. The [format 2 fixture](../tests/fixtures/format-2.json) has a fabricated spacer without a design link in the bill. Its original release still verifies. A new release must include that link or explain the omission.
 
 The [format 3 fixture](../tests/fixtures/format-3.json) leaves a critical resistor unpopulated. Its old bill verifies. A new release must explain the omission. The test checks that the new bill distinguishes this resistor from a mounting hole excluded from purchasing.
+
+The [format 4 fixture](../tests/fixtures/format-4.json) renumbers a drawing after a failed measurement. The test recovers the historical bill, reports the contradiction and rejects a new release. It also checks that a changed bill with a new digest cannot pass reconstruction.
 
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 

@@ -36,6 +36,64 @@ fn repeats_procedure(store: &Store, failed: &str, later: &str) -> bool {
                     && a["hashes"] == b["hashes"])))
 }
 
+/// A new number for the same native files is not an independent design.
+/// Distinct objects in a shared parameter file can still be independent.
+fn same_binding(store: &Store, old: &str, new: &str) -> bool {
+    let hashes = &store.records[old]["hashes"];
+    hashes.as_object().is_some_and(|files| !files.is_empty())
+        && store.specs[old]["kind"] == store.specs[new]["kind"]
+        && store.specs[old]["read"] == store.specs[new]["read"]
+        && hashes == &store.records[new]["hashes"]
+}
+
+/// Follow a disassembled unit to the first retained designs on each branch.
+/// A shared member unrelated to this requirement does not carry the failure.
+fn assembly_subjects(
+    store: &Store,
+    inputs: &Edges,
+    old: &str,
+    design: &Pins,
+    targets: &Pins,
+    retained: &impl Fn(&str) -> Pins,
+) -> Pins {
+    let mut subjects = Pins::new();
+    let mut pending = vec![old];
+    let mut seen = BTreeSet::new();
+    while let Some(assembly) = pending.pop() {
+        if !seen.insert(assembly) {
+            continue;
+        }
+        for part in &inputs[assembly] {
+            let kind = text(&store.specs[part], "kind");
+            if !DESIGNS.contains(&kind) {
+                continue;
+            }
+            let members = retained(part);
+            if kind == "assembly" && members.is_empty() {
+                pending.push(part);
+            }
+            for member in members {
+                if walk(inputs, [member.as_str()]).is_disjoint(targets) {
+                    continue;
+                }
+                // Repeat on the current assembly, or the member if it stands alone.
+                let mut parents = design
+                    .iter()
+                    .filter(|p| {
+                        store.specs[*p]["kind"] == "assembly" && inputs[*p].contains(&member)
+                    })
+                    .peekable();
+                if parents.peek().is_none() {
+                    subjects.insert(member);
+                } else {
+                    subjects.extend(parents.cloned());
+                }
+            }
+        }
+    }
+    subjects
+}
+
 /// A failure follows the affected work forward, including reissued assemblies.
 /// A trial of a later draft does not disqualify an earlier selection.
 pub(crate) fn adverse(
@@ -54,6 +112,16 @@ pub(crate) fn adverse(
             .copied()
             .filter(|p| revision(p) >= revision(pin))
     };
+    let retained = |old: &str| -> Pins {
+        if by_id.contains_key(id(old)) {
+            return active(old).into_iter().cloned().collect();
+        }
+        design
+            .iter()
+            .filter(|p| same_binding(store, old, p))
+            .cloned()
+            .collect()
+    };
     let mut findings = Vec::new();
     'results: for (pin, result) in &store.specs {
         if result["kind"] != "evidence"
@@ -71,30 +139,17 @@ pub(crate) fn adverse(
         }
         let mut subjects = Pins::new();
         for old in names(result, "subjects") {
-            if let Some(current) = active(old) {
-                subjects.insert(current.clone());
-            } else if by_id.contains_key(id(old)) || store.records[old]["state"] == "draft" {
-                // This was an experiment with a later or unselected draft.
+            if by_id.contains_key(id(old)) && active(old).is_none() {
+                // This experiment used a later revision than the selection.
                 continue 'results;
-            } else if store.specs[old]["kind"] == "assembly" {
-                // A new assembly number can still use the same implementation.
-                // A common part unrelated to this requirement is insufficient.
-                let retained: Pins = inputs[old]
-                    .iter()
-                    .filter(|p| DESIGNS.contains(&text(&store.specs[*p], "kind")))
-                    .filter_map(|p| active(p))
-                    .filter(|p| !walk(inputs, [p.as_str()]).is_disjoint(&targets))
-                    .cloned()
-                    .collect();
-                subjects.extend(
-                    design
-                        .iter()
-                        .filter(|p| {
-                            store.specs[*p]["kind"] == "assembly"
-                                && !inputs[*p].is_disjoint(&retained)
-                        })
-                        .cloned(),
-                );
+            }
+            let current = retained(old);
+            if current.is_empty() && store.specs[old]["kind"] == "assembly" {
+                subjects.extend(assembly_subjects(
+                    store, inputs, old, &design, &targets, &retained,
+                ));
+            } else {
+                subjects.extend(current);
             }
         }
         if subjects.is_empty() {

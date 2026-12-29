@@ -124,11 +124,15 @@ For `measurement` or `inspection`, use `save` to record `evidence`. Give the tes
 
 A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Reissuing the assembly leaves the failure open. A trial of a later draft does not disqualify an earlier selection.
 
-If one subject of a joint test leaves the design, a failure still applies to the remaining subjects and targets. A new assembly ID can inherit the failure through a shared direct member that implements the tested requirement. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding. Keep IDs stable across revisions. The tool cannot infer that two independently numbered designs represent the same hardware.
+If you replace one subject of a joint test, the failure still applies to the remaining subjects and targets. This includes a test on drafts. If you split an assembly, the check follows its members that implement the tested requirement. Repeat the test on their new assemblies or on the members you select directly. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding.
+
+Keep IDs stable across revisions. If you renumber a design of the same kind with identical file paths, hashes and source selection, the gate still detects the failure. It cannot infer identity across a change to both the ID and the source. Check these changes during review.
 
 Investigate the discrepancy. Repeat the test against the current subjects and requirements. Keep the test ID and mode. Normally, use the same result ID and the current `base`. Review the new result. A passing draft or a pass on another design cannot clear the failure. If a local command failed, repeat it with `run`. To correct a command or change a directly bound check script, revise the test first and record the reason. Use the new test pin for the repeat.
 
-Use a distinct result ID for each procedure. If two procedures already share one ID, give the repeat its own ID and link the exact failed result. Use `run --retest bench@1` or include `"retests":["bench@1"]` in a report. Repeat the flag for multiple failures. Select the reviewed repeat in the configuration's `evidence`. The link preserves the earlier digest without making the failed input part of the current design. The same test, subject and target checks still apply. If the unused failure remains a working head, retire it after review.
+Use a distinct result ID for each procedure and variant. If two variants share a failed result, repeat the test separately on each variant. Give each repeat its own ID and link the exact failed result. Pass `--retest bench@1` to `run` or include `"retests":["bench@1"]` in a report. Repeat the flag for multiple failures. Select the reviewed repeat in that configuration's `evidence`. Use the same method to separate procedures that shared a result ID.
+
+The link preserves the earlier digest without making the failed input part of the current design. The same test, subject and target checks still apply. If the unused failure remains a working head, retire it after review.
 
 The graph shows a `retest` link when the configuration depends on a corrective report outside its evidence list. The release includes the report and its inputs. Changing the report invalidates that resolution. Only explicitly selected passes earn credit in the matrix. The [activity log](activity.md) can show a successful rerun before a reviewer accepts it.
 

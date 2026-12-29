@@ -1,6 +1,6 @@
 //! Rebuild a baseline from the Git object database, including the selected BOM.
 
-use crate::checks::check;
+use crate::checks::{check, check_graph};
 use crate::error::{Error, Result, ensure};
 use crate::fields::{items, names, text};
 use crate::graph::{Graph, Pins};
@@ -95,15 +95,26 @@ fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value,
     let mut blobs = tree.blobs()?;
     tree.restore(&mut blobs, temp.path(), tree.register())?;
     let mut archived = Store::load(temp.path())?;
-    let pins = Graph::new(&archived, Some(config))?.active;
-    let paths = files(&archived, tree, &pins);
-    tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
     if format == 1 {
         // Early records predate input fingerprints. Only an immutable source commit
         // can supply their context. They cannot pass the current release gate.
         archived.unbound.clear();
     }
-    let (report, mut findings) = check(&archived, Some(config))?;
+    let mut graph = Graph::new(&archived, Some(config))?;
+    let paths = files(&archived, tree, &graph.active);
+    tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
+    let (mut report, mut findings) = check_graph(&graph, vec![])?;
+    let mut conflicts = Vec::new();
+    if findings.iter().any(|d| d["code"] == "conflicting-evidence") {
+        // An older writer could miss a contradiction. Keep it as a blocking
+        // finding, but reconstruct the original matrix for an exact comparison.
+        conflicts = findings
+            .into_iter()
+            .filter(|d| d["code"] == "conflicting-evidence")
+            .collect();
+        graph.adverse.retain(|a| a.retest.is_some());
+        (report, findings) = check_graph(&graph, vec![])?;
+    }
     // Older releases did not bind each fabricated design to a BOM line.
     // Reproduce their original bills, without qualifying them for a new release.
     if format < 3 {
@@ -113,11 +124,12 @@ fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value,
         findings.retain(|d| d["code"] != "critical-omission");
     }
     if !findings.is_empty() {
+        findings.extend(conflicts);
         return Ok((Value::Null, findings));
     }
     Ok((
         manifest(&archived, tree, name, config, &report, format)?,
-        Vec::new(),
+        conflicts,
     ))
 }
 
@@ -203,7 +215,7 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         "Expected an exact Git commit"
     );
     let (mut expected, findings) = rebuild(&tree, name, text(result, "configuration"), format)?;
-    if !findings.is_empty() {
+    if expected.is_null() {
         return Ok((Value::Null, findings));
     }
     if format == 1

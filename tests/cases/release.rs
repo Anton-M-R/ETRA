@@ -40,7 +40,7 @@ fn reselect(p: &Project, config: Value, changes: Value) {
 }
 
 /// Compute the digest that the original writer stores in a release manifest.
-fn seal(manifest: &Value) -> String {
+pub(super) fn seal(manifest: &Value) -> String {
     format!("{:x}", Sha256::digest(python_json(manifest)))
 }
 

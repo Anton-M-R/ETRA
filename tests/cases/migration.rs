@@ -166,3 +166,34 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     assert_eq!(&p.ok(&["bom", "--release", "documented"]), bill);
     assert_eq!(p.ok(&["verify", "socket"]), *release);
 }
+
+#[test]
+fn a_contradicted_baseline_is_recoverable_without_qualifying_the_design() {
+    // At 0338229 a new ID for the same drawing concealed a failed measurement.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-4.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    let file = ".engtrace/releases/door.json";
+    p.write(file, release.to_string());
+    let check = p.fail(&["verify", "door"], 1);
+    assert!(codes(&check).contains("conflicting-evidence"));
+    assert_eq!(check["data"], *release);
+    let bill = p.fail(&["bom", "--release", "door"], 1);
+    assert_eq!(bill["data"], release["bom"]);
+    assert_eq!(bill["diagnostics"], check["diagnostics"]);
+    assert_eq!(
+        p.fail(&["release", "again", "kit@1"], 1)["data"],
+        Value::Null
+    );
+    assert!(!p.root.join(".engtrace/releases/again.json").exists());
+
+    let mut forged = release.clone();
+    forged.as_object_mut().unwrap().remove("digest");
+    forged["bom"]["totals"] = json!([]);
+    forged["digest"] = super::release::seal(&forged).into();
+    p.write(file, forged.to_string());
+    let rejected = p.fail(&["bom", "--release", "door"], 2);
+    assert!(codes(&rejected).contains("modified"));
+    assert!(rejected["data"].is_null());
+}

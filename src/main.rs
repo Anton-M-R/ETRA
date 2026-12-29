@@ -359,7 +359,10 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         } => {
             let (mut baseline, diagnostics) = engtrace::releases::verify(&store, name)?;
             if !diagnostics.is_empty() {
-                return Ok((Value::Null, diagnostics));
+                return Ok((
+                    baseline.get_mut("bom").map(Value::take).unwrap_or_default(),
+                    diagnostics,
+                ));
             }
             if baseline["bom"].is_null() {
                 return Err(Error::invalid("This configuration has no BOM"));

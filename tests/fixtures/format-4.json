@@ -1,0 +1,315 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "fixture/**"
+      ],
+      "format": 1,
+      "name": "Door stop"
+    },
+    ".engtrace/records/blank/000000001.json": {
+      "digest": "a97db8c1aea47fc5ec5bb0b55462b0d5af758d574893401a649dea3a2eb73158",
+      "hashes": {},
+      "inputs": {},
+      "pin": "blank@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "id": "blank",
+        "kind": "part",
+        "sku": "B",
+        "title": "Block"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/block/000000001.json": {
+      "digest": "7c0509619dfe4e058200a3a2e7c31e2db124351df61f8165ed6e58a9561cd98f",
+      "hashes": {
+        "fixture/part.scad": "e0461f112b7c8ce11483e8107ddf8c12a4022e92bb99b5ff06905143b4d42f70"
+      },
+      "inputs": {
+        "close@1": "62033f17134dfa889e72fffea21bca052ced951f9d34e8b74ef107461da37ef3"
+      },
+      "pin": "block@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "constraints": [
+          "Use datum"
+        ],
+        "goal": "Limit travel",
+        "id": "block",
+        "kind": "mechanical",
+        "sources": [
+          "fixture/part.scad"
+        ],
+        "title": "Block",
+        "uses": [
+          "close@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/close/000000001.json": {
+      "digest": "62033f17134dfa889e72fffea21bca052ced951f9d34e8b74ef107461da37ef3",
+      "hashes": {},
+      "inputs": {},
+      "pin": "close@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Latched",
+        "criterion": "Gap less than 1 mm",
+        "id": "close",
+        "kind": "need",
+        "origin": "Fixture",
+        "title": "Close the door",
+        "verification": "measurement"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/gap/000000001.json": {
+      "digest": "c31144f0fb2c10c39bee560a4b5ef3d2932e12750f2711eab163847ad372ccc1",
+      "hashes": {},
+      "inputs": {
+        "close@1": "62033f17134dfa889e72fffea21bca052ced951f9d34e8b74ef107461da37ef3"
+      },
+      "pin": "gap@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Latched",
+        "id": "gap",
+        "kind": "test",
+        "method": "Gauge",
+        "mode": "measurement",
+        "title": "Measure the gap",
+        "uses": [
+          "close@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "1ccb648a413ca8b0ed255f2a9c6c104e9d900169668cadb174e9051abb371f23",
+      "hashes": {},
+      "inputs": {
+        "parts@1": "cf731ec28fcad4ffbc55cda993865bee7d944a4833181d18dc52e541583bea77",
+        "reading@1": "632f869c0dd4b8c83b4fb7153528197ff4232ed34223899cf65bc1faa7f80553"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "evidence": [
+          "reading@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "parts@1"
+        ],
+        "title": "Kit",
+        "variant": "a"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/parts/000000001.json": {
+      "digest": "cf731ec28fcad4ffbc55cda993865bee7d944a4833181d18dc52e541583bea77",
+      "hashes": {},
+      "inputs": {
+        "blank@1": "a97db8c1aea47fc5ec5bb0b55462b0d5af758d574893401a649dea3a2eb73158",
+        "block@1": "7c0509619dfe4e058200a3a2e7c31e2db124351df61f8165ed6e58a9561cd98f"
+      },
+      "pin": "parts@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "id": "parts",
+        "kind": "bom",
+        "lines": [
+          {
+            "design": "block@1",
+            "item": "blank@1",
+            "slot": "stop"
+          }
+        ],
+        "title": "Stop parts",
+        "uses": [
+          "block@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/probe/000000001.json": {
+      "digest": "c5144e52f5844aa9c0fea2db741d0e82d38406b07009df70a00272f7aba4b62f",
+      "hashes": {
+        "fixture/test.txt": "704dd5a004f4025faa77ff47b266451b9e7d4e27e927d3d9b21cbc3711ad55aa"
+      },
+      "inputs": {
+        "gap@1": "c31144f0fb2c10c39bee560a4b5ef3d2932e12750f2711eab163847ad372ccc1",
+        "stop@1": "e9691512b5f3e81a285de7db8a78e012426b3a6dd9b373fcaccfd0acb0d9141c"
+      },
+      "pin": "probe@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Latched",
+        "id": "probe",
+        "kind": "evidence",
+        "observed": "1.2 mm",
+        "outcome": "fail",
+        "sources": [
+          "fixture/test.txt"
+        ],
+        "subjects": [
+          "stop@1"
+        ],
+        "test": "gap@1",
+        "title": "Gap"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/reading/000000001.json": {
+      "digest": "632f869c0dd4b8c83b4fb7153528197ff4232ed34223899cf65bc1faa7f80553",
+      "hashes": {
+        "fixture/new.txt": "c45e123a24f8eebccc1450de0739e1a4bea19cb193570e675414d14377343ca2"
+      },
+      "inputs": {
+        "block@1": "7c0509619dfe4e058200a3a2e7c31e2db124351df61f8165ed6e58a9561cd98f",
+        "gap@1": "c31144f0fb2c10c39bee560a4b5ef3d2932e12750f2711eab163847ad372ccc1"
+      },
+      "pin": "reading@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "conditions": "Latched",
+        "id": "reading",
+        "kind": "evidence",
+        "observed": "0.5 mm",
+        "outcome": "pass",
+        "sources": [
+          "fixture/new.txt"
+        ],
+        "subjects": [
+          "block@1"
+        ],
+        "test": "gap@1",
+        "title": "New probe"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/stop/000000001.json": {
+      "digest": "e9691512b5f3e81a285de7db8a78e012426b3a6dd9b373fcaccfd0acb0d9141c",
+      "hashes": {
+        "fixture/part.scad": "e0461f112b7c8ce11483e8107ddf8c12a4022e92bb99b5ff06905143b4d42f70"
+      },
+      "inputs": {
+        "close@1": "62033f17134dfa889e72fffea21bca052ced951f9d34e8b74ef107461da37ef3"
+      },
+      "pin": "stop@1",
+      "previous": null,
+      "reviewer": "tester",
+      "spec": {
+        "constraints": [
+          "Use datum"
+        ],
+        "goal": "Limit travel",
+        "id": "stop",
+        "kind": "mechanical",
+        "sources": [
+          "fixture/part.scad"
+        ],
+        "title": "Stop",
+        "uses": [
+          "close@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "fixture/new.txt": "0.5 mm\n",
+    "fixture/part.scad": "cube([8, 3, 5]);\n",
+    "fixture/test.txt": "1.2 mm\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": {
+      "bom": "parts@1",
+      "configuration": "kit@1",
+      "estimated": true,
+      "installed_cost": {},
+      "lines": [
+        {
+          "design": "block@1",
+          "item": "blank@1",
+          "origin": null,
+          "path": "stop",
+          "quantity": 1,
+          "role": "Block",
+          "sku": "B",
+          "source": "parts@1"
+        }
+      ],
+      "native_omissions": [],
+      "omissions": [],
+      "purchase_cost": {},
+      "stock": null,
+      "totals": [
+        {
+          "installed": 1,
+          "item": "blank@1",
+          "on_hand": null,
+          "pack": 1,
+          "sku": "B",
+          "to_buy": 1
+        }
+      ],
+      "unpriced": [
+        "blank@1"
+      ],
+      "variant": "a"
+    },
+    "commit": "d3ab551d8aca03325cff7a4c135e42f28d734edf",
+    "configuration": "kit@1",
+    "digest": "cc7909405fdedad48c5880bc5a46fe7d0e8e5ae646bb07c3b9aa1575e3840da5",
+    "format": 4,
+    "matrix": [
+      {
+        "criterion": "Gap less than 1 mm",
+        "fit_subjects": [],
+        "passes": [
+          "reading@1"
+        ],
+        "requirement": "close@1",
+        "title": "Close the door",
+        "verification": "measurement"
+      }
+    ],
+    "name": "door",
+    "native": {
+      "fixture/new.txt": "4d244b128775290317bdd0a85baf33fb7e448e13",
+      "fixture/part.scad": "e12b582f30b7a0ad57115c511e3b01dcc41e0aa9"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "c0df32b29d13a2be2024219f36dff488c72d2910",
+    "records": {
+      "blank@1": "a97db8c1aea47fc5ec5bb0b55462b0d5af758d574893401a649dea3a2eb73158",
+      "block@1": "7c0509619dfe4e058200a3a2e7c31e2db124351df61f8165ed6e58a9561cd98f",
+      "close@1": "62033f17134dfa889e72fffea21bca052ced951f9d34e8b74ef107461da37ef3",
+      "gap@1": "c31144f0fb2c10c39bee560a4b5ef3d2932e12750f2711eab163847ad372ccc1",
+      "kit@1": "1ccb648a413ca8b0ed255f2a9c6c104e9d900169668cadb174e9051abb371f23",
+      "parts@1": "cf731ec28fcad4ffbc55cda993865bee7d944a4833181d18dc52e541583bea77",
+      "reading@1": "632f869c0dd4b8c83b4fb7153528197ff4232ed34223899cf65bc1faa7f80553"
+    },
+    "reviews": {
+      "blank@1": "tester",
+      "block@1": "tester",
+      "close@1": "tester",
+      "gap@1": "tester",
+      "kit@1": "tester",
+      "parts@1": "tester",
+      "reading@1": "tester"
+    }
+  }
+}

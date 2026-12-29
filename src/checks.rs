@@ -201,8 +201,13 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
     } else {
         Graph::working(store, &mut out)?
     };
+    check_graph(&graph, out)
+}
+
+pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, Vec<Value>)> {
+    let store = graph.store;
     let heads = store.working_heads().cloned().collect::<Pins>();
-    let active = if config.is_none() {
+    let active = if graph.config.is_none() {
         // A build or stock count describes the past. It must not reactivate retired designs.
         let current = heads
             .iter()
@@ -236,8 +241,8 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
     if heads.is_empty() {
         out.push(json!({"code":"empty","message":"No records"}));
     }
-    out.extend(electronics::check(&graph, &active, config.is_some())?);
-    purposes(&graph, &active, &mut out);
+    out.extend(electronics::check(graph, &active, graph.config.is_some())?);
+    purposes(graph, &active, &mut out);
     let mut drafts = Vec::new();
     let mut assumptions = Vec::new();
     for pin in &active {
@@ -247,10 +252,10 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
         if graph.spec(pin)["kind"] == "assumption" {
             assumptions.push(graph.node(pin));
         }
-        inspect(&graph, pin, &mut out);
+        inspect(graph, pin, &mut out);
     }
     let mut other_edits = Vec::new();
-    sources_current(&graph, &active, &mut other_edits, &mut out)?;
+    sources_current(graph, &active, &mut other_edits, &mut out)?;
     let dirty = out.iter().filter_map(|row| row["pin"].as_str());
     let mut review = walk(&graph.consumers, dirty);
     review.retain(|p| active.contains(p));
@@ -265,7 +270,7 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
     }
     let mut matrix = Vec::new();
     let mode = if let Some(config) = &graph.config {
-        matrix = evidence::evaluate(&graph, config, &mut review, &mut out);
+        matrix = evidence::evaluate(graph, config, &mut review, &mut out);
         review.extend(
             out.iter()
                 .filter_map(|row| row["pin"].as_str())
