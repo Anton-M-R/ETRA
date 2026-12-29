@@ -346,12 +346,7 @@ fn require_measurement(p: &Project, current: &str, subjects: Value) {
     p.ok(&["retire", "reading@1", "--reason", "Stop the first trial"]);
     p.commit("Use a replacement without a new measurement");
     let r = p.fail(&["release", "unchecked", "kit@2"], 1);
-    let issue = r["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|d| d["code"] == "conflicting-evidence")
-        .unwrap();
+    let issue = conflict(&r);
     assert!(strings(&issue["subjects"]).contains(current));
     let rows = p.ok(&["matrix", "kit"]);
     let sample = rows
@@ -431,6 +426,11 @@ fn testing_a_later_draft_with_a_shared_board_does_not_invalidate_the_earlier_ass
 fn retests_cover_all_remaining_subjects_and_targets_in_the_same_selection() {
     let p = bench();
     let check = ["check", "--config", "kit"];
+    let rejected = |reason: &str| {
+        let report = p.fail(&check, 1);
+        let issue = conflict(&report);
+        assert_eq!(issue["rejected_retests"][0]["reason"], reason);
+    };
     let pair = json!(["board@1", "cover@1"]);
     bench_failure(&p, pair.clone());
     p.write("reports/sample.txt", "Measured 0.50");
@@ -438,7 +438,7 @@ fn retests_cover_all_remaining_subjects_and_targets_in_the_same_selection() {
         "reading",
         json!({"outcome":"pass","observed":"0.50","subjects":["board@1"]}),
     );
-    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+    rejected("missing-subject");
     p.save(
         "other",
         "assembly",
@@ -449,10 +449,10 @@ fn retests_cover_all_remaining_subjects_and_targets_in_the_same_selection() {
         "reading",
         json!({"subjects":["board@1","cover@1","other@1"]}),
     );
-    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+    rejected("outside-design");
     p.revise("bench", json!({"uses":["seat@1"]}));
     p.revise("reading", json!({"test":"bench@2","subjects":pair}));
-    assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+    rejected("missing-target");
     p.revise("bench", json!({"uses":["sample@1"]}));
     p.revise("reading", json!({"test":"bench@3"}));
     p.ok(&check);

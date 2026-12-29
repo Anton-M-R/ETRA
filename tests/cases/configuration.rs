@@ -453,6 +453,10 @@ fn a_draft_pass_cannot_clear_a_failed_repeat_until_review() {
     p.commit("Add an unreviewed repeat");
     let rejected = p.fail(&["release", "early", "unit@1"], 1);
     assert!(codes(&rejected).contains("conflicting-evidence"));
+    assert_eq!(
+        rejected["diagnostics"][0]["rejected_retests"],
+        json!([{"pin":"repeat@2","reason":"draft"}])
+    );
     assert_eq!(p.ok(&["matrix", "unit"])[0]["passes"], json!([]));
     p.ok(&["approve", "repeat@2", "--reviewed-by", "tester"]);
     p.commit("Review the resolution");
@@ -496,13 +500,12 @@ fn reusing_a_result_id_does_not_replace_a_failed_measurement_with_a_different_te
     p.write("design/reset.log", "Ideal code gives all levels");
     p.revise("reset", json!({"test":"bench@2","conditions":"Cold start"}));
     let blocked = p.fail(CHECK, 1);
-    let issue = blocked["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|d| d["code"] == "conflicting-evidence")
-        .unwrap();
+    let issue = conflict(&blocked);
     assert_eq!(issue["pin"], "reset@1");
+    assert_eq!(
+        issue["rejected_retests"],
+        json!([{"pin":"reset@3","reason":"test-changed"}])
+    );
     assert_eq!(issue["test"], "bench@1");
     assert!(issue["message"].as_str().unwrap().contains("reset"));
     assert_eq!(blocked["data"]["matrix"][0]["passes"], json!([]));
@@ -571,6 +574,11 @@ fn an_explicit_repeat_can_separate_two_procedures_that_shared_one_result_id() {
     assert!(release["records"]["startup@1"].is_string());
     assert!(release["records"].get("bench@1").is_none());
     p.write("reports/reset.txt", "Changed after review");
-    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    let stale = p.fail(CHECK, 1);
+    let issue = conflict(&stale);
+    assert_eq!(
+        issue["rejected_retests"][0],
+        json!({"pin":"startup@1","reason":"stale"})
+    );
     assert_eq!(p.ok(&["verify", "separate"]), release);
 }

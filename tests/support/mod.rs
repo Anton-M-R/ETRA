@@ -239,6 +239,15 @@ pub fn codes(reply: &Value) -> BTreeSet<&str> {
         .collect()
 }
 
+pub fn conflict(reply: &Value) -> &Value {
+    reply["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "conflicting-evidence")
+        .unwrap_or_else(|| panic!("Expected a conflict in {}", reply["diagnostics"]))
+}
+
 pub fn strings(array: &Value) -> BTreeSet<&str> {
     array
         .as_array()

@@ -136,6 +136,15 @@ Keep IDs stable across revisions. If you renumber a design of the same kind with
 
 Investigate the discrepancy. Repeat the test against the current subjects and requirements. Keep the test ID and mode. Normally, use the same result ID and the current `base`. Review the new result. A passing draft or a pass on another design cannot clear the failure. If a local command failed, repeat it with `run`. To correct a command or change a directly bound check script, revise the test first and record the reason. Use the new test pin for the repeat.
 
+If a repeat does not clear a finding, inspect `rejected_retests`. Each candidate has a pin and the first reason it did not qualify.
+
+| Reason | Next check |
+| --- | --- |
+| `draft`, `superseded`, `not-passing`, `stale` | Check the current reviewed result and its inputs. |
+| `missing-subject`, `outside-design`, `missing-target` | Compare the tested parts and requirements with `subjects` and `targets` in the finding. |
+| `test-changed`, `run-required` | Keep the test ID and mode. Repeat an executed test with `run`. |
+| `command-changed`, `driver-changed` | Compare the arguments and input hashes with `diff`. Use a reviewed test revision for a different command, even when only a variant path changed. This reopens other results that used the earlier procedure. |
+
 Use a distinct result ID for each procedure and variant. If two variants share a failed result, repeat the test separately on each variant. Give each repeat its own ID and link the exact failed result. Pass `--retest bench@1` to `run` or include `"retests":["bench@1"]` in a report. Repeat the flag for multiple failures. Select the reviewed repeat in that configuration's `evidence`. Use the same method to separate procedures that shared a result ID.
 
 The link preserves the earlier digest without making the failed input part of the current design. The same test, subject and target checks still apply. If the unused failure remains a working head, retire it after review.

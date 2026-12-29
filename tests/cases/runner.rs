@@ -334,7 +334,7 @@ fn a_different_command_cannot_clear_a_failed_run_under_the_same_test_pin() {
         json!({"sources":["review.log"],"observed":"Looks correct"}),
     );
     p.revise("target", json!({"evidence":["observed@3"]}));
-    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    rejected_repeat(&p, "observed@3", "run-required");
 
     p.write("design/check.sh", "grep -q 'return 1' design/line.c\n");
     p.revise(
@@ -378,7 +378,7 @@ fn replacing_a_direct_check_script_does_not_repeat_the_old_procedure() {
             "variant":"one","roots":["app@1"],"evidence":["observed@2"]
         }),
     );
-    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    rejected_repeat(&p, "observed@2", "driver-changed");
 }
 
 #[test]
@@ -485,4 +485,86 @@ fn diff_distinguishes_two_successful_processes_with_the_same_observation() {
         );
     }
     assert_eq!(change.as_object().unwrap().len(), 3);
+}
+
+fn rejected_repeat(p: &Project, repeat: &str, reason: &str) {
+    let report = p.fail(CHECK, 1);
+    let issue = conflict(&report);
+    assert_eq!(
+        issue["rejected_retests"],
+        json!([{"pin":repeat,"reason":reason}])
+    );
+}
+
+#[test]
+fn an_argument_for_another_variant_needs_a_reviewed_test_revision() {
+    let p = line();
+    for (name, value) in [("left", 0), ("right", 1)] {
+        let path = format!("design/{name}.c");
+        p.write(&path, format!("int line(void) {{return {value};}}"));
+        p.save(
+            name,
+            "software",
+            "Variant",
+            json!({"uses":["line@1"],"sources":[path]}),
+        );
+    }
+    let trial = |name: &str, test: &str, id: &str, options: &[&str], exit| {
+        p.cli(
+            &[
+                &[
+                    "run",
+                    "--test",
+                    test,
+                    "--id",
+                    id,
+                    "--subject",
+                    "app@1",
+                    "--subject",
+                    &format!("{name}@1"),
+                    "--tool",
+                    "grep",
+                    "--reviewed-by",
+                    "tester",
+                ][..],
+                options,
+                &[
+                    "--",
+                    "grep",
+                    "-q",
+                    "-F",
+                    "-f",
+                    "design/line.c",
+                    &format!("design/{name}.c"),
+                ],
+            ]
+            .concat(),
+            None,
+            exit,
+        )
+    };
+    trial("left", "select@1", "failed", &[], 1);
+    trial("right", "select@1", "variant", &["--retest", "failed@1"], 0);
+    p.save(
+        "target",
+        "configuration",
+        "Host variant",
+        json!({
+            "variant":"right","roots":["app@1","right@1"],"evidence":["variant@1"]
+        }),
+    );
+    rejected_repeat(&p, "variant@1", "command-changed");
+    p.revise(
+        "select",
+        json!({"method":"Check the selected variant against the shared reference"}),
+    );
+    trial(
+        "right",
+        "select@2",
+        "variant",
+        &["--base", "variant@1", "--retest", "failed@1"],
+        0,
+    );
+    p.revise("target", json!({"evidence":["variant@2"]}));
+    assert_eq!(p.ok(CHECK)["retests"][0]["repeat"], "variant@2");
 }

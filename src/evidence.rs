@@ -17,6 +17,7 @@ pub(crate) struct Adverse {
     targets: Pins,
     subjects: Pins,
     pub retest: Option<String>,
+    rejected: Vec<Value>,
 }
 
 fn matches_target(store: &Store, candidates: &Pins, pin: &str) -> bool {
@@ -28,19 +29,27 @@ fn matches_target(store: &Store, candidates: &Pins, pin: &str) -> bool {
 
 /// A test may be revised to correct its method. With an unchanged procedure,
 /// replacing a failed command or its directly bound driver is a different check.
-fn repeats_procedure(store: &Store, failed: &str, later: &str) -> bool {
+fn procedure_change(store: &Store, failed: &str, later: &str) -> Option<&'static str> {
     let before = &store.specs[failed];
     let after = &store.specs[later];
     if !same_test(&store.specs, before, after) {
-        return false;
+        return Some("test-changed");
     }
     let a = &store.records[failed];
     let b = &store.records[later];
-    a.get("execution").is_none()
-        || (b.get("execution").is_some()
-            && (after["test"] != before["test"]
-                || (a["execution"]["argv"] == b["execution"]["argv"]
-                    && a["hashes"] == b["hashes"])))
+    a.get("execution")?;
+    if b.get("execution").is_none() {
+        return Some("run-required");
+    }
+    if after["test"] == before["test"] {
+        if a["execution"]["argv"] != b["execution"]["argv"] {
+            return Some("command-changed");
+        }
+        if a["hashes"] != b["hashes"] {
+            return Some("driver-changed");
+        }
+    }
+    None
 }
 
 /// A new number for the same native files is not an independent design.
@@ -177,33 +186,50 @@ pub(crate) fn adverse(
         }
         // A reviewed repeat must address every surviving subject and requirement.
         // Include its sources and procedure in the normal checks and the release.
-        let same_id = reviewed
-            .get(id(pin))
+        let same_id = [reviewed.get(id(pin)), store.heads.get(id(pin))]
+            .into_iter()
+            .flatten()
             .filter(|new| revision(new) > revision(pin))
             .map(String::as_str);
         let linked = names(selected, "evidence")
             .filter(|p| names(&store.specs[*p], "retests").any(|old| old == pin));
-        let retest = linked
-            .chain(same_id)
-            .find(|&new| {
-                let repeat = &store.specs[new];
-                reviewed.get(id(new)).is_some_and(|latest| latest == new)
-                    && repeat["outcome"] == "pass"
-                    && repeats_procedure(store, pin, new)
-                    && names(repeat, "subjects").all(|p| design.contains(p))
-                    && subjects
-                        .iter()
-                        .all(|s| names(repeat, "subjects").any(|p| p == s))
-                    && targets
-                        .iter()
-                        .all(|p| matches_target(store, &inputs[text(repeat, "test")], p))
-            })
-            .map(String::from);
+        let mut rejected = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut retest = None;
+        for new in linked.chain(same_id).filter(|p| seen.insert(*p)) {
+            let repeat = &store.specs[new];
+            let reason = if store.records[new]["state"] != "reviewed" {
+                "draft"
+            } else if reviewed[id(new)] != new {
+                "superseded"
+            } else if repeat["outcome"] != "pass" {
+                "not-passing"
+            } else if let Some(reason) = procedure_change(store, pin, new) {
+                reason
+            } else if names(repeat, "subjects").any(|p| !design.contains(p)) {
+                "outside-design"
+            } else if subjects
+                .iter()
+                .any(|s| !names(repeat, "subjects").any(|p| p == s))
+            {
+                "missing-subject"
+            } else if targets
+                .iter()
+                .any(|p| !matches_target(store, &inputs[text(repeat, "test")], p))
+            {
+                "missing-target"
+            } else {
+                retest = Some(new.to_owned());
+                break;
+            };
+            rejected.push(json!({"pin":new,"reason":reason}));
+        }
         findings.push(Adverse {
             pin: pin.clone(),
             targets,
             subjects,
             retest,
+            rejected,
         });
     }
     findings
@@ -276,6 +302,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         targets,
         subjects,
         retest,
+        rejected,
     } in &graph.adverse
     {
         if retest.as_ref().is_some_and(|p| !review.contains(p)) {
@@ -294,9 +321,13 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         let id = text(failed, "id");
         let test = text(failed, "test");
         let mode = text(graph.spec(test), "mode");
+        let mut attempts = rejected.clone();
+        if let Some(repeat) = retest {
+            attempts.push(json!({"pin":repeat,"reason":"stale"}));
+        }
         out.push(json!({
             "code":"conflicting-evidence", "pin":pin, "conflicts":conflicting,
-            "test":test, "targets":targets, "subjects":subjects,
+            "test":test, "targets":targets, "subjects":subjects,"rejected_retests":attempts,
             "message":format!("Repeat {test} in {mode} mode on the current subjects. Review the pass under result ID {id} or select evidence that explicitly retests {pin}. Revise the test for a changed command.")
         }));
         review.extend(conflicting.into_iter().map(String::from));

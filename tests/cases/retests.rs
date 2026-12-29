@@ -69,12 +69,7 @@ fn select(p: &Project, id: &str, roots: Value) {
 
 fn blocked(p: &Project, config: &str, subjects: Value) {
     let r = p.fail(&["release", "unchecked", config], 1);
-    let issue = r["diagnostics"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|d| d["code"] == "conflicting-evidence")
-        .unwrap();
+    let issue = conflict(&r);
     assert_eq!(issue["pin"], "bench@1");
     assert_eq!(issue["subjects"], subjects);
 }
