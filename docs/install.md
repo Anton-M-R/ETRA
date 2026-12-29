@@ -57,7 +57,17 @@ engtrace schema need
 
 This sets PATH for the current shell. Set the same directory in your agent environment or use the absolute path. Run `engtrace --root PATH check` in each adopted project. Use `cd "$work/$name"` to try the included examples before you remove the download directory.
 
-For a source installation, see the [Cargo instructions](../README.md#build-from-source). Use the same commit and `--locked`. The [archive build guide](distribution.md) explains the packaging and installation tests.
+The [archive build guide](distribution.md) explains the packaging and installation tests.
+
+## Install from source
+
+For a temporary build, follow the [source instructions](../README.md#build-from-source). To install the CLI from a reviewed checkout, run `cargo install --locked --path .` at its root. Put Cargo's bin directory on your `PATH`.
+
+To install the same revision on another machine, set `REVIEWED_SHA` to the full Git commit ID you reviewed. This command works outside a checkout.
+
+```sh
+cargo install --locked --git https://github.com/Anton-M-R/engineering-trace --rev "$REVIEWED_SHA" engtrace
+```
 
 ## Update and recover
 

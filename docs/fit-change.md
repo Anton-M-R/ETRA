@@ -1,10 +1,10 @@
 # Change a shared dimension
 
-Start in a fresh [reader example](../README.md#try-a-complete-project) without `--native`. Use the same Python environment that created the example. This exercise also uses `jq` for JSON edits. The controlling dimension is the cover hole diameter. The acceptance check requires 0.10 mm of radial clearance at the worst combination of dimensions.
+Start in a fresh [reader example](../README.md#try-a-complete-project) without `--native`. Run the blocks in order in the same shell. Keep the Python environment that created the example. This exercise also uses `jq` for JSON edits.
 
-## Try a smaller hole
+## Find the affected work
 
-Inspect the reason for the interface, the affected records and the existing method. Keep the two designs and the test in step. The script tests the same inputs that a user can inspect in the register.
+The [interface file](../examples/reader/mechanical/interface.json) sets the hole diameter to 3.6 mm. Find the requirement behind it, the designs that use it and the result that covers them.
 
 ```sh
 engtrace why mount --config kit
@@ -13,7 +13,33 @@ engtrace show fit-run@1
 cat checks/fit.py mechanical/model.py
 ```
 
-Try 3.4 mm. Record the change at its source. Use `repin` to propose new drafts of selected consumers in dependency order. Name exact input revisions and exact current consumers. Review the preview before you write.
+`why` leads to `seat@1`. Both posts need at least 0.10 mm of radial clearance. The [model](../examples/reader/mechanical/model.py) uses the smallest hole, the largest post and the largest offset between their centers. The original calculation gives 0.17 mm.
+
+`impact` lists the carrier, cover and fit test. It also reaches the test result, assembly, bill of materials and configuration. The electrical calculation has no link to this dimension.
+
+<details>
+<summary>Optional. Keep the original design as a Git release.</summary>
+
+Run these commands only in the new reader directory. Use a Git identity that can commit there.
+
+```sh
+git init -q
+git add .engtrace checks electrical mechanical
+git commit -qm "Record bench inputs"
+engtrace release bench kit@1
+git add .engtrace/releases/bench.json
+git commit -qm "Freeze the bench configuration"
+engtrace verify bench
+engtrace bom --release bench
+```
+
+After you change the hole diameter, repeat `engtrace verify bench`. It reads the original inputs from Git.
+
+</details>
+
+## Try a smaller hole
+
+Change the diameter to 3.4 mm and save a draft of the interface. Check the original selection against the new file.
 
 ```sh
 set_hole() {
@@ -23,6 +49,14 @@ set_hole() {
     engtrace edit mount | jq -e .data | engtrace save -
 }
 set_hole 3.4
+engtrace report kit@1 --output ../reader.html || test "$?" -eq 1
+```
+
+The report command exits with 1 because it found problems. Open or reload `reader.html` in the parent directory. In **Review**, scroll to **Verification** and select **Locate two opposed posts**. The report marks `fit-run@1` for review. The previous pass used the 3.6 mm holes. The electrical result, `ratio-run@1`, still applies.
+
+The warning tells you to repeat the calculation. It does not predict whether the new holes fit. Use `repin` to draft both designs and the test against the new interface. Review the preview before you write.
+
+```sh
 engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run
 engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1
 tool=$(python3 --version)
@@ -59,10 +93,11 @@ engtrace bom kit@2
 engtrace approve mount@3 carrier@3 cover@3 fit@3 fit-run@3 \
   device@2 materials@2 kit@2 --reviewed-by Example
 engtrace check --config kit@2
+engtrace matrix kit@2
 engtrace history fit-run
 ```
 
-Inspect `retests` for the failed trial and the reviewed repeat. The electrical result remains unchanged. This check covers the calculation only. For native outputs, regenerate and inspect the solids, then save the changed designs explicitly before updating consumers.
+The matrix now credits `fit-run@3` for `carrier@3` and `cover@3`. It still credits `ratio-run@1` for the divider. Inspect `retests` in the check for the failed trial and the reviewed repeat. This check covers the calculation only. For native outputs, regenerate and inspect the solids, then save the changed designs explicitly before updating consumers.
 
 ## Limits of repin
 
