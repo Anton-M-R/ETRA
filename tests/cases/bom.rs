@@ -268,13 +268,19 @@ fn price_refresh_retains_the_original_basis_and_stock_identity() {
 #[test]
 fn one_stock_count_serves_each_offer_of_a_part_once() {
     let p = fasteners();
+    p.revise("screw", json!({"unit_cost": "0.14", "pack": 2}));
+    p.revise("screw", json!({"sku":"S-NEW"}));
     p.save(
         "box",
         "stock",
         "Bin",
-        json!({"origin": "Count", "items": [{"item": "screw@1", "qty": 6}]}),
+        json!({"origin": "Count", "items": [
+            {"item":"spare@1","qty":10},
+            {"item":"screw@1","qty":3,"lot":"A"},
+            {"item":"screw@3","qty":20},
+            {"item":"screw@2","qty":3,"lot":"B"}
+        ]}),
     );
-    p.revise("screw", json!({"unit_cost": "0.14", "pack": 2}));
     p.save(
         "mixed",
         "bom",

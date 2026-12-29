@@ -173,11 +173,16 @@ fn rollup(graph: &Graph, lines: &[Line], stock: Option<&str>, reprice: bool) -> 
     }
     // Each entry keeps one remainder for the low and one for the high estimate.
     let counted = stock.map_or(&[][..], |pin| items(graph.spec(pin), "items"));
-    let remainder = |entry: &Value| [entry["qty"].as_u64().unwrap_or(0); 2];
-    let mut shelf: Vec<_> = counted
-        .iter()
-        .map(|entry| (text(entry, "item"), remainder(entry)))
-        .collect();
+    // Only revisions of the same ID can describe an unchanged physical part.
+    let mut shelf = BTreeMap::new();
+    for entry in counted {
+        let held = text(entry, "item");
+        let remaining = [entry["qty"].as_u64().unwrap_or(0); 2];
+        shelf
+            .entry(text(graph.spec(held), "id"))
+            .or_insert_with(Vec::new)
+            .push((held, remaining));
+    }
     let (mut installed, mut purchase) = (BTreeMap::new(), BTreeMap::new());
     let (mut totals, mut unpriced, mut estimated) = (Vec::new(), Vec::new(), false);
     for (item, amount) in amounts {
@@ -191,7 +196,9 @@ fn rollup(graph: &Graph, lines: &[Line], stock: Option<&str>, reprice: bool) -> 
         let pack = offer["pack"].as_u64().unwrap_or(1);
         let (mut on_hand, mut need, mut order) = ([0u64; 2], amount, [0u64; 2]);
         for (_, left) in shelf
-            .iter_mut()
+            .get_mut(text(offer, "id"))
+            .into_iter()
+            .flatten()
             .filter(|(held, _)| graph.same_part(held, item))
         {
             for i in 0..2 {
