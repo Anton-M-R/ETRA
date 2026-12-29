@@ -571,7 +571,8 @@ fn outside(
         }
     }
     Ok(
-        json!({"configurations":others,"revisions":history,"direct_consumers":consumers,"current_drafts":drafts}),
+        json!({"configurations":others,"revisions":history,"direct_consumers":consumers,"current_drafts":drafts,
+            "investigations":crate::work::related(g,relevant)}),
     )
 }
 

@@ -62,7 +62,11 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
     ),
     ("calculation", &[], &[]),
     ("challenge", &["answer", "support"], &["target"]),
-    ("proposal", &["goal", "reopen"], &[]),
+    (
+        "proposal",
+        &["goal", "reopen", "investigator", "changes"],
+        &[],
+    ),
     ("schematic", &["components", "roles"], &[]),
     (
         "position",
@@ -230,8 +234,8 @@ fn field_type(name: &str) -> Value {
             json!("object")
         }
         "sources" | "outputs" | "uses" | "open" | "roles" | "coupled" | "constraints"
-        | "options" | "subjects" | "support" | "retests" | "roots" | "decisions" | "evidence"
-        | "compatibility" | "variants" | "omit" | "lines" | "items" => json!("array"),
+        | "options" | "subjects" | "support" | "changes" | "retests" | "roots" | "decisions"
+        | "evidence" | "compatibility" | "variants" | "omit" | "lines" | "items" => json!("array"),
         "critical" | "joint" => json!("boolean"),
         "pack" => json!("integer"),
         "unit_cost" => json!(["string", "array"]),
@@ -290,6 +294,7 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
         );
     }
     match kind {
+        "proposal" => references["changes"] = json!(KINDS.iter().map(|r| r.0).collect::<Vec<_>>()),
         "challenge" => {
             references["target"] = json!(crate::challenges::TARGETS);
             references["support"] = json!(["evidence"]);
@@ -400,6 +405,7 @@ pub fn validate(spec: &Value) -> Result<()> {
         "observed",
         "answer",
         "target",
+        "investigator",
         "uncertainty",
         "test",
         "choice",
@@ -419,6 +425,7 @@ pub fn validate(spec: &Value) -> Result<()> {
         "constraints",
         "subjects",
         "support",
+        "changes",
         "retests",
         "options",
         "roots",
@@ -470,6 +477,20 @@ pub fn validate(spec: &Value) -> Result<()> {
         for (pin, reason) in object(map, "exclude")? {
             split_pin(pin)?;
             string(reason, "exclusion reason")?;
+        }
+    }
+    if kind == "proposal" {
+        ensure!(
+            spec.get("investigator").is_some() == spec.get("changes").is_some(),
+            "invalid",
+            "Announce the investigator and exact proposed changes together"
+        );
+        for pin in names(spec, "changes") {
+            ensure!(
+                split_pin(pin)?.0 != id,
+                "invalid",
+                "A proposal cannot announce a change to itself"
+            );
         }
     }
     if kind == "challenge" {
@@ -530,7 +551,7 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
         let ok = if relation == "uses" {
             can_use(kind)
         } else {
-            allowed.contains(&kind)
+            relation == "changes" || allowed.contains(&kind)
         };
         ensure!(ok, "invalid", "Unexpected {kind} for {relation}: {pin}");
         pins.insert(pin.to_owned());
@@ -553,6 +574,9 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
     }
     for pin in names(spec, "options") {
         include(pin, "options", &["proposal"])?;
+    }
+    for pin in names(spec, "changes") {
+        include(pin, "changes", &[])?;
     }
     if spec["kind"] == "challenge" {
         include(text(spec, "target"), "target", crate::challenges::TARGETS)?;

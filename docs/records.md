@@ -8,6 +8,8 @@ Use the [reader example](../README.md#try-a-complete-project) for the shell comm
 
 Start with `engtrace find divider` if you do not know the ID. Read the [task briefing](context.md) with `engtrace context circuit:R1 --config kit@1`. Use the queries below for more detail.
 
+Use `engtrace work --config kit@1` for [open questions and overlapping investigations](integration.md#parallel-work). Investigations are draft proposals. Their `changes` references describe intent without adding dependencies or claiming ownership.
+
 ```sh
 engtrace list --kind configuration
 engtrace why circuit:R1 --config kit

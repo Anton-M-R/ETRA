@@ -21,6 +21,7 @@ pub mod repository;
 pub mod scan;
 pub mod sources;
 pub mod store;
+pub mod work;
 
 use crate::error::{Error, Result, ensure};
 use crate::fields::{names, text};

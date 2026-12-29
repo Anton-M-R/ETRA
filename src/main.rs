@@ -59,6 +59,8 @@ enum Action {
     Scan(engtrace::scan::Scan),
     /// Brief an agent on a record or SCHEMATIC:REF. Use find to locate a target.
     Context(engtrace::context::Context),
+    /// Find open questions, advertised draft investigations and overlapping work.
+    Work(engtrace::work::Work),
     /// Read a project-relative KiCad XML netlist.
     Kicad { file: String },
     /// Save a JSON record or an ordered array of linked drafts from a file or stdin (-).
@@ -318,6 +320,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
         Action::Find(query) => query.read(&store)?,
         Action::Context(query) => return query.read(&store),
+        Action::Work(query) => query.read(&store)?,
         Action::Repin {
             replace,
             pins,

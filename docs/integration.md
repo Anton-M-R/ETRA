@@ -46,6 +46,26 @@ Keep a new experiment in a separate branch or outside the controlled paths until
 
 ## Parallel work
 
+Use `engtrace work --config kit@1` in the reader example to list open points, challenges and investigations. Questions include `open` items on working heads outside the selection. Look for an empty `investigators` list. It means nobody has announced work on that ID here. Check with the team before relying on it.
+
+To share intent before editing a file, save a draft proposal. Use a distinct ID for each line of work.
+
+```sh
+engtrace save - <<'JSON'
+{
+  "id":"hole-trial","kind":"proposal","title":"Check a smaller cover hole",
+  "uses":["seat@1"],"investigator":"tooling","changes":["cover@1"],
+  "open":["Can the stock tooling preserve the alignment allowance?"]
+}
+JSON
+engtrace work --config kit@1
+engtrace context cover --config kit@1
+```
+
+`investigator` is a public label in Git. Choose a role or an alias. The command never copies local activity names. `changes` pins the intended targets. This pair of fields is optional. `uses` links the purpose. Publish the draft through the team's normal Git process. A plan neither reserves a file nor changes a selection. Revise it as the work changes. Remove both fields in a new revision, approve an option after review or retire the abandoned draft to end the announcement. The briefing includes relevant plans under `outside.investigations`.
+
+`comparisons` pairs local announcements. `overlap` identifies a common logical ID or file. `combined-check` identifies results to repeat on the combined design. `shared-work` marks other common inputs or consumers. An aggregate assembly, bill or configuration appears under `integration`. A shared aggregate alone says little about a collision. Check `unmapped` IDs, even if another link matched. Neither `unknown` nor `no-known-overlap` establishes independence. Always check the integrated inputs.
+
 Use separate Git branches or worktrees for independent native edits. One new JSON file records each revision. `save` never overwrites an existing revision. A stale `base` or a lost race returns exit 2 with `conflict`. Read `edit ID` again and reconcile the change.
 
 If two branches both create `id@2`, keep the already integrated revision. Reapply the other edit as a later revision with the current base. Recreate any dependent branch records against the correct inputs. Recheck the affected work. Each record stores the digest of each exact input, including unselected options. Keeping the wrong input under the same pin triggers `pin-content`. Resolve the Git conflict before asking the tool to load an inconsistent register. Keep the original branch until the work has been recovered.

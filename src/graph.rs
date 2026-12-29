@@ -358,6 +358,8 @@ impl<'a> Graph<'a> {
             "target",
             "support",
             "answer",
+            "investigator",
+            "changes",
             "critical",
             "joint",
             "goal",
