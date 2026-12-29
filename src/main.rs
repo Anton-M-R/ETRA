@@ -26,7 +26,7 @@ struct Cli {
     #[arg(long, default_value = ".", global = true)]
     root: PathBuf,
     /// Optional activity label. Filters activity queries. Never proves reviewer identity.
-    #[arg(long, global = true,value_parser=activity::actor_label)]
+    #[arg(long, global = true, value_parser = activity::actor_label)]
     actor: Option<String>,
     #[command(subcommand)]
     command: Action,
@@ -150,7 +150,7 @@ enum Action {
         #[arg(required_unless_present = "release")]
         key: Option<String>,
         /// Rebuild the frozen BOM from a release commit.
-        #[arg(long,conflicts_with_all=["key","variant","stock","built","reprice"])]
+        #[arg(long, conflicts_with_all = ["key", "variant", "stock", "built", "reprice"])]
         release: Option<String>,
         #[arg(long)]
         variant: Option<String>,
@@ -214,7 +214,10 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
     let store = Store::load(root)?;
     let mut diagnostics = Vec::new();
     let data = match &cli.command {
-        Action::Init { .. } | Action::Schema { .. } | Action::Kicad { .. } | Action::Activity(_) => unreachable!(),
+        Action::Init { .. }
+        | Action::Schema { .. }
+        | Action::Kicad { .. }
+        | Action::Activity(_) => unreachable!(),
         Action::Save {
             file,
             reviewed_by,
@@ -228,12 +231,26 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             } else {
                 std::fs::read(file)?
             };
-            let record=store.save(parse(&raw)?, reviewed_by.as_deref(), None, clarification.as_deref(), *dry_run)?;
-            event.record(&store,&record);
+            let record = store.save(
+                parse(&raw)?,
+                reviewed_by.as_deref(),
+                None,
+                clarification.as_deref(),
+                *dry_run,
+            )?;
+            event.record(&store, &record);
             record
         }
-        Action::Approve { pins, reviewed_by, dry_run } => store.review(pins, store::Review::Approve(reviewed_by), *dry_run)?,
-        Action::Retire { pins, reason, dry_run } => store.review(pins, store::Review::Retire(reason), *dry_run)?,
+        Action::Approve {
+            pins,
+            reviewed_by,
+            dry_run,
+        } => store.review(pins, store::Review::Approve(reviewed_by), *dry_run)?,
+        Action::Retire {
+            pins,
+            reason,
+            dry_run,
+        } => store.review(pins, store::Review::Retire(reason), *dry_run)?,
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
         Action::Edit { key } => {
             let pin = store.resolve(key)?;
@@ -296,7 +313,8 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             base,
             incremental,
         } => {
-            event.selection(config.as_deref().and_then(|key|store.resolve(key).ok()).as_deref(),None);
+            let selected = config.as_deref().and_then(|key| store.resolve(key).ok());
+            event.selection(selected.as_deref(), None);
             let (mut report, mut findings) = engtrace::checks::check(&store, config.as_deref())?;
             if let Some(base) = base {
                 engtrace::repository::history(
@@ -307,31 +325,67 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
                     *incremental,
                 )?;
             }
-            event.checked(&store,&report);
+            event.checked(&store, &report);
             return Ok((report, findings));
         }
         Action::Matrix { config } => {
             engtrace::checks::check(&store, Some(config))?.0["matrix"].take()
         }
-        Action::Release{name,config,base}=>{
-            event.selection(Some(config),Some(name));
-            return engtrace::releases::release(&store,name,config,base.as_deref(),event);
+        Action::Release { name, config, base } => {
+            event.selection(Some(config), Some(name));
+            return engtrace::releases::release(&store, name, config, base.as_deref(), event);
         }
-        Action::Verify{name}=>{
-            event.selection(None,Some(name));
-            event.verifying(&store,name);
-            return engtrace::releases::verify(&store,name);
+        Action::Verify { name } => {
+            event.selection(None, Some(name));
+            event.verifying(&store, name);
+            return engtrace::releases::verify(&store, name);
         }
-        Action::Releases => Value::Array(store.releases.values().map(|r| {
-            json!({"name":r["name"],"configuration":r["configuration"],"commit":r["commit"]})
-        }).collect()),
-        Action::Bom{release:Some(name),..}=>{
-            let (mut baseline,diagnostics)=engtrace::releases::verify(&store,name)?;
-            if !diagnostics.is_empty(){return Ok((Value::Null,diagnostics));}
-            if baseline["bom"].is_null(){return Err(Error::invalid("This configuration has no BOM"));}
+        Action::Releases => Value::Array(
+            store
+                .releases
+                .values()
+                .map(|r| {
+                    json!({
+                        "name": r["name"],
+                        "configuration": r["configuration"],
+                        "commit": r["commit"]
+                    })
+                })
+                .collect(),
+        ),
+        Action::Bom {
+            release: Some(name),
+            ..
+        } => {
+            let (mut baseline, diagnostics) = engtrace::releases::verify(&store, name)?;
+            if !diagnostics.is_empty() {
+                return Ok((Value::Null, diagnostics));
+            }
+            if baseline["bom"].is_null() {
+                return Err(Error::invalid("This configuration has no BOM"));
+            }
             baseline["bom"].take()
         }
-        Action::Bom{key,variant,stock,built,reprice,..}=>engtrace::bill(&store,key.as_deref().ok_or_else(||Error::invalid("Select a BOM or configuration"))?,variant.as_deref(),stock.as_deref(),built.as_deref(),*reprice)?,
+        Action::Bom {
+            key,
+            variant,
+            stock,
+            built,
+            reprice,
+            ..
+        } => {
+            let key = key
+                .as_deref()
+                .ok_or_else(|| Error::invalid("Select a BOM or configuration"))?;
+            engtrace::bill(
+                &store,
+                key,
+                variant.as_deref(),
+                stock.as_deref(),
+                built.as_deref(),
+                *reprice,
+            )?
+        }
         Action::Fit {
             key,
             nominal,
@@ -343,7 +397,10 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             let role = electronics::position(&graph, key)?;
             let interval = electronics::screen(&role, nominal, unit, tolerance, false)?;
             if interval["within_limits"] == false {
-                diagnostics.push(json!({"code":"range","message":"Tolerance interval exceeds the allowed range"}));
+                diagnostics.push(json!({
+                    "code": "range",
+                    "message": "Tolerance interval exceeds the allowed range"
+                }));
             }
             interval
         }
