@@ -81,3 +81,5 @@ The CLI can reconstruct releases in formats 1 through 5 from their original Git 
 Format 5 added `retests`. The list pairs each resolved failure and its digest with the reviewed repeat. Earlier formats could omit an inferred repeat from the manifest. The CLI checks the repeat against the original commit before it reproduces the older record list. It always reconstructs the explicit inputs of the configuration. Use a trusted Git base to protect the original manifest itself.
 
 New releases use format 6. The matrix follows shared interfaces through local requirements to both sides of a fit. For an older release that lacks this joint check, `verify` returns the exact historical matrix with a `fit` finding and exit 1. Check the listed subjects together before issuing another release.
+
+Review the command arguments of runs from development builds. A run could miss a script named by an absolute path through an alias for the project directory. Check `show RESULT@REV` for the file hash on the result, test or subject. If the file was never bound, repeat the run. A later check cannot recover the bytes used by that process.

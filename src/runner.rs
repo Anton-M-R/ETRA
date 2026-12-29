@@ -129,7 +129,16 @@ impl Run {
             if !path.is_file() {
                 continue;
             }
-            let Ok(relative) = path.strip_prefix(&store.root) else {
+            // The caller's absolute path can name the checkout through an alias.
+            // Resolve only the project boundary. Keep links inside it visible to capture().
+            let relative = path.strip_prefix(&store.root).ok().or_else(|| {
+                let alias = path
+                    .ancestors()
+                    .skip(1)
+                    .find(|parent| parent.canonicalize().is_ok_and(|dir| dir == store.root))?;
+                path.strip_prefix(alias).ok()
+            });
+            let Some(relative) = relative else {
                 continue;
             };
             let name = relative

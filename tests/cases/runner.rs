@@ -107,6 +107,37 @@ fn explicit_local_script_is_an_input_even_outside_discovery_patterns() {
 }
 
 #[test]
+fn an_absolute_path_via_a_project_alias_still_binds_the_script() {
+    let p = line();
+    let alias = p.root.with_file_name("project alias");
+    std::os::unix::fs::symlink(&p.root, &alias).unwrap();
+    let script = p.write("tools/check.sh", "exit 0\n");
+    let linked = alias.join("tools/current.sh");
+    std::os::unix::fs::symlink(&script, &linked).unwrap();
+    let path = alias.join("tools/check.sh");
+    let run = p.ok(&[RUN, &["--", "/bin/sh", path.to_str().unwrap()]].concat());
+    assert_eq!(run["spec"]["sources"], json!(["tools/check.sh"]));
+    target(&p);
+    fs::write(script, "exit 1\n").unwrap();
+    assert!(BTreeSet::from(["changed", "stale"]).is_subset(&codes(&p.fail(CHECK, 1))));
+    let link = p.fail(
+        &[
+            RUN,
+            &[
+                "--base",
+                "observed@1",
+                "--",
+                "/bin/sh",
+                linked.to_str().unwrap(),
+            ],
+        ]
+        .concat(),
+        2,
+    );
+    assert!(codes(&link).contains("symlink"));
+}
+
+#[test]
 fn direct_script_must_stay_unchanged_during_execution() {
     let p = line();
     p.write("tools/change.sh", "echo '# new check' >> \"$0\"\n");
