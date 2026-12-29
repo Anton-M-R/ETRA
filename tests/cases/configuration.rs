@@ -232,6 +232,33 @@ fn conflicting_result_with_other_id_removes_the_pass() {
     );
     assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
     assert_eq!(p.ok(&["matrix", "unit"])[0]["passes"], json!([]));
+    p.revise(
+        "rerun",
+        json!({"outcome":"pass","observed":"8/8","sources":[]}),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+}
+
+#[test]
+fn a_failed_experiment_with_a_later_draft_does_not_disqualify_the_current_design() {
+    let p = configured(json!({}));
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("firmware"),
+            json!({"title":"Probe a new approach"}),
+        )),
+        0,
+    );
+    p.write("design/experiment.log", "Experimental code failed");
+    p.draft(
+        "trial",
+        "evidence",
+        "Exploratory trial",
+        json!({"test":"digits@1","subjects":["firmware@2"],"conditions":"Host",
+        "observed":"7/8","outcome":"fail","sources":["design/experiment.log"]}),
+    );
+    p.ok(CHECK);
 }
 
 #[test]

@@ -2,13 +2,77 @@
 
 use crate::bom;
 use crate::fields::{names, text};
-use crate::graph::{Graph, Pins, walk};
+use crate::graph::{Edges, Graph, Pins, revision, walk};
 use crate::model::{DESIGNS, OBLIGATIONS, questions};
+use crate::store::Store;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
 fn issue(code: &str, pin: &str, message: &str) -> Value {
     json!({"code":code,"pin":pin,"message":message})
+}
+
+pub(crate) struct Adverse {
+    pin: String,
+    targets: Pins,
+    pub retest: Option<String>,
+}
+
+/// A failure follows the affected work forward, including reissued assemblies.
+/// A trial of a later draft does not disqualify an earlier selection.
+pub(crate) fn adverse(
+    store: &Store,
+    config: &str,
+    inputs: &Edges,
+    reviewed: &BTreeMap<String, String>,
+) -> Vec<Adverse> {
+    let selected = &store.specs[config];
+    let design = walk(inputs, names(selected, "roots"));
+    let id = |p: &str| text(&store.specs[p], "id");
+    let by_id: BTreeMap<_, _> = design.iter().map(|p| (id(p), p)).collect();
+    let active = |pin: &str| {
+        by_id
+            .get(id(pin))
+            .copied()
+            .filter(|p| revision(p) >= revision(pin))
+    };
+    let mut findings = Vec::new();
+    for (pin, result) in &store.specs {
+        if result["kind"] != "evidence"
+            || result["outcome"] == "pass"
+            || names(selected, "evidence").any(|p| p == pin)
+            || !names(result, "subjects").all(|s| active(s).is_some())
+        {
+            continue;
+        }
+        let targets: Pins = inputs[text(result, "test")]
+            .iter()
+            .filter_map(|p| active(p).cloned())
+            .collect();
+        if targets.is_empty() {
+            continue;
+        }
+        // A reviewed repeat must address the same subjects and requirements.
+        // Include its sources and procedure in the normal checks and the release.
+        let retest = reviewed
+            .get(id(pin))
+            .filter(|new| {
+                let repeat = &store.specs[*new];
+                revision(new) > revision(pin)
+                    && repeat["outcome"] == "pass"
+                    && names(repeat, "subjects").all(|p| design.contains(p))
+                    && names(result, "subjects")
+                        .all(|old| names(repeat, "subjects").any(|p| id(p) == id(old)))
+                    && targets.is_subset(&inputs[text(repeat, "test")])
+            })
+            .cloned();
+        findings.push(Adverse {
+            pin: pin.clone(),
+            targets,
+            retest,
+        });
+    }
+    findings
 }
 
 /// Include related reviewed obligations and contradictions even if the configuration omits them.
@@ -73,28 +137,22 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         }
     }
     let evidence: BTreeSet<_> = names(selected, "evidence").collect();
-    // A passing draft must not hide an earlier failed attempt. Only a
-    // reviewed revision can supersede a result on this exact design.
-    for (pin, result) in &graph.store.specs {
-        if result["kind"] != "evidence"
-            || evidence.contains(pin.as_str())
-            || result["outcome"] == "pass"
-            || graph.latest(pin) != pin
-            || !names(result, "subjects").all(|s| design.contains(s))
-        {
+    for Adverse {
+        pin,
+        targets,
+        retest,
+    } in &graph.adverse
+    {
+        if retest.as_ref().is_some_and(|p| !review.contains(p)) {
             continue;
         }
         // A bench measurement on the assembly can contradict a component calculation.
-        let targets = &graph.inputs[text(result, "test")];
-        if targets.is_disjoint(design) {
-            continue;
-        }
         let conflicting: Vec<_> = evidence
             .iter()
             .copied()
             .filter(|e| {
                 names(graph.spec(text(graph.spec(e), "test")), "uses")
-                    .any(|target| targets.contains(target) && design.contains(target))
+                    .any(|target| targets.contains(target))
             })
             .collect();
         out.push(

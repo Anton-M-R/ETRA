@@ -83,8 +83,41 @@ fn contradiction(p: Project) {
     assert_eq!(passes["mount@1"], &json!(["fit-run@1"]));
     p.fail(&["release", "invalid", "kit@1"], 1);
     p.ok(&["verify", "baseline"]);
+    p.revise("device", json!({}));
+    p.revise("materials", json!({"uses":["device@2"]}));
+    p.revise("kit", json!({"roots":["materials@2"]}));
+    p.commit("Reissue the assembly without a retest");
+    let blocked = p.fail(&["release", "repinned", "kit@2"], 1);
+    assert!(codes(&blocked).contains("conflicting-evidence"));
+    let report = p.fail(&check, 1);
+    assert!(strings(&report["data"]["needs_review"]).contains("bench-result@1"));
+    assert!(strings(&report["data"]["needs_review"]).contains("ratio-run@1"));
     p.ok(&["retire", "bench-result@1", "--reason", "End the trial"]);
     assert!(codes(&p.fail(&check, 1)).contains("conflicting-evidence"));
+
+    p.write(
+        "checks/bench.txt",
+        "Repeat after recalibration. Unloaded ratio 0.50",
+    );
+    p.revise(
+        "bench-result",
+        json!({"subjects":["device@2"],"observed":"0.50","outcome":"pass"}),
+    );
+    p.commit("Review the repeated measurement");
+    p.ok(&check);
+    let release = p.ok(&["release", "retested", "kit@2"]);
+    assert_eq!(
+        release["records"]["bench-result@2"],
+        p.ok(&["show", "bench-result@2"])["digest"]
+    );
+    p.write("checks/bench.txt", "Changed after the review");
+    let stale = p.fail(&check, 1);
+    assert!(strings(&stale["data"]["needs_review"]).contains("bench-result@2"));
+    assert!(codes(&stale).contains("conflicting-evidence"));
+    p.commit("Change the report after review");
+    p.fail(&["release", "unsubstantiated", "kit@2"], 1);
+    assert_eq!(p.ok(&["verify", "retested"]), release);
+    p.ok(&["verify", "baseline"]);
 }
 
 #[test]

@@ -118,3 +118,22 @@ fn impact_rejects_an_explicit_pin_outside_the_selected_design() {
     assert!(codes(&result).contains("unknown"));
     p.fail(&["impact", "divide-fw", "--config", "shift-kit"], 2);
 }
+
+#[test]
+fn a_result_for_another_design_cannot_clear_a_failed_trial() {
+    let p = alternatives();
+    p.write("design/bench.log", "Unexpected level for input 256");
+    p.save("bench","evidence","On target",json!({"test":"host@1","subjects":["divide-fw@1"],
+        "observed":"Unexpected level","conditions":"Host","outcome":"fail","sources":["design/bench.log"]}));
+    let divide = &["check", "--config", "divide-kit"];
+    let shift = &["check", "--config", "shift-kit"];
+    assert!(codes(&p.fail(divide, 1)).contains("conflicting-evidence"));
+    p.ok(shift);
+    p.write("design/bench.log", "The shift returned level 0");
+    p.revise(
+        "bench",
+        json!({"subjects":["shift-fw@1"],"observed":"0","outcome":"pass"}),
+    );
+    p.ok(shift);
+    assert!(codes(&p.fail(divide, 1)).contains("conflicting-evidence"));
+}

@@ -34,6 +34,7 @@ pub struct Graph<'a> {
     pub reviewed: BTreeMap<String, String>,
     pub order: Vec<String>,
     pub active: Pins,
+    pub(crate) adverse: Vec<crate::evidence::Adverse>,
     pub(crate) roles: BTreeMap<&'a str, BTreeMap<&'a str, Role<'a>>>,
     relations: BTreeMap<String, Vec<(String, String)>>,
 }
@@ -142,6 +143,19 @@ impl<'a> Graph<'a> {
                 }
             }
         }
+        let mut adverse = Vec::new();
+        if let Some(key) = &config {
+            adverse = crate::evidence::adverse(store, key, &inputs, &reviewed);
+            for pin in adverse.iter().filter_map(|a| a.retest.as_ref()) {
+                if inputs.get_mut(key).unwrap().insert(pin.clone()) {
+                    consumers.get_mut(pin).unwrap().insert(key.clone());
+                    relations
+                        .get_mut(key)
+                        .unwrap()
+                        .push(("retest".into(), pin.clone()));
+                }
+            }
+        }
         // A selected compatibility edge can introduce a cycle even if each saved graph was acyclic.
         let mut remaining: BTreeMap<_, _> =
             inputs.iter().map(|(pin, deps)| (pin, deps.len())).collect();
@@ -175,6 +189,7 @@ impl<'a> Graph<'a> {
             store,
             config,
             active,
+            adverse,
             inputs,
             consumers,
             reviewed,
@@ -492,7 +507,7 @@ impl<'a> Graph<'a> {
     }
 }
 
-fn revision(pin: &str) -> u32 {
+pub(crate) fn revision(pin: &str) -> u32 {
     split_pin(pin).expect("stored revision").1
 }
 
