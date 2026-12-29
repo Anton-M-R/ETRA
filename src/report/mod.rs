@@ -232,7 +232,7 @@ impl Report {
         } else {
             graph.active = names(&check, "pins").map(str::to_owned).collect();
         }
-        let model = json!({
+        let mut model = json!({
             "version":env!("CARGO_PKG_VERSION"),"project":store.policy.name,
             "configuration":graph.config,"graph":graph.query("graph",None)?,
             "related":context(&graph,&check,&diagnostics),"positions":other_positions(&graph,&bill),
@@ -240,6 +240,20 @@ impl Report {
             "bill":bill,"branches":branches,"bill_error":bill_error,
             "activity":self.activity.then(||activity::report(store)),
         });
+        // The CLI retains the reviewer on each title correction. Omit the
+        // field from every copy in a default export, including hidden data.
+        if !self.evidence_details {
+            for section in ["graph", "check", "review"] {
+                if let Some(notes) = model[section]
+                    .get_mut("clarifications")
+                    .and_then(Value::as_array_mut)
+                {
+                    for note in notes {
+                        note.as_object_mut().unwrap().remove("reviewer");
+                    }
+                }
+            }
+        }
         let (snapshot, html) = document(&model)?;
         write_file(&path, existing, &html)?;
         let data = json!({"path":self.output,"configuration":graph.config,"mode":check["mode"],

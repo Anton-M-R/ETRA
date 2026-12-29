@@ -182,7 +182,7 @@ input { width: 100%; border: 1px solid #b2c4d2; border-radius: 7px; padding: 12p
   .intro { flex-direction: column; align-items: flex-start; gap: 13px; padding: 23px 0 8px }
   #subtitle { gap: 8px }
   #verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
-  .link, .back, #verdict button { min-height: 40px }
+  .link, .back, #verdict button { min-height: 40px; min-width: 40px }
   .status { padding: 5px 9px; font-size: 13px }
   .toolbar { margin-bottom: 15px; gap: 4px }
   nav { gap: clamp(9px,4vw,22px) }

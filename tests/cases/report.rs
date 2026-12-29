@@ -93,6 +93,51 @@ fn a_new_register_and_partial_adoption_are_inspectable_without_a_selection() {
 }
 
 #[test]
+fn a_clarification_names_its_reviewer_only_in_a_detailed_export() {
+    let p = Project::new();
+    p.save("unit", "configuration", "Dial", software(&p));
+    let mut reading = p.edit("read");
+    reading["title"] = json!("Show the selected channel number");
+    p.cli(
+        &[
+            "save",
+            "-",
+            "--reviewed-by",
+            "PRIVATE_CLARIFIER",
+            "--clarification",
+            "Same criterion",
+        ],
+        Some(reading),
+        0,
+    );
+    let dest = p.root.join("view.html");
+    let path = dest.to_str().unwrap();
+    for args in [
+        vec!["report", "--output", path],
+        vec!["report", "unit", "--output", path],
+    ] {
+        p.ok(&args);
+        assert!(
+            !fs::read_to_string(&dest)
+                .unwrap()
+                .contains("PRIVATE_CLARIFIER")
+        );
+    }
+    let data = payload(&dest);
+    for section in ["graph", "check", "review"] {
+        assert_eq!(
+            data[section]["clarifications"][0]["reason"],
+            "Same criterion"
+        );
+    }
+    p.ok(&["report", "unit", "--output", path, "--evidence-details"]);
+    assert_eq!(
+        payload(&dest)["review"]["clarifications"][0]["reviewer"],
+        "PRIVATE_CLARIFIER"
+    );
+}
+
+#[test]
 fn a_report_never_echoes_local_output_or_turns_project_text_into_markup() {
     let p = Project::new();
     let mut config = software(&p);
