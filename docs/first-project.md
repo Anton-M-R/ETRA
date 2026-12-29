@@ -1,6 +1,6 @@
 # From existing code to a reproducible release
 
-This exercise uses the installed `engtrace`, Git, a POSIX shell and a C17 compiler. It needs no Python. Run the blocks in order in the same shell. Start in the Engineering Trace checkout. The commands work in a new temporary directory.
+This exercise uses the installed `engtrace`, Git, a POSIX shell and a C17 compiler. It needs no Python. Run the blocks in order in the same shell. Start in the extracted archive or the Engineering Trace checkout. The commands work in a new temporary directory.
 
 The example uses a synthetic reviewer. Use `--reviewed-by` in a real project only when the named person has reviewed that revision.
 

@@ -1,10 +1,14 @@
 # Engineering Trace
 
-Engineering Trace is a local Rust CLI for engineers and agents who share a design in Git. Trace a resistor to its function and design decision. Find both sides of a mechanical fit after a dimension changes. Check which evidence still applies to one exact configuration.
+Engineering Trace is a local Rust CLI for engineers and agents who share a design in Git. Trace a resistor to its function and design decision. Find both sides of a mechanical fit after a dimension changes. Check which evidence still applies to one exact configuration. Use the same data in an [offline browser report](docs/report.md).
 
 Each revision is a JSON file in `.engtrace/`. Commit these files with the design. The CLI rebuilds its index in memory on each command. It needs no server, database setup or Python runtime. A reviewed proposal remains an option until a configuration selects it. A release freezes one configuration at a specific Git commit.
 
 ## Install
+
+For a tagged version, use the [binary installation and update guide](docs/install.md). Check [Releases](https://github.com/Anton-M-R/engineering-trace/releases) for available archives. Each archive includes the matching examples and documentation. Use a source build for development or when a matching binary is unavailable.
+
+### Build from source
 
 Use Rust 1.88 or later and Git on Linux or macOS. From a clone of this repository, run the following commands.
 
@@ -28,7 +32,7 @@ Use the [record and query guide](docs/records.md) for field choices, native bind
 
 ## Try a complete project
 
-The optional example generator uses Python 3.11 or later. Run it from this repository. It creates a new directory, copies synthetic inputs and calls the installed CLI. It leaves Git setup to you.
+The optional example generator uses Python 3.11 or later. Run it from the extracted archive or the repository. It creates a new directory, copies synthetic inputs and calls the installed CLI. It leaves Git setup to you.
 
 ```sh
 work=$(mktemp -d)
