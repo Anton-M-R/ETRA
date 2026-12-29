@@ -1,0 +1,402 @@
+use crate::support::*;
+
+const CHECK: &[&str] = &["check", "--config", "unit"];
+const CLARIFY: &[&str] = &[
+    "save",
+    "-",
+    "--reviewed-by",
+    "reviewer",
+    "--clarification",
+    "Correct a spelling error. The acceptance check is unchanged.",
+];
+
+fn configured(changes: Value) -> Project {
+    let p = Project::new();
+    let config = merge(software(&p), changes);
+    p.save("unit", "configuration", "Dial reader", config);
+    p
+}
+
+#[test]
+fn selected_proposal_excludes_other_option_and_tracks_evidence() {
+    let p = configured(json!({}));
+    let args = ["check", "--config", "unit@1"];
+    let report = p.ok(&args);
+    assert!(!strings(&report["pins"]).contains("decoder@1"));
+    assert_eq!(report["mode"], "configuration");
+    let row = &p.ok(&["matrix", "unit"])[0];
+    assert_eq!(row["requirement"], "read@1");
+    assert_eq!(row["passes"], json!(["run@1"]));
+    p.write("design/main.c", "int channel(void) {return -1;}\n");
+    let report = p.fail(&args, 1);
+    assert!(BTreeSet::from(["changed", "stale"]).is_subset(&codes(&report)));
+    assert_eq!(p.ok(&["matrix", "unit"])[0]["passes"], json!([]));
+    assert!(strings(&report["data"]["needs_review"]).contains("run@1"));
+}
+
+#[test]
+fn no_decision_and_no_evidence_are_distinct_gaps() {
+    let p = configured(json!({"decisions":[],"evidence":[]}));
+    assert!(BTreeSet::from(["unselected", "unverified"]).is_subset(&codes(&p.fail(CHECK, 1))));
+}
+
+#[test]
+fn draft_in_selected_closure_blocks_and_unrelated_work_does_not() {
+    let p = Project::new();
+    let config = software(&p);
+    p.draft("idea", "preference", "Explore a knob", json!({}));
+    p.save("unit", "configuration", "Dial reader", config.clone());
+    p.ok(CHECK);
+    p.draft(
+        "unit",
+        "configuration",
+        "Dial reader",
+        merge(config, json!({"base":"unit@1"})),
+    );
+    assert!(codes(&p.fail(&["check", "--config", "unit@2"], 1)).contains("draft"));
+}
+
+#[test]
+fn evidence_mode_and_subject_must_match_the_actual_design() {
+    let p = Project::new();
+    let config = software(&p);
+    p.write("design/second.c", "void program(void) {}");
+    p.save(
+        "other",
+        "software",
+        "Second target",
+        json!({"uses":["lookup@1"],"sources":["design/second.c"]}),
+    );
+    p.save(
+        "unit",
+        "configuration",
+        "Reader",
+        merge(config.clone(), json!({"roots":["other@1"]})),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("unverified"));
+    p.save(
+        "measure",
+        "test",
+        "Inspect digits",
+        json!({"uses":["read@1"],"mode":"inspection",
+        "method":"Look at output","conditions":"On bench"}),
+    );
+    p.revise("run", json!({"test":"measure@1"}));
+    p.save(
+        "unit",
+        "configuration",
+        "Reader",
+        merge(config, json!({"base":"unit@1","evidence":["run@2"]})),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("unverified"));
+}
+
+#[test]
+fn neither_a_requirement_nor_an_empty_config_is_a_design() {
+    let p = Project::new();
+    software(&p);
+    for (id, roots) in [("empty", json!([])), ("only", json!(["read@1"]))] {
+        let spec = json!({"kind":"configuration","id":id,"roots":roots,"title":id,"variant":"one"});
+        p.cli(&["save", "-"], Some(spec), 2);
+    }
+}
+
+#[test]
+fn one_passing_subject_does_not_cover_a_second_independent_implementation() {
+    let p = Project::new();
+    let config = software(&p);
+    p.write("design/alt.c", "int channel(void) {return 2;}");
+    p.save(
+        "alternate",
+        "software",
+        "Second implementation",
+        json!({"uses":["lookup@1"],"sources":["design/alt.c"]}),
+    );
+    p.save(
+        "unit",
+        "configuration",
+        "Reader",
+        merge(config, json!({"roots":["firmware@1","alternate@1"]})),
+    );
+    let report = p.fail(CHECK, 1);
+    assert!(codes(&report).contains("untested-design"));
+    assert!(strings(&report["data"]["needs_review"]).contains("alternate@1"));
+}
+
+#[test]
+fn query_resolves_selected_pin_even_if_a_new_draft_exists() {
+    let p = configured(json!({}));
+    let change = merge(p.edit("firmware"), json!({"title":"Explore a sleep mode"}));
+    p.cli(&["save", "-"], Some(change), 0);
+    let why = p.ok(&["why", "firmware", "--config", "unit"]);
+    assert!(nodes(&why).contains("firmware@1"));
+    assert!(!nodes(&why).contains("firmware@2"));
+}
+
+#[test]
+fn empty_report_is_not_usable_evidence() {
+    let p = Project::new();
+    let config = software(&p);
+    for (index, content) in ["", " \t\n"].iter().enumerate() {
+        p.write("design/log.txt", content);
+        let run = p.revise("run", json!({}));
+        let mut next = merge(config.clone(), json!({"evidence":[run["pin"]]}));
+        if index > 0 {
+            next["base"] = json!("unit@1");
+        }
+        p.save("unit", "configuration", "Reader", next);
+        assert!(codes(&p.fail(CHECK, 1)).contains("empty-source"));
+    }
+}
+
+#[test]
+fn shared_fit_needs_both_consumer_revisions_in_one_check() {
+    shared_fit(false);
+}
+
+#[test]
+fn shared_datum_reaches_both_designs_through_local_interfaces() {
+    shared_fit(true);
+}
+
+fn shared_fit(derived: bool) {
+    let p = Project::new();
+    p.init();
+    p.save(
+        "attach",
+        "need",
+        "Align parts",
+        json!({"verification":"calculation","conditions":"Worst limits",
+        "criterion":"No interference","origin":"Drawing"}),
+    );
+    p.save(
+        "joint",
+        "interface",
+        "Alignment datum",
+        json!({"uses":["attach@1"],"verification":"calculation"}),
+    );
+    for id in ["plate", "knob"] {
+        let datum = if derived {
+            p.save(
+                &format!("{id}-datum"),
+                "interface",
+                "Local reference",
+                json!({"uses":["joint@1"]}),
+            );
+            format!("{id}-datum@1")
+        } else {
+            "joint@1".to_owned()
+        };
+        let path = format!("design/{id}.py");
+        p.write(&path, "# geometry");
+        p.save(id,"mechanical",id,json!({"uses":[datum],"sources":[path],"goal":"Light","constraints":["Keep hole center"]}));
+    }
+    p.save(
+        "fit",
+        "test",
+        "Fit",
+        json!({"uses":["joint@1","attach@1"],"method":"Corner cases",
+        "mode":"calculation","conditions":"Worst limits"}),
+    );
+    p.write("design/log", "No interference");
+    p.save(
+        "trial",
+        "evidence",
+        "Check",
+        json!({"test":"fit@1","subjects":["plate@1"],"observed":"Fits",
+        "conditions":"Worst limits","outcome":"pass","sources":["design/log"]}),
+    );
+    p.save(
+        "unit",
+        "configuration",
+        "Hinge",
+        json!({"roots":["plate@1","knob@1"],
+        "variant":"one","evidence":["trial@1"]}),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("fit"));
+    p.revise("trial", json!({"subjects":["plate@1","knob@1"]}));
+    p.revise("unit", json!({"evidence":["trial@2"]}));
+    p.ok(CHECK);
+}
+
+#[test]
+fn conflicting_result_with_other_id_removes_the_pass() {
+    let p = configured(json!({}));
+    p.write("design/rerun.log", "Only 3/8");
+    p.save(
+        "rerun",
+        "evidence",
+        "Contradiction",
+        json!({"test":"digits@1","subjects":["firmware@1"],
+        "conditions":"Host","observed":"3/8","outcome":"fail","sources":["design/rerun.log"]}),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    assert_eq!(p.ok(&["matrix", "unit"])[0]["passes"], json!([]));
+}
+
+#[test]
+fn decision_review_asks_for_judgment_once_not_per_feature() {
+    let p = configured(json!({}));
+    let mut choice = p.edit("select");
+    choice.as_object_mut().unwrap().remove("assessment");
+    p.review(choice);
+    p.revise("unit", json!({"decisions":["select@2"]}));
+    assert!(codes(&p.fail(CHECK, 1)).contains("judgment"));
+    assert!(strings(&p.ok(&["schema", "need"])["optional"]).contains("assessment"));
+}
+
+#[test]
+fn derived_requirement_needs_allocation_or_a_scoped_explanation() {
+    let p = configured(json!({}));
+    p.save(
+        "silent",
+        "constraint",
+        "Dim the panel in night mode",
+        json!({"uses":["read@1"],"origin":"Night variant brief"}),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("unallocated"));
+    let exclude = json!({"silent@1":"This configuration has no night mode."});
+    p.revise("unit", json!({"exclude":exclude}));
+    p.ok(CHECK);
+    assert_eq!(p.ok(&["review", "unit"])["exclude"], exclude);
+    p.revise("silent", json!({"title":"Dim by day too"}));
+    assert!(codes(&p.fail(CHECK, 1)).contains("unallocated"));
+}
+
+#[test]
+fn draft_dropping_an_input_does_not_make_it_unregistered() {
+    let p = configured(json!({}));
+    let draft = merge(p.edit("firmware"), json!({"sources":[]}));
+    p.cli(&["save", "-"], Some(draft), 0);
+    p.ok(CHECK);
+}
+
+#[test]
+fn title_only_clarification_keeps_evidence_and_discloses_the_decision() {
+    let p = configured(json!({}));
+    p.git(&["init", "-q"]);
+    let change = merge(
+        p.edit("read"),
+        json!({"title":"Show the selected channel number"}),
+    );
+    p.cli(CLARIFY, Some(change), 0);
+    let report = p.ok(CHECK);
+    assert!(strings(&report["pins"]).contains("read@1"));
+    assert_eq!(report["matrix"][0]["passes"], json!(["run@1"]));
+    let decisions = &report["clarifications"];
+    assert_eq!(decisions[0]["pin"], "read@2");
+    assert_eq!(decisions[0]["base"], "read@1");
+    assert_eq!(decisions[0]["reviewer"], "reviewer");
+    assert_eq!(&p.ok(&["review", "unit"])["clarifications"], decisions);
+    assert_eq!(
+        &p.ok(&["why", "firmware", "--config", "unit"])["clarifications"],
+        decisions
+    );
+    p.commit("Clarify requirement");
+    let released = p.ok(&["release", "clarified", "unit@1"]);
+    assert_eq!(&released["clarifications"], decisions);
+    assert_eq!(p.ok(&["verify", "clarified"]), released);
+    p.revise("read", json!({"criterion":"Two digits"}));
+    assert!(codes(&p.fail(CHECK, 1)).contains("outdated"));
+}
+
+#[test]
+fn cannot_use_clarification_to_change_acceptance_or_refresh_a_source() {
+    let p = configured(json!({}));
+    let change = merge(p.edit("read"), json!({"title":"Show both digits"}));
+    p.cli(
+        CLARIFY,
+        Some(merge(change.clone(), json!({"criterion":"Two digits"}))),
+        2,
+    );
+    p.cli(
+        &["save", "-", "--clarification", "Just a typo"],
+        Some(change),
+        2,
+    );
+    let edit = p.edit("firmware");
+    p.write("design/main.c", "changed");
+    p.cli(
+        CLARIFY,
+        Some(merge(edit, json!({"title":"Updated firmware"}))),
+        2,
+    );
+    assert_eq!(p.ok(&["show", "read"])["pin"], "read@1");
+}
+
+#[test]
+fn a_second_procedure_cannot_hide_a_contradictory_result_on_this_subject() {
+    let p = configured(json!({}));
+    p.save(
+        "repeat",
+        "test",
+        "Repeat at power-up",
+        json!({"mode":"native","uses":["read@1"],
+        "method":"Exercise every digit after reset","conditions":"Host simulation"}),
+    );
+    p.write("design/reset.log", "The last digit failed");
+    p.save("reset","evidence","Power-up",json!({"test":"repeat@1","subjects":["firmware@1"],
+        "observed":"7/8","conditions":"Host simulation","outcome":"fail","sources":["design/reset.log"]}));
+    let report = p.fail(CHECK, 1);
+    assert!(codes(&report).contains("conflicting-evidence"));
+    assert_eq!(report["data"]["matrix"][0]["passes"], json!([]));
+    p.write("design/reset.log", "8/8 on repeat");
+    p.revise("reset", json!({"outcome":"pass","observed":"8/8"}));
+    p.ok(CHECK);
+}
+
+#[test]
+fn an_assembly_test_must_not_qualify_an_unrelated_implementation() {
+    let p = configured(json!({}));
+    p.save(
+        "clock",
+        "need",
+        "Count ticks",
+        json!({"origin":"Timing brief","conditions":"Host",
+        "criterion":"Monotone","verification":"calculation"}),
+    );
+    p.write("design/predict.py", "# Timing model");
+    p.write("design/clock.c", "int tick;");
+    p.save(
+        "timing",
+        "calculation",
+        "Clock model",
+        json!({"uses":["clock@1"],"sources":["design/predict.py"]}),
+    );
+    p.save(
+        "timer",
+        "software",
+        "Count ticks",
+        json!({"uses":["timing@1"],"sources":["design/clock.c"]}),
+    );
+    p.save(
+        "set",
+        "assembly",
+        "Complete instrument",
+        json!({"uses":["firmware@1","timer@1"]}),
+    );
+    p.save(
+        "simulation",
+        "test",
+        "Model ticks",
+        json!({"mode":"calculation","uses":["clock@1"],
+        "method":"Compute range","conditions":"Host"}),
+    );
+    p.write("design/timing.log", "Monotone");
+    p.save("model","evidence","Check model",json!({"test":"simulation@1","subjects":["timing@1"],
+        "observed":"Monotone","conditions":"Host","outcome":"pass","sources":["design/timing.log"]}));
+    p.revise("run", json!({"subjects":["set@1"]}));
+    p.revise(
+        "unit",
+        json!({"roots":["set@1"],"evidence":["run@2","model@1"]}),
+    );
+    let report = p.fail(CHECK, 1);
+    let untested: Vec<_> = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|d| d["code"] == "untested-design")
+        .map(|d| &d["pin"])
+        .collect();
+    assert_eq!(untested, ["timer@1"]);
+}

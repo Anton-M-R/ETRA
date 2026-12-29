@@ -1,0 +1,498 @@
+//! A design quantity is separate from cost, inventory and real installations.
+
+use crate::support::*;
+
+fn rows(value: &Value) -> &[Value] {
+    value.as_array().unwrap()
+}
+
+/// A two-level fastener BOM with a draft alternative, a variant line and one configuration.
+fn fasteners() -> Project {
+    let p = Project::new();
+    p.init();
+    p.save("secure", "need", "Keep the panels in place", json!({}));
+    p.save("frame", "assembly", "Window", json!({"uses": ["secure@1"]}));
+    p.save(
+        "screw",
+        "part",
+        "Short fastener",
+        json!({
+            "sku": "S-01",
+            "unit_cost": "0.11",
+            "currency": "EUR",
+            "origin": "May quotation",
+            "pack": 5,
+        }),
+    );
+    p.draft(
+        "spare",
+        "part",
+        "Alternate fastener",
+        json!({"sku": "S-02"}),
+    );
+    p.draft(
+        "coat",
+        "part",
+        "Finish",
+        json!({
+            "sku": "FIN",
+            "unit_cost": ["1.00", "2.50"],
+            "currency": "USD",
+            "origin": "Planning allowance",
+        }),
+    );
+    p.save(
+        "pair",
+        "bom",
+        "Inner panel",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [{
+                "slot": "edge",
+                "item": "screw@1",
+                "qty": 3,
+                "alternatives": ["spare@1"],
+                "role": "Hold one panel",
+            }],
+        }),
+    );
+    p.save(
+        "full",
+        "bom",
+        "Two panels",
+        json!({
+            "uses": ["frame@1"],
+            "variants": ["plain", "blue"],
+            "lines": [
+                {"slot": "panels", "item": "pair@1", "qty": 2},
+                {"slot": "base", "item": "screw@1", "qty": 4, "role": "Anchor the frame"},
+                {
+                    "slot": "paint",
+                    "item": "coat@1",
+                    "qty": [1, 2],
+                    "variants": ["blue"],
+                    "role": "Hide seams",
+                },
+            ],
+        }),
+    );
+    p.save(
+        "kit",
+        "configuration",
+        "Frame kit",
+        json!({"roots": ["full@1"], "variant": "plain"}),
+    );
+    p
+}
+
+#[test]
+fn rollup_keeps_roles_and_inactive_choices_out_of_a_configuration() {
+    let p = fasteners();
+    let bom = p.ok(&["bom", "kit"]);
+    let quantities: BTreeMap<&str, i64> = rows(&bom["lines"])
+        .iter()
+        .map(|line| {
+            (
+                line["path"].as_str().unwrap(),
+                line["quantity"].as_i64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        quantities,
+        BTreeMap::from([("panels/edge", 6), ("base", 4)])
+    );
+    assert_eq!(bom["totals"][0]["installed"], 10);
+    assert_eq!(bom["installed_cost"], json!({"EUR": "1.10"}));
+    assert_eq!(rows(&bom["totals"]).len(), 1);
+    assert_eq!(bom["lines"][1]["alternatives"], json!(["spare@1"]));
+    assert_eq!(bom["lines"][1]["source"], "pair@1");
+    assert_eq!(bom["lines"][1]["role"], "Hold one panel");
+    let report = p.fail(&["check", "--config", "kit"], 1);
+    assert!(!codes(&report).contains("draft"));
+    let pins = strings(&report["data"]["pins"]);
+    assert!(!pins.contains("coat@1"));
+    assert!(!pins.contains("spare@1"));
+    assert!(nodes(&p.ok(&["why", "screw"])).contains("secure@1"));
+}
+
+#[test]
+fn estimate_has_ranges_and_separate_currencies() {
+    let p = fasteners();
+    let bom = p.ok(&["bom", "full", "--variant", "blue"]);
+    assert_eq!(
+        bom["installed_cost"],
+        json!({"EUR": "1.10", "USD": ["1.00", "5.00"]})
+    );
+    assert_eq!(bom["estimated"], true);
+    p.fail(&["bom", "full", "--variant", "unknown"], 2);
+    p.fail(&["bom", "kit", "--variant", "blue"], 2);
+}
+
+#[test]
+fn lot_and_deviation_do_not_rewrite_the_design() {
+    let p = fasteners();
+    p.save(
+        "bin",
+        "stock",
+        "Sealed stock",
+        json!({
+            "origin": "Bin count",
+            "items": [{"item": "screw@1", "qty": 6, "lot": "batch-1"}],
+        }),
+    );
+    p.save(
+        "serial",
+        "build",
+        "Stand 1",
+        json!({
+            "configuration": "kit@1",
+            "serial": "ST-1",
+            "origin": "Assembly log",
+            "items": [{"path": "base", "item": "spare@1", "qty": 4, "note": "Different head"}],
+        }),
+    );
+    let view = p.ok(&["bom", "kit", "--stock", "bin", "--built", "serial"]);
+    assert_eq!(view["totals"][0]["installed"], 10);
+    assert_eq!(view["totals"][0]["on_hand"], 6);
+    assert_eq!(view["totals"][0]["to_buy"], 5);
+    assert_eq!(view["purchase_cost"], json!({"EUR": "0.55"}));
+    assert_eq!(view["built"]["serial"], "ST-1");
+    assert_eq!(view["built"]["items"][0]["item"], "spare@1");
+    assert_eq!(view["built"]["unrecorded"], json!(["panels/edge"]));
+    assert_eq!(view["lines"][0]["item"], "screw@1");
+    assert!(nodes(&p.ok(&["impact", "screw"])).contains("serial@1"));
+}
+
+#[test]
+fn missing_prices_and_invalid_quantities() {
+    let p = fasteners();
+    p.save(
+        "unknown",
+        "bom",
+        "Rough quote",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [{"slot": "margin", "qty": 1, "item": "spare@1", "role": "Contingency"}],
+        }),
+    );
+    assert_eq!(p.ok(&["bom", "unknown"])["unpriced"], json!(["spare@1"]));
+    let invalid = [
+        json!(0),
+        json!(-1),
+        json!(true),
+        json!(2.5),
+        json!([3, 2]),
+        json!([1, 2, 3]),
+    ];
+    for qty in invalid {
+        let spec = json!({
+            "id": "bad",
+            "kind": "bom",
+            "title": "Bad",
+            "uses": ["frame@1"],
+            "lines": [{"slot": "x", "item": "screw@1", "qty": qty}],
+        });
+        p.cli(&["save", "-"], Some(spec), 2);
+    }
+}
+
+#[test]
+fn build_deviations_identify_a_short_quantity_and_substitution() {
+    let p = fasteners();
+    p.save(
+        "observed",
+        "build",
+        "Site unit",
+        json!({
+            "configuration": "kit@1",
+            "serial": "001",
+            "origin": "Inspection",
+            "items": [{"path": "base", "item": "spare@1", "qty": 2}],
+        }),
+    );
+    let view = p.ok(&["bom", "kit", "--built", "observed"]);
+    assert_eq!(
+        view["built"]["deviations"],
+        json!([{
+            "path": "base",
+            "planned_item": "screw@1",
+            "planned_qty": 4,
+            "actual_item": "spare@1",
+            "actual_qty": 2,
+        }])
+    );
+}
+
+#[test]
+fn price_refresh_retains_the_original_basis_and_stock_identity() {
+    let p = fasteners();
+    p.save(
+        "box",
+        "stock",
+        "Bin",
+        json!({"origin": "Count", "items": [{"item": "screw@1", "qty": 6}]}),
+    );
+    let current = p.edit("screw");
+    let offer = json!({"unit_cost": "0.14", "origin": "July offer", "pack": 2});
+    p.review(merge(current.clone(), offer));
+    assert!(!codes(&p.fail(&["check", "--config", "kit"], 1)).contains("outdated"));
+    let original = p.ok(&["bom", "kit"]);
+    assert_eq!(original["installed_cost"], json!({"EUR": "1.10"}));
+    let priced = p.ok(&["bom", "kit", "--stock", "box", "--reprice"]);
+    assert_eq!(priced["purchase_cost"], json!({"EUR": "0.56"}));
+    assert_eq!(priced["totals"][0]["price_basis"], "screw@2");
+    p.save(
+        "fresh",
+        "bom",
+        "Updated list",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [{"slot": "base", "item": "screw@2", "qty": 4, "role": "Anchor"}],
+        }),
+    );
+    let fresh = p.ok(&["bom", "fresh", "--stock", "box"]);
+    assert_eq!(fresh["totals"][0]["on_hand"], 6);
+    p.ok(&[
+        "retire",
+        "screw@2",
+        "--reason",
+        "Supplier withdrew the quote",
+    ]);
+    let restored = p.ok(&["bom", "kit", "--reprice"]);
+    assert_eq!(restored["totals"][0]["price_basis"], "screw@1");
+    p.review(merge(current, json!({"base": "screw@2", "sku": "S-NEW"})));
+    assert!(codes(&p.fail(&["check", "--config", "kit"], 1)).contains("outdated"));
+}
+
+#[test]
+fn one_stock_count_serves_each_offer_of_a_part_once() {
+    let p = fasteners();
+    p.save(
+        "box",
+        "stock",
+        "Bin",
+        json!({"origin": "Count", "items": [{"item": "screw@1", "qty": 6}]}),
+    );
+    p.revise("screw", json!({"unit_cost": "0.14", "pack": 2}));
+    p.save(
+        "mixed",
+        "bom",
+        "Both offers",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [
+                {"slot": "old", "item": "screw@1", "qty": 4, "role": "Anchor"},
+                {"slot": "new", "item": "screw@2", "qty": 4, "role": "Anchor"},
+            ],
+        }),
+    );
+    let view = p.ok(&["bom", "mixed", "--stock", "box"]);
+    let totals: Vec<Value> = rows(&view["totals"])
+        .iter()
+        .map(|row| json!([row["item"], row["on_hand"], row["to_buy"]]))
+        .collect();
+    assert_eq!(totals, [json!(["screw@1", 6, 0]), json!(["screw@2", 2, 2])]);
+}
+
+#[test]
+fn another_offer_of_the_planned_part_is_not_a_deviation() {
+    let p = fasteners();
+    p.revise("screw", json!({"unit_cost": "0.14", "pack": 2}));
+    p.save(
+        "late",
+        "build",
+        "Later unit",
+        json!({
+            "configuration": "kit@1",
+            "serial": "002",
+            "origin": "Inspection",
+            "items": [
+                {"path": "base", "item": "screw@2", "qty": 4},
+                {"path": "lid", "item": "frame@1", "qty": 1},
+            ],
+        }),
+    );
+    let view = p.ok(&["bom", "kit", "--built", "late"]);
+    assert_eq!(view["built"]["deviations"], json!([]));
+    assert_eq!(view["built"]["extra"], json!(["lid"]));
+}
+
+#[test]
+fn a_bom_below_an_assembly_needs_a_root_bom_without_a_schematic() {
+    let p = fasteners();
+    p.save("box", "assembly", "Boxed kit", json!({"uses": ["full@1"]}));
+    p.save(
+        "kit",
+        "configuration",
+        "Frame kit",
+        json!({"base": "kit@1", "roots": ["box@1"], "variant": "plain"}),
+    );
+    assert!(codes(&p.fail(&["check", "--config", "kit"], 1)).contains("bom-root"));
+}
+
+#[test]
+fn a_total_beyond_the_counting_range_is_an_error() {
+    let p = fasteners();
+    p.save(
+        "bulk",
+        "bom",
+        "Bulk order",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [{"slot": "kits", "item": "full@1", "qty": 1u64 << 62}],
+        }),
+    );
+    p.fail(&["bom", "bulk", "--variant", "plain"], 2);
+}
+
+#[test]
+fn selected_assembly_cannot_hide_a_second_unbilled_bom() {
+    let p = fasteners();
+    p.save(
+        "omitted",
+        "bom",
+        "Another BOM",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [{"slot": "foot", "item": "screw@1", "role": "Hold foot"}],
+        }),
+    );
+    p.save("box", "assembly", "Box", json!({"uses": ["omitted@1"]}));
+    p.save(
+        "kit",
+        "configuration",
+        "Boxed kit",
+        json!({"base": "kit@1", "roots": ["full@1", "box@1"], "variant": "plain"}),
+    );
+    assert!(codes(&p.fail(&["check", "--config", "kit"], 1)).contains("bom-root"));
+}
+
+#[test]
+fn a_total_beyond_decimal_precision_must_not_be_rounded() {
+    let p = fasteners();
+    p.save(
+        "motor",
+        "part",
+        "Actuator",
+        json!({
+            "sku": "LARGE",
+            "origin": "Quote",
+            "currency": "USD",
+            "unit_cost": "99999999999999.999999999999",
+        }),
+    );
+    p.save(
+        "batch",
+        "bom",
+        "Production batch",
+        json!({
+            "uses": ["frame@1"],
+            "lines": [{"item": "motor@1", "slot": "load", "qty": 1001, "role": "Adjust panel"}],
+        }),
+    );
+    p.fail(&["bom", "batch"], 2);
+}
+
+#[test]
+fn routine_fasteners_share_a_justification_without_losing_usage() {
+    let p = fasteners();
+    let why = p.ok(&["why", "screw", "--config", "kit"]);
+    let placements: BTreeSet<(&str, i64, &str)> = rows(&why["placements"])
+        .iter()
+        .map(|row| {
+            (
+                row["slot"].as_str().unwrap(),
+                row["per_assembly"].as_i64().unwrap(),
+                row["role"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        placements,
+        BTreeSet::from([
+            ("base", 4, "Anchor the frame"),
+            ("edge", 3, "Hold one panel")
+        ])
+    );
+}
+
+/// Bill the given references of the third schematic revision. Return the release check.
+fn gate(p: &Project, config: &Value, refs: &[&str]) -> Value {
+    let lines: Vec<Value> = refs
+        .iter()
+        .map(|r| json!({"item": "res@1", "slot": r, "position": format!("circuit@3:{r}")}))
+        .collect();
+    let base = p.ok(&["show", "parts"])["pin"].take();
+    p.save(
+        "parts",
+        "bom",
+        "Reader parts",
+        json!({"base": base, "uses": ["board@1"], "lines": lines}),
+    );
+    let root = p.ok(&["show", "parts"])["pin"].take();
+    let base = p.ok(&["show", "reader"])["pin"].take();
+    let selection = json!({"base": base, "roots": [root], "compatibility": ["reuse@2"]});
+    p.save(
+        "reader",
+        "configuration",
+        "Reader",
+        merge(config.clone(), selection),
+    );
+    p.fail(&["check", "--config", "reader"], 1)
+}
+
+#[test]
+fn a_reference_excluded_in_the_source_needs_no_line_and_takes_no_part() {
+    let p = Project::new();
+    let (config, _) = reader(&p);
+    let positions = fs::read_to_string(p.root.join("design/positions.json")).unwrap();
+    let mut native: Value = serde_json::from_str(&positions).unwrap();
+    native["components"]["H1"] = json!({
+        "value": "Hole",
+        "pins": {"1": "low"},
+        "fields": {"Role": "Mount the board"},
+        "exclude_from_bom": true,
+    });
+    p.write("design/positions.json", native.to_string());
+    p.review(p.edit("circuit"));
+    p.revise("reuse", json!({"replacement": "circuit@3"}));
+    let report = gate(&p, &config, &["R1", "R2"]);
+    let found = codes(&report);
+    for code in ["missing-line", "unknown-position", "excluded-position"] {
+        assert!(!found.contains(code), "{code}");
+    }
+    let report = gate(&p, &config, &["R1", "R2", "H1"]);
+    assert!(codes(&report).contains("excluded-position"));
+}
+
+#[test]
+fn find_the_roles_of_a_purchased_item_and_the_owner_of_a_position() {
+    let p = Project::new();
+    reader(&p);
+    let why = p.ok(&["why", "res", "--config", "reader"]);
+    assert!(nodes(&why).contains("select@1"));
+    let roles: BTreeMap<&str, &str> = rows(&why["placements"])
+        .iter()
+        .map(|row| {
+            (
+                row["position"].as_str().unwrap(),
+                row["role"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        roles,
+        BTreeMap::from([("circuit@2:R1", "Bias high"), ("circuit@2:R2", "Bias low")])
+    );
+    assert_eq!(why["placements"][0]["pins"]["1"], "high");
+    let single = p.ok(&["why", "circuit:R2", "--config", "reader"]);
+    assert_eq!(rows(&single["placements"]).len(), 1);
+    assert_eq!(single["placements"][0]["item"], "res@1");
+    assert_eq!(single["placements"][0]["source"], "parts@1");
+    let circuit = rows(&single["nodes"])
+        .iter()
+        .find(|row| row["pin"] == "circuit@2")
+        .unwrap();
+    assert_eq!(circuit["read"]["path"], "design/positions.json");
+}

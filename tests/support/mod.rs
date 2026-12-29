@@ -1,4 +1,6 @@
 //! Each test drives a real CLI process from its own disposable project.
+mod board;
+pub use board::reader;
 pub use serde_json::{Value, json};
 pub use std::{
     collections::{BTreeMap, BTreeSet},

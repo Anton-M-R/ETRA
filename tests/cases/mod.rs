@@ -1,6 +1,11 @@
 mod adoption;
+mod bom;
 mod cli;
+mod configuration;
+mod migration;
 mod parallel;
 mod protocol;
+mod purpose;
+mod release;
 mod sources;
 mod standalone;
