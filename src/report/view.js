@@ -165,9 +165,10 @@ function detailsFor(n) {
     detail.append(note("Selected",traceLink(n.choice)),
       note("Other options",div("flex",n.options.filter(p=>p!==n.choice).map(p=>traceLink(p)))));
   }
-  if (n.assessment) {
-    for (const [field,title] of [["without","What fails without it?"],["existing","Does existing work suffice?"],["simpler","Is there a simpler choice?"]]) {
-      detail.append(note(title,n.assessment[field] || "Unanswered"));
+  if (n.assessment || (n.choice && review)) {
+    const questions=n.choice && review ? review.questions : n.assessment;
+    for (const field of Object.keys(questions)) {
+      detail.append(note(review?.questions[field] || field,n.assessment?.[field] || badge("Unanswered","warn")));
     }
   }
   if (n.board) {

@@ -12,7 +12,9 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 ## Read the snapshot
 
-**Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection. The review also shows options outside the selection and reasons for exclusions.
+**Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection.
+
+Select a decision to see the chosen proposal, alternatives and rationale. Check the answers about removal, existing work and simpler designs. An unanswered question on a selected decision blocks release. A human must judge the answers.
 
 **BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements.
 
