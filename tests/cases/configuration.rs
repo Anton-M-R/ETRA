@@ -339,13 +339,17 @@ fn cannot_use_clarification_to_change_acceptance_or_refresh_a_source() {
     let change = merge(p.edit("read"), json!({"title":"Show both digits"}));
     p.cli(
         CLARIFY,
-        Some(merge(change.clone(), json!({"criterion":"Two digits"}))),
+        Some(merge(change, json!({"criterion":"Two digits"}))),
         2,
     );
-    p.cli(
-        &["save", "-", "--clarification", "Just a typo"],
-        Some(change),
-        2,
+    // Missing arguments are rejected before the CLI reads stdin.
+    let missing = p.fail(&["save", "-", "--clarification", "Just a typo"], 2);
+    assert!(codes(&missing).contains("usage"));
+    assert!(
+        missing["diagnostics"][0]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--reviewed-by")
     );
     let edit = p.edit("firmware");
     p.write("design/main.c", "changed");
