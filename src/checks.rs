@@ -135,7 +135,7 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
     if let Some(retirement) = record.get("retirement") {
         out.push(issue("retired", pin, text(retirement, "reason")));
     }
-    if !matches!(kind, "need" | "part") && graph.inputs[pin].is_empty() {
+    if !matches!(kind, "need" | "part" | "challenge") && graph.inputs[pin].is_empty() {
         out.push(issue("orphan", pin, "No path to a need"));
     }
     if graph.config.is_some() {
@@ -316,6 +316,7 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         let repeat = a.retest.as_ref().filter(|p| !review.contains(*p))?;
         Some(json!({"failure":a.pin,"failure_digest":store.records[&a.pin]["digest"],"repeat":repeat}))
     }).collect();
+    let challenges = crate::challenges::evaluate(graph, &active, &matrix, &mut review, &mut out);
     let pending: Vec<_> = active
         .iter()
         .filter_map(|p| crate::reasoning::pending(graph, p))
@@ -324,7 +325,7 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
     Ok((
         json!({"needs_review":review,"other_edits":other_edits,"uncovered":gaps,"drafts":drafts,
         "export_reviews":graph.export_reviews(&active),"critical_omissions":critical_omissions,"retests":retests,
-        "prompts":crate::reasoning::prompts(graph,&active,&matrix),"pending_questions":pending,
+        "prompts":crate::reasoning::prompts(graph,&active,&matrix),"pending_questions":pending,"challenges":challenges,
         "pins":active,"clarifications":graph.clarifications(&active),"mode":mode,"matrix":matrix,"assumptions":assumptions,
         "physical_verification":false,"necessity_verified":false}),
         out,

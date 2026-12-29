@@ -27,15 +27,21 @@ struct Selection {
     pin: String,
     active: Pins,
     others: Pins,
+    challenges: Pins,
 }
 
 fn selection(graph: Graph) -> Selection {
     let pin = graph.config.as_deref().expect("selected graph");
     let others = super::other_options(&graph, pin);
+    let challenges = crate::challenges::applicable(&graph, &graph.active)
+        .into_iter()
+        .map(|(p, _)| p.to_owned())
+        .collect();
     Selection {
         pin: pin.to_owned(),
         active: graph.active,
         others,
+        challenges,
     }
 }
 
@@ -64,6 +70,7 @@ impl Find {
         for pin in configs {
             let selected = selection(Graph::new(store, Some(&pin))?);
             candidates.extend(selected.active.union(&selected.others).cloned());
+            candidates.extend(selected.challenges.iter().cloned());
             selections.push(selected);
         }
         let mut path = Value::Null;
@@ -98,6 +105,8 @@ impl Find {
                 "criterion",
                 "goal",
                 "reason",
+                "answer",
+                "target",
                 "datum",
                 "envelope",
                 "method",
@@ -143,8 +152,19 @@ impl Find {
                     }
                 }
                 let rank = (Reverse(matched.len()), Reverse(exact), key.to_owned());
-                hits.push((rank,json!({"key":key,"kind":kind,"title":title,"state":store.records[owner]["state"],
-                    "matched":matched,"in_configurations":inside,"other_option_in":other})));
+                let mut row = json!({"key":key,"kind":kind,"title":title,"state":store.records[owner]["state"],
+                    "matched":matched,"in_configurations":inside,"other_option_in":other});
+                if kind == "challenge" {
+                    row["target"] = spec["target"].clone();
+                    row["challenge_in"] = json!(
+                        selections
+                            .iter()
+                            .filter(|s| s.challenges.contains(&pin))
+                            .map(|s| &s.pin)
+                            .collect::<Vec<_>>()
+                    );
+                }
+                hits.push((rank, row));
             };
             consider(&pin, &pin, text(spec, "kind"), text(spec, "title"), &fields);
             if let Some(roles) = graph.roles.get(pin.as_str()) {

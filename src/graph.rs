@@ -355,6 +355,9 @@ impl<'a> Graph<'a> {
             "choice",
             "options",
             "assessment",
+            "target",
+            "support",
+            "answer",
             "critical",
             "joint",
             "goal",
@@ -676,6 +679,7 @@ impl<'a> Graph<'a> {
         Ok(
             json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),
                   "prompts":check["prompts"],"pending_questions":check["pending_questions"],
+                  "challenges":check["challenges"],
                   "evidence":evidence,"evidence_details":evidence_details,
                   "unallocated":unallocated, "export_reviews":self.export_reviews(pins),
                   "native_omissions":crate::bom::native_omissions(self, &design),

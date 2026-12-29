@@ -352,3 +352,279 @@ fn a_critical_limit_needs_an_assessment_a_quantity_and_a_bound_basis_at_selectio
         ]))
     );
 }
+
+fn question(target: &str) -> Value {
+    json!({"id":"load-case","kind":"challenge","title":"Could this bridge lose focus under load?",
+        "target":target,"reason":"The stamp alone does not measure bending"})
+}
+
+fn objection<'a>(data: &'a Value, pin: &str) -> &'a Value {
+    data["challenges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["pin"] == pin)
+        .unwrap_or_else(|| panic!("Missing {pin} in {}", data["challenges"]))
+}
+
+#[test]
+fn a_draft_objection_is_visible_and_a_reviewed_one_cannot_be_buried_by_a_draft_answer() {
+    let p = bridge();
+    let original = p.ok(&["release", "initial", "job@1"]);
+    p.cli(&["save", "-"], Some(question("frame@1")), 0);
+    for key in ["rail", "choose", "frame", "bridge"] {
+        let d = p.ok(&["context", key, "--config", "job"]);
+        let row = objection(&d, "load-case@1");
+        assert_eq!(row["status"], "proposed");
+        assert_eq!(row["blocking"], false);
+        assert_eq!(row["selected"], "frame@1");
+        assert_eq!(row["next"], json!(["history", "load-case@1"]));
+    }
+    let working = p.ok(&["check"]);
+    assert_eq!(objection(&working, "load-case@1")["status"], "proposed");
+    let found = p.ok(&["find", "bending", "--config", "job"]);
+    assert_eq!(found["matches"][0]["key"], "load-case@1");
+    assert_eq!(found["matches"][0]["challenge_in"], json!(["job@1"]));
+    let before = p.ok(&["check", "--config", "job"]);
+    assert!(!strings(&before["pins"]).contains("load-case@1"));
+    assert_eq!(before["needs_review"], json!([]));
+    p.ok(&["approve", "load-case@1", "--reviewed-by", "optics"]);
+    let gate = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(codes(&gate), BTreeSet::from(["challenge"]));
+    let data = &gate["data"];
+    assert_eq!(objection(data, "load-case@1")["status"], "open");
+    assert_eq!(data["matrix"], before["matrix"]);
+    assert!(!strings(&data["needs_review"]).contains("stamp@1"));
+    assert!(strings(&data["needs_review"]).is_superset(&BTreeSet::from(["choose@1", "frame@1"])));
+    assert_eq!(p.ok(&["review", "job"])["challenges"], data["challenges"]);
+    let draft = merge(
+        p.edit("load-case"),
+        json!({"answer":"Only the material identity is imposed","support":["stamp@1"]}),
+    );
+    p.cli(&["save", "-"], Some(draft), 0);
+    let read = p.fail(&["context", "rail", "--config", "job"], 1);
+    assert_eq!(codes(&read), BTreeSet::from(["challenge"]));
+    assert_eq!(objection(&read["data"], "load-case@1")["blocking"], true);
+    assert_eq!(objection(&read["data"], "load-case@2")["blocking"], false);
+    assert!(
+        codes(&p.fail(
+            &["retire", "load-case@1", "--reason", "No longer needed"],
+            2
+        ))
+        .contains("invalid")
+    );
+    assert!(codes(&p.fail(&["release", "unresolved", "job@1"], 1)).contains("challenge"));
+    assert_eq!(p.ok(&["verify", "initial"]), original);
+    assert_eq!(p.ok(&["show", "frame"])["pin"], "frame@1");
+}
+
+#[test]
+fn an_answer_follows_the_exact_target_and_evidence_without_rewriting_a_release() {
+    let p = bridge();
+    p.review(question("choose@1"));
+    let answer = merge(
+        p.edit("load-case"),
+        json!({"answer":"Only adopt the existing bridge for the unloaded setup","support":["stamp@1"]}),
+    );
+    p.cli(&["save", "-"], Some(answer), 0);
+    p.ok(&["approve", "load-case@2", "--reviewed-by", "optics"]);
+    let checked = p.ok(&["check", "--config", "job"]);
+    let row = objection(&checked, "load-case@2");
+    assert_eq!(row["status"], "resolved");
+    assert_eq!(row["support"], json!(["stamp@1"]));
+    assert!(codes(&p.fail(&["release", "early", "job@1"], 1)).contains("uncommitted"));
+    p.commit("Answer for this selection only");
+    let released = p.ok(&["release", "trial", "job@1"]);
+    assert_eq!(
+        released["challenges"]["load-case@2"]["digest"],
+        p.ok(&["show", "load-case@2"])["digest"]
+    );
+    p.commit("Keep the recorded answer");
+    p.write(
+        "design/received.txt",
+        "Observation corrected. Stamp unreadable",
+    );
+    let stale = p.fail(&["check", "--config", "job"], 1);
+    assert!(codes(&stale).is_superset(&BTreeSet::from(["stale", "challenge"])));
+    let reopened = objection(&stale["data"], "load-case@2");
+    assert_eq!(reopened["status"], "reopened");
+    assert_eq!(reopened["causes"][0]["code"], "support-uncredited");
+    assert_eq!(reopened["causes"][0]["pin"], "stamp@1");
+    p.git(&["restore", "design/received.txt"]);
+    p.revise("choose", json!({"reason":"Use the bridge with a clamp"}));
+    p.revise("job", json!({"decisions":["choose@2"]}));
+    let later = p.fail(&["context", "choose", "--config", "job"], 1);
+    assert_eq!(codes(&later), BTreeSet::from(["challenge"]));
+    let row = objection(&later["data"], "load-case@2");
+    assert_eq!(row["causes"][0]["code"], "target-changed");
+    assert_eq!(row["selected"], "choose@2");
+    assert_eq!(p.ok(&["verify", "trial"]), released);
+    let mut reopen = p.edit("load-case");
+    let map = reopen.as_object_mut().unwrap();
+    map.remove("answer");
+    map.remove("support");
+    map.remove("reason");
+    assert!(codes(&p.cli(&["save", "-"], Some(reopen.clone()), 2)).contains("invalid"));
+    p.review(merge(
+        reopen,
+        json!({"target":"choose@2","reason":"The new clamp load exceeds the studied case"}),
+    ));
+    let history = p.ok(&["history", "load-case"]);
+    assert_eq!(history.as_array().unwrap().len(), 3);
+    assert_eq!(history[2]["spec"]["target"], "choose@2");
+    assert!(history[1]["spec"]["answer"].is_string());
+}
+
+#[test]
+fn a_review_cannot_substitute_an_unrelated_pass_or_change_the_question() {
+    let p = bridge();
+    let mut q = question("frame@1");
+    let e = p.review(q.clone());
+    assert_eq!(e["inputs"]["frame@1"], p.ok(&["show", "frame"])["digest"]);
+    q["base"] = json!("load-case@1");
+    for change in [
+        json!({"target":"read@1"}),
+        json!({"title":"A different issue"}),
+        json!({"answer":"Done"}),
+        json!({"support":["stamp@1"]}),
+        json!({"answer":"Done","support":["frame@1"]}),
+        json!({"answer":"Done","support":[]}),
+        json!({"uses":["read@1"]}),
+        json!({"target":"load-case@1"}),
+    ] {
+        p.cli(&["save", "-"], Some(merge(q.clone(), change)), 2);
+    }
+    p.save("id","test","Only the machine claim",json!({
+        "uses":["read@1"],"mode":"inspection","method":"Look at the marks","conditions":"Unloaded"
+    }));
+    p.save(
+        "unrelated",
+        "evidence",
+        "We saw marks",
+        json!({
+            "test":"id@1","subjects":["bridge@1"],"outcome":"pass","observed":"Legible",
+            "conditions":"Unloaded","sources":["design/received.txt"]
+        }),
+    );
+    p.revise(
+        "load-case",
+        json!({"answer":"The check passed","support":["unrelated@1"]}),
+    );
+    let gate = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(
+        objection(&gate["data"], "load-case@2")["causes"][0]["code"],
+        "support-unselected"
+    );
+    p.revise("job", json!({"evidence":["stamp@1","unrelated@1"]}));
+    let gate = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(codes(&gate), BTreeSet::from(["challenge"]));
+    assert_eq!(
+        objection(&gate["data"], "load-case@2")["causes"][0]["code"],
+        "support-unrelated"
+    );
+    p.revise("load-case", json!({"support":["stamp@1"]}));
+    p.ok(&["check", "--config", "job"]);
+    p.draft(
+        "new-issue",
+        "challenge",
+        "Is the alternative adequate?",
+        json!({"target":"rib@1"}),
+    );
+    p.ok(&["retire", "new-issue@1", "--reason", "Duplicate draft"]);
+    assert_eq!(
+        p.ok(&["review", "job"])["challenges"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn find_a_challenge_by_its_question_and_follow_it_to_the_actual_subject() {
+    let p = bridge();
+    p.review(question("choose@1"));
+    let brief = p.fail(&["context", "load-case@1", "--config", "job"], 1);
+    let focus = &brief["data"];
+    assert_eq!(focus["from_challenge"]["pin"], "load-case@1");
+    assert_eq!(focus["target"]["pin"], "choose@1");
+    assert_eq!(focus["checks"][0]["pin"], "stamp@1");
+    assert_eq!(codes(&brief), BTreeSet::from(["challenge"]));
+    p.revise(
+        "choose",
+        json!({"reason":"Require the same part in a new load case"}),
+    );
+    p.revise("job", json!({"decisions":["choose@2"]}));
+    let later = p.fail(&["context", "load-case", "--config", "job"], 1);
+    assert_eq!(later["data"]["target"]["pin"], "choose@2");
+    assert_eq!(later["data"]["from_challenge"]["target"], "choose@1");
+    p.draft(
+        "new-issue",
+        "challenge",
+        "Does the other option fit?",
+        json!({"target":"rib@1"}),
+    );
+    assert_eq!(
+        p.ok(&["find", "new-issue", "--config", "job"])["matches"],
+        json!([])
+    );
+}
+
+#[test]
+fn a_part_objection_requires_a_pass_that_depends_on_the_exact_purchase() {
+    let p = bridge();
+    p.review(merge(
+        question("rail@1"),
+        json!({"answer":"Use only the stamped extrusion","support":["stamp@1"]}),
+    ));
+    let gate = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(
+        objection(&gate["data"], "load-case@1")["causes"][0]["code"],
+        "support-unrelated"
+    );
+    p.revise("receive", json!({"uses":["read@1","frame@1","list@1"]}));
+    p.revise("stamp", json!({"test":"receive@2"}));
+    p.revise("job", json!({"evidence":["stamp@2"]}));
+    p.revise("load-case", json!({"support":["stamp@2"]}));
+    assert_eq!(
+        objection(&p.ok(&["review", "job"]), "load-case@2")["status"],
+        "resolved"
+    );
+    p.ok(&["check", "--config", "job"]);
+}
+
+#[test]
+fn revising_a_proposal_to_rely_on_its_own_derived_constraint_needs_scrutiny() {
+    let p = bridge();
+    p.save(
+        "plate",
+        "constraint",
+        "Mill one plate",
+        json!({"uses":["face@1"]}),
+    );
+    p.revise("face", json!({"uses":["plate@1"]}));
+    let work = p.fail(&["check"], 1);
+    assert!(has_prompt(&work["data"], "circular-basis", "face@2"));
+    assert!(!has_prompt(&work["data"], "circular-basis", "face@1"));
+}
+
+#[test]
+fn a_removed_draft_question_stays_visible_when_no_resolution_was_recorded() {
+    let p = bridge();
+    let mut trial = p.edit("rib");
+    trial["open"] = json!(["Does it clear the camera?", "Is the stock long enough?"]);
+    p.cli(&["save", "-"], Some(trial), 0);
+    let mut next = p.edit("rib");
+    next["open"] = json!(["Does it clear the camera?"]);
+    p.cli(&["save", "-"], Some(next), 0);
+    let d = p.ok(&["check"]);
+    assert!(has_prompt(&d, "question-removed", "rib@3"));
+    let row = d["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["pin"] == "rib@3")
+        .unwrap();
+    assert_eq!(row["removed"], json!(["Is the stock long enough?"]));
+    assert_eq!(row["next"], json!(["diff", "rib@2", "rib@3"]));
+}

@@ -608,7 +608,7 @@ fn focused_findings(
     // A long stack of pending drafts must not bury a failed check or unresolved conflict.
     diagnostics.sort_by_key(|d| match text(d, "code") {
         "outside-selection" => 0,
-        "conflicting-evidence" | "failed" => 1,
+        "conflicting-evidence" | "failed" | "challenge" => 1,
         "other-findings" => 2,
         "draft" => 4,
         _ => 3,
@@ -636,7 +636,15 @@ impl Context {
         let config = g.config.as_deref().unwrap();
 
         let (check, findings) = checks::check_graph(&g, vec![])?;
-        let mut focus = Focus::new(&g, config, &self.key, &check)?;
+        // A challenge is review history, not a design input. Enter through
+        // the exact selected subject when the question has one clear match.
+        let requested = store.resolve(&self.key).ok();
+        let mut matching = items(&check, "challenges")
+            .iter()
+            .filter(|r| r["pin"].as_str() == requested.as_deref());
+        let from_challenge = matching.next().filter(|_| matching.next().is_none());
+        let key = from_challenge.map_or(self.key.as_str(), |r| text(r, "selected"));
+        let mut focus = Focus::new(&g, config, key, &check)?;
         focus.placement_limits(&g, self.limit);
         let review = g.review_checked(self.evidence_details, &check)?;
         let needs: BTreeSet<_> = names(&check, "needs_review").collect();
@@ -792,9 +800,13 @@ impl Context {
                 .filter(|r| pins.contains(text(r, "pin")))
                 .collect::<Vec<_>>()
         };
+        let challenges: Vec<_> = items(&check, "challenges")
+            .iter()
+            .filter(|r| pins.contains(text(r, "selected")) || pins.contains(text(r, "pin")))
+            .collect();
         let mut data = json!({
             "project":store.policy.name,"configuration":selected,"target":target,"questions":model::questions(),
-            "prompts":relevant("prompts"),
+            "prompts":relevant("prompts"),"challenges":challenges,
             "position":focus.position,"requirements":rows(&["need","function","quality","constraint","assumption","preference"]),
             "interfaces":rows(&["interface"]),"calculations":rows(&["calculation"]),"proposals":rows(&["proposal"]),
             "decisions":decisions,"designs":designs,"affected":affected,"checks":results,"unallocated":missing,
@@ -808,6 +820,9 @@ impl Context {
             "next":{"show":["show",focus.pin],"releases":["releases"],"working_impact":["impact",focus.pin],
                "check":["check","--config",config],"matrix":["matrix",config],"history":["history",focus.pin]}
         });
+        if let Some(row) = from_challenge {
+            data["from_challenge"] = json!({"pin":row["pin"],"target":row["target"]});
+        }
         if let Some(head) = data["configuration"]["latest"].as_str()
             && head != config
         {

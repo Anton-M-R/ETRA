@@ -94,6 +94,17 @@ fn manifest(
     if format >= 7 {
         body["project_path"] = json!(tree.project_path);
     }
+    // Keep review answers separate from the design inputs. Older releases
+    // have no such records and reproduce without an empty new field.
+    for row in items(report, "challenges")
+        .iter()
+        .filter(|r| r["status"] == "resolved")
+    {
+        let pin = text(row, "pin");
+        let record = &store.records[pin];
+        body["challenges"][pin] = json!({"digest":record["digest"],"reviewer":record["reviewer"],
+            "approvals":record["approvals"],"target":row["target"],"support":row["support"]});
+    }
     Ok(seal(body))
 }
 
@@ -211,7 +222,11 @@ pub fn release(
     let mut paths = files(store, &tree, &pins);
     paths.extend(tree.register().map(String::from));
     paths.insert(POLICY.into());
-    for pin in &pins {
+    let answers = items(&report, "challenges")
+        .iter()
+        .filter(|r| r["status"] == "resolved")
+        .map(|r| text(r, "pin"));
+    for pin in pins.iter().map(String::as_str).chain(answers) {
         paths.insert(file_for(pin)?);
         if let Some(events) = store.records[pin]["approvals"].as_object() {
             paths.extend(events.keys().map(|id| review_path(id)));

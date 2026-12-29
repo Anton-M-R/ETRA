@@ -23,7 +23,8 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | --- | --- |
 | `constraint-origin`, `quality-basis` | No bound source or direct link to a control or calculation supplies the basis. Check the external mandate or quantitative basis. |
 | `single-option`, `reopen` | There is only one recorded option or no stated reason to revisit the choice. |
-| `circular-basis` | A requirement depends on an earlier revision of itself through other work. Look for an independent basis. |
+| `circular-basis` | A claim depends on an earlier revision of itself through other work. Look for an independent basis. |
+| `question-removed` | An `open` question disappeared in this revision without a new `reason`. Inspect the diff. |
 | `inspection-scope` | One inspection names several obligations. Check what it actually observed for each one. |
 | `conditions-differ` | The condition strings differ. Equivalent wording can differ. Identical wording can hide a missing load case. |
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
@@ -40,3 +41,32 @@ These questions do not change the exit status. `necessity_verified` and `physica
 For example, one branch raises the mass of an arm to 52 g. Another raises the mass of the base to 55 g. Each change passes with the original partner. The combined unit exceeds a 100 g limit. Set `joint` on the common requirement. Bind the limit, both part revisions and the actual check. Repeat the check on the merged inputs. The gate can reject separate results and stale inputs. Only the procedure or reviewer can determine whether the mass meets the limit.
 
 The flags apply to the selected record. Review any change that removes one. The tool cannot infer an engineering consequence from cost, a name or the number of consumers.
+
+## Leave an objection for the next reviewer
+
+Use `open` for an unknown on the draft you own. Record the resolution in `reason` when you revise it. For a consequential objection to another claim, save one `challenge` against its exact pin. This preserves the original review and all the dependent work. Several reviewers can use distinct IDs. One question can cover a common cause across many parts.
+
+Try this in a fresh copy of the [reader example](../README.md#try-a-complete-project). It adds one draft.
+
+```sh
+engtrace save - <<'JSON'
+{
+  "id":"offset-review","kind":"challenge","target":"mount@1",
+  "title":"Does the fit check cover the worst alignment error?",
+  "reason":"The post and cover can each move within their tolerances."
+}
+JSON
+engtrace find alignment --config kit@1
+engtrace context offset-review --config kit@1 --evidence-details
+engtrace history offset-review
+```
+
+1. A proposed challenge appears in `challenges` in the working check, applicable configuration checks, `review` and relevant briefings. `find` gives `target` and `challenge_in`. A draft cannot block the release. Withdraw a mistaken draft with `retire` and a reason.
+2. A reviewer who accepts the objection approves that exact revision. For example, `engtrace approve offset-review@1 --reviewed-by NAME`. Only use actual review authority. An open reviewed challenge holds every new release that selects the target ID at or after the questioned revision. A different design that omits that ID is outside this rule. Check renamed or replaced work explicitly.
+3. Use `edit` to propose the answer. Preserve `base`, `title` and the target ID. Advance `target` to the exact revision under review if needed. Add `answer` with the reasoning and `support` with one or more exact evidence pins. Save and inspect the draft. It cannot displace the last reviewed revision.
+4. Check `causes`. Every supporting result must be selected and credited in this configuration. Requirements and interfaces need credit on their own matrix rows. For a test the result must use that test. For a part or bill the result must depend on that exact input. For a design the result must cover it. Other claims must be inputs of a tested implementation. A decision follows its chosen proposal. These checks do not establish that the answer is convincing.
+5. After review, a supported answer closes the objection for that selection. Commit the record and review with the associated changes. The release includes the answer digest and exact support. `verify` reconstructs the original release, including a release that predates the objection.
+
+The same answer reopens if the target changes or its evidence loses credit, disappears from the selection or no longer applies. To reopen it yourself, remove `answer` and `support` and give a new `reason`. Each answer applies to the whole question. If two selections use different evidence, check both before accepting the answer. The unscoped working check labels answers `unassessed` because it has no selection.
+
+Use `engtrace schema challenge` for the allowed targets. To dispute a result, target the claim or the test and describe the result in `reason`. A rejected measurement still belongs in the evidence history. Do not use a challenge as a substitute for recording a failed run.

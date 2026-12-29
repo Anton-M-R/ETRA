@@ -2,6 +2,7 @@
 
 pub mod activity;
 pub mod bom;
+mod challenges;
 pub mod checks;
 pub mod context;
 pub mod electronics;

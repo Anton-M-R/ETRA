@@ -29,7 +29,12 @@ pub enum Review<'a> {
     Retire(&'a str),
 }
 
-fn can_retire(spec: &Value) -> Result<()> {
+fn can_retire(spec: &Value, record: &Value) -> Result<()> {
+    ensure!(
+        spec["kind"] != "challenge" || record["state"] != "reviewed",
+        "invalid",
+        "Answer a reviewed challenge in a new revision. Only a draft can be withdrawn."
+    );
     ensure!(
         !OBLIGATIONS.contains(&text(spec, "kind")),
         "invalid",
@@ -297,6 +302,11 @@ impl Store {
                 "Identity changed for {pin}"
             );
             let hashes = object(&data["hashes"], "hashes")?;
+            if spec["kind"] == "challenge"
+                && let Some(base) = previous
+            {
+                crate::challenges::revision(&store.specs[base], &spec)?;
+            }
             ensure!(
                 hashes.keys().cloned().collect::<BTreeSet<_>>() == sources::files(&spec)?
                     && hashes.values().all(valid_digest),
@@ -360,6 +370,11 @@ impl Store {
                     ));
                 }
             } else if expected != json!({}) {
+                ensure!(
+                    spec["kind"] != "challenge",
+                    "pin-content",
+                    "Missing challenge inputs on {pin}"
+                );
                 store.unbound.insert(pin.clone());
             }
         }
@@ -396,11 +411,16 @@ impl Store {
                 "The review of {pin} belongs to different content. Reconcile the Git conflict."
             );
             if action == "retire" {
-                can_retire(&self.specs[pin])?;
+                can_retire(&self.specs[pin], record)?;
                 record["retirement"] = json!({"reason":note,"digest":digest});
                 continue;
             }
             // Independent reviewers may have attested the same draft on separate branches.
+            ensure!(
+                self.specs[pin]["kind"] != "challenge" || record.get("retirement").is_none(),
+                "invalid",
+                "Cannot approve a withdrawn challenge"
+            );
             if record.get("approvals").is_none() {
                 ensure!(
                     record["state"] == "draft",
@@ -443,7 +463,7 @@ impl Store {
             );
             records[pin] = record["digest"].clone();
             if matches!(action, Review::Retire(_)) {
-                can_retire(&self.specs[pin])?;
+                can_retire(&self.specs[pin], record)?;
                 continue;
             }
             ensure!(
@@ -526,6 +546,9 @@ impl Store {
                 "invalid",
                 "Cannot change a record's kind"
             );
+            if merged["kind"] == "challenge" {
+                crate::challenges::revision(&self.specs[pin], &merged)?;
+            }
             split_pin(pin)?.1 + 1
         } else {
             1

@@ -51,9 +51,31 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
             out.push(json!({"code":"reopen","pin":pin,
                 "question":"Which change in assumptions, limits or evidence would reverse this decision?"}));
         }
-        // The exact revision graph can be acyclic while the rationale for
-        // a new requirement depends on a design based on its predecessor.
-        if OBLIGATIONS.contains(&kind) && revision(pin) > 1 {
+        if revision(pin) > 1 {
+            let base = format!("{}@{}", text(s, "id"), revision(pin) - 1);
+            let old = g.spec(&base);
+            if old.get("open").is_some()
+                && (s.get("reason").is_none() || s["reason"] == old["reason"])
+            {
+                let removed: Vec<_> = names(old, "open")
+                    .filter(|q| !names(s, "open").any(|new| new == *q))
+                    .collect();
+                if !removed.is_empty() {
+                    out.push(json!({"code":"question-removed","pin":pin,"removed":removed,
+                        "next":["diff",base,pin],
+                        "question":"An open point disappeared without a new reason. What resolved it?"}));
+                }
+            }
+        }
+        // The exact revision graph can be acyclic while the rationale
+        // for a change depends on an earlier version of the same claim.
+        if (OBLIGATIONS.contains(&kind)
+            || matches!(
+                kind,
+                "proposal" | "assumption" | "interface" | "calculation"
+            ))
+            && revision(pin) > 1
+        {
             let prior: Vec<_> = g
                 .upstream(pin)
                 .into_iter()
@@ -61,7 +83,7 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
                 .collect();
             if !prior.is_empty() {
                 out.push(json!({"code":"circular-basis","pin":pin,"prior":prior,
-                    "question":"The justification leads back to an earlier revision of this requirement. What independent need or measurement supports the change?"}));
+                    "question":"The justification leads back to an earlier revision of this claim. What independent need or measurement supports the change?"}));
             }
         }
         if kind != "evidence" {
@@ -102,7 +124,7 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
                 "question":"No single pass names all these subjects. Does the limit apply to each item or to the combined design?"}));
         }
     }
-    for row in &mut out {
+    for row in out.iter_mut().filter(|r| r.get("next").is_none()) {
         row["next"] = match &g.config {
             Some(config) => json!(["context", row["pin"], "--config", config]),
             None => json!(["show", row["pin"]]),

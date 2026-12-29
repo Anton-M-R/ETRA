@@ -61,6 +61,7 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
         &[],
     ),
     ("calculation", &[], &[]),
+    ("challenge", &["answer", "support"], &["target"]),
     ("proposal", &["goal", "reopen"], &[]),
     ("schematic", &["components", "roles"], &[]),
     (
@@ -117,6 +118,7 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
     ),
 ];
 const NAMED: &[&str] = &[
+    "challenge",
     "decision",
     "configuration",
     "evidence",
@@ -196,6 +198,9 @@ fn keys(kind: &str) -> Result<(Vec<&'static str>, Vec<&'static str>)> {
     if NAMED.contains(&kind) {
         allowed.retain(|&s| s != "uses");
     }
+    if kind == "challenge" {
+        allowed.retain(|s| matches!(*s, "id" | "kind" | "title" | "reason"));
+    }
     allowed.extend_from_slice(extra);
     allowed.extend_from_slice(required);
     let mut needed = vec!["id", "kind", "title"];
@@ -225,7 +230,7 @@ fn field_type(name: &str) -> Value {
             json!("object")
         }
         "sources" | "outputs" | "uses" | "open" | "roles" | "coupled" | "constraints"
-        | "options" | "subjects" | "retests" | "roots" | "decisions" | "evidence"
+        | "options" | "subjects" | "support" | "retests" | "roots" | "decisions" | "evidence"
         | "compatibility" | "variants" | "omit" | "lines" | "items" => json!("array"),
         "critical" | "joint" => json!("boolean"),
         "pack" => json!("integer"),
@@ -285,6 +290,10 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
         );
     }
     match kind {
+        "challenge" => {
+            references["target"] = json!(crate::challenges::TARGETS);
+            references["support"] = json!(["evidence"]);
+        }
         "configuration" => references["exclude"] = json!(OBLIGATIONS),
         "decision" => references["options"] = json!(["proposal"]),
         "evidence" => references["retests"] = json!(["evidence"]),
@@ -389,6 +398,8 @@ pub fn validate(spec: &Value) -> Result<()> {
         "datum",
         "method",
         "observed",
+        "answer",
+        "target",
         "uncertainty",
         "test",
         "choice",
@@ -407,6 +418,7 @@ pub fn validate(spec: &Value) -> Result<()> {
         "open",
         "constraints",
         "subjects",
+        "support",
         "retests",
         "options",
         "roots",
@@ -459,6 +471,14 @@ pub fn validate(spec: &Value) -> Result<()> {
             split_pin(pin)?;
             string(reason, "exclusion reason")?;
         }
+    }
+    if kind == "challenge" {
+        split_pin(text(spec, "target"))?;
+        ensure!(
+            spec.get("answer").is_some() == spec.get("support").is_some(),
+            "invalid",
+            "Give the answer and its supporting evidence together"
+        );
     }
     if kind == "decision" {
         ensure!(
@@ -533,6 +553,12 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
     }
     for pin in names(spec, "options") {
         include(pin, "options", &["proposal"])?;
+    }
+    if spec["kind"] == "challenge" {
+        include(text(spec, "target"), "target", crate::challenges::TARGETS)?;
+        for pin in names(spec, "support") {
+            include(pin, "support", &["evidence"])?;
+        }
     }
     for pin in names(spec, "retests") {
         include(pin, "retests", &["evidence"])?;

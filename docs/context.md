@@ -23,6 +23,8 @@ engtrace context cover --config kit@1
 
 Check `outside.current_drafts` before you write. Each row pairs a selected revision with a different draft at the head of that ID. A new revision would make that draft harder to find. Compare the work with `diff`. If a separate proposal is appropriate, give it a separate ID. If someone else is changing the same input, reconcile it or work in isolation. Keep the current draft visible.
 
+Read [`challenges`](reasoning.md#leave-an-objection-for-the-next-reviewer) for objections, proposed answers and reasons to reopen. A question in `find` lists `challenge_in` separately from configuration membership. With one applicable match, `context CHALLENGE --config CONFIG` enters through the selected subject. `from_challenge` preserves the original pin and target. Use `history` for the full exchange.
+
 The default search includes current records, working and latest reviewed configurations, released selections still in the checkout, their inputs and alternatives. Use `find WORDS --config CONFIG@REV` for one selection. Use `releases` or `history ID` to go further back. If there is no configuration yet, use `why ID`, `impact ID_OR_PATH` and `check` for the working design.
 
 For a shared input, compare `target.pin` with `outside.configurations[].selected`. Each row gives the exact input revision and an `impact` argument list for that configuration. A different revision may require a separate analysis. `next.working_impact` follows the current working heads. A draft can displace an earlier selection in that view. If the requested revision is outside the selection, `target.in_selection` lists selected revisions of the same ID.
