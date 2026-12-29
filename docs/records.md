@@ -1,0 +1,130 @@
+# Record and query guide
+
+Use the [reader example](../README.md#try-a-complete-project) for the shell commands below. Start in its generated directory before changing any files. The JSON fragments illustrate record shapes. Use `engtrace schema KIND` for the full list of fields, nested keys and link targets.
+
+## Ask a small question first
+
+```sh
+engtrace list --kind configuration
+engtrace why circuit:R1 --config kit
+engtrace why screw --config kit
+engtrace review kit
+engtrace impact mechanical/interface.json --config kit
+engtrace check --config kit@1
+```
+
+`why` returns the upstream `nodes` and `edges`. An edge points from a consumer to an input. For a position, inspect `position` for its function, value and pin map. Inspect `placements` for the uses of a part. `review` collects the decisions, assumptions and questions for a reviewer. `impact` follows the dependencies in the other direction. Use `--config` to limit queries to one selection. An explicit pin outside that selection is an error.
+
+Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix`, `graph` or `bom` can succeed on an incomplete design. Use the exit status of `check --config` for the gate. Use `graph --config kit --dot` for Graphviz input. The JSON graph is the default.
+
+## Make one change
+
+1. Read `engtrace edit ID`. Modify only its `data` object. Keep `base`. Omit `base` for a new ID.
+2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
+3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
+
+An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digits, hyphens or underscores. Links require exact pins such as `carrier@1`. A bare ID in an ordinary read means the latest revision, which may be a draft. Under `--config` it means the unique selected revision. `show` returns a saved record. `history` returns all revisions. `diff` compares two pins of one ID.
+
+## Follow an engineering need
+
+| Kind | What belongs here |
+| --- | --- |
+| `need` | The system outcome and its source. |
+| `function`, `quality`, `constraint` | A behavior, a measurable quality or a mandatory limit. Link its cause with `uses`. |
+| `preference`, `assumption` | A tradeoff or a premise to revisit. Neither alone justifies an implementation. |
+| `proposal` | A versioned option. Give a `goal` and state when to `reopen` the choice if useful. |
+| `decision` | The `options`, one exact `choice`, the `reason` and the reviewer's `assessment`. |
+| `configuration` | A `variant`, design `roots` and any selected `decisions`, `compatibility` and `evidence`. |
+
+A subsystem can derive a constraint from a proposal, interface or calculation. Give it its own `origin`. Continue through `uses` to the system need. Each selected need, function, quality and constraint requires a `criterion`, `conditions`, `origin` and `verification` method. List unresolved questions in `open` as an array of strings. Resolve them before release.
+
+A proposal stays an option after review. The design must use the chosen proposal. The configuration must name the decision. Rejected options may remain drafts. Answer `without`, `existing` and `simpler` in the selected decision's `assessment`. For a requirement, add these answers when they affect the design. A reviewed derived requirement that touches the selected work needs an implementation or an explicit explanation such as `"exclude":{"outdoor@2":"This indoor variant stays in a dry enclosure"}`. A new revision reopens that question.
+
+## Bind the controlling source
+
+Use `sources` for native files and generators. Use `outputs` for controlled products of those generators. Use `read` to import fields directly into the record. Name each file once per record. Keep the externally owned fields out of the editable JSON.
+
+```json
+{
+  "id":"mount","kind":"interface","title":"Locate two opposed posts",
+  "uses":["seat@1"],"read":{"path":"mechanical/interface.json"},
+  "verification":"calculation"
+}
+```
+
+The [interface source](../examples/reader/mechanical/interface.json) supplies the datum, envelope and a `parameters` map. Each entry has a numeric `value`, a `unit` and an optional absolute `tolerance`. A JSON pointer such as `"pointer":"/interfaces/mount"` can select a nonempty object inside a shared file. A change elsewhere in the file appears in `other_edits` and leaves the selected object current. A change to a regular `sources` or `outputs` file affects all records bound to its bytes.
+
+The `mechanical` records for the carrier and cover pin the same interface. Both record a goal and constraints. The assembly uses both. A fit check must cover all sides of that shared fit together. An ordinary radius that has no separate requirement can stay in the model. Pin firmware and headers in `software`. Pin their test driver in `test`. See the [C workflow](first-project.md).
+
+## Inspect an electronic position
+
+```sh
+engtrace kicad electrical/sense_divider.xml
+engtrace show circuit@1
+engtrace fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 1%
+engtrace fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 2% || test "$?" -eq 1
+```
+
+A `schematic` uses an exact circuit proposal. Bind its editable sources and import the [KiCad netlist](../examples/kicad/README.md) with `"read":{"format":"kicad","path":"electrical/sense_divider.xml"}`. A generator can instead supply a JSON `components` map keyed by reference. Each component has a string `value` and a `pins` map from pin number to net name. An empty map can describe a mechanical hole. Preserve the reference, field values and pin map even when the purchasing item is shared.
+
+Use the native `Role` field for routine positions. Add a group to `roles` to share the limits of several positions. The two divider resistors inherit distinct functions and manufacturing tolerances from the netlist.
+
+```json
+{
+  "refs":["R1","R2"],"critical":true,"coupled":true,
+  "basis":"ratio@1","unit":"ohm","limits":{"min":9900,"max":10100},
+  "conditions":"Unloaded ideal DC model at the two component tolerance limits"
+}
+```
+
+Use a separate `position` with `ref` and a pinned `function` in `uses` when the position needs independent history. Link that position from the schematic. Use a list of peer references for `coupled` or set it to `true` on a shared group. A critical range needs a pinned `calculation` in `basis`. Bind the calculation source there.
+
+Use a numeric absolute tolerance or a percentage string such as `"1%"` if the native `Tolerance` is absent. Limits use inclusive bounds in the stated unit. Omit a side for an unbounded interval. Use `null` for an unresolved bound. `fit` requires the same unit and a numeric nominal in that unit. It checks the full interval. Here 1% fits and 2% fails. Check the coupled calculation, loading, ratings and package separately. A range check cannot authorize a substitute.
+
+## Keep a physical board revision
+
+A `pcb` uses exactly one schematic pin. It has its own `goal`, `constraints` and native file links. A new reviewed schematic makes the old reference suspect. If the board still works, preserve the board record. For example, after a reviewed annotation change from `circuit@1` to `circuit@2`, a reviewer could record this claim.
+
+```json
+{
+  "id":"reuse","kind":"compatibility","title":"Keep the first board",
+  "board":"board@1","previous":"circuit@1","replacement":"circuit@2",
+  "reason":"The connector note changed. The nets, pin numbers and footprints match.",
+  "conditions":"First board with the original connector"
+}
+```
+
+Update the BOM placements to `circuit@2`. Save a draft configuration with `"compatibility":["reuse@1"]` and the revised roots. Use that configuration in `run --config`. Name both `--subject board@1` and `--subject circuit@2` in the same applicable check. Review the new evidence and pin it in the final selection. The old board, the earlier release and the stock count keep their original identities.
+
+## Record evidence
+
+A `test` pins the obligations it checks in `uses`. Give the `method`, `conditions` and `mode`. The mode must match each claimed verification. Use `run` for `native`, `calculation` and `simulation`. Inspect the program first. Keep its source and test inputs under control. The record stores command arguments, tool description, input and output hashes and exit status. Save detailed reports separately when you need the actual readings.
+
+For `measurement` or `inspection`, use `save` to record `evidence`. Give the test pin, the exact `subjects`, the observed result in `observed`, `conditions` and an `outcome` of `pass`, `fail` or `inconclusive`. Link the report in `sources` and add `uncertainty` where relevant. Check the conditions and the report against the criterion during review. A passing trace check cannot establish what happened on the bench.
+
+## Distinguish the plan, purchase and build
+
+A `part` names a `sku`. An optional price needs a decimal string in `unit_cost`, a three-letter `currency` and an `origin`. Use a range such as `["0.04","0.06"]` for an early estimate. `pack` is the purchasing multiple. Totals keep currencies separate. Check `unpriced` for gaps.
+
+A `bom` uses a design. Each line has a unique `slot` and an `item` pin for a part or another BOM. Give a role for a purchased item or inherit it from `position`. Use `positions` for a group of distinct references. Use `qty` on a parent line for repeated boards. Use a single role and `qty` for four equivalent fasteners. An estimated `qty` such as `[2,4]` must become an exact count before release. List allowed `variants` on the BOM and restrict individual lines with `variants`. Record non-purchased features in `omit` with a position and reason. Native DNP and excluded components need no purchase line.
+
+Keep unselected items in `alternatives`. They do not enter totals or the released BOM. Use `bom ID --variant NAME` to compare estimates. A configuration chooses its own variant and one root BOM for hardware with schematics. `bom kit --reprice` can use a newer reviewed offer when only commercial terms changed. Read `price_basis` for the actual quote revision.
+
+```sh
+engtrace save - <<'JSON'
+{
+  "id":"count","kind":"stock","title":"Case fasteners on hand","origin":"Bin count",
+  "items":[{"item":"screw@1","qty":2,"lot":"A"}]
+}
+JSON
+engtrace save - <<'JSON'
+{
+  "id":"unit-a","kind":"build","title":"First bench unit","serial":"A",
+  "configuration":"kit@1","origin":"Partial assembly log",
+  "items":[{"path":"case","item":"screw@1","qty":3,"lot":"A"}]
+}
+JSON
+engtrace bom kit@1 --stock count@1 --built unit-a@1
+```
+
+The plan installs four screws. Two in stock leave two to buy. The assembly log shows three installed. `built.deviations` shows the short quantity. `built.unrecorded` lists the other paths. `built.extra` identifies paths outside the plan. These observations stay separate from the configured design. A build refers to one configuration revision. `bom --release NAME` verifies and reads the frozen bill without applying current stock or prices.

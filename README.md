@@ -18,6 +18,8 @@ Cargo installs the executable in its bin directory. Put that directory on your P
 
 Follow [a first project without Python](docs/first-project.md) to trace an existing C function, run its tests, release the inputs, revise the design and recover the baseline in a second clone.
 
+Use the [record and query guide](docs/records.md) for field choices, native bindings, substitution limits, board reuse and the difference between a planned BOM and a physical build.
+
 ## Try a complete project
 
 The optional example generator uses Python 3.11 or later. Run it from this repository. It creates a new directory, copies synthetic inputs and calls the installed CLI. It leaves Git setup to you.
