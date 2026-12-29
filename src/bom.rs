@@ -485,6 +485,20 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
             .collect()
     };
     let (boms, schematics) = (pins("bom"), pins("schematic"));
+    // The dependency graph retains all variants before selection. Comparing
+    // placements at this point would count mutually exclusive lines together.
+    for &pin in &boms {
+        let spec = graph.spec(pin);
+        if !offers(spec, variant) {
+            found.push(
+                json!({"code":"variant","pin":pin,"candidates":spec["variants"],
+                "message":"Select a supported BOM variant in the configuration"}),
+            );
+        }
+    }
+    if !found.is_empty() {
+        return found;
+    }
     let mut pending: Vec<_> = names(graph.spec(config), "roots")
         .filter(|pin| kind(pin) == "bom")
         .collect();
@@ -507,12 +521,6 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
     let mut fabricated = BTreeMap::new();
     for pin in boms {
         let spec = graph.spec(pin);
-        if !offers(spec, variant) {
-            found.push(
-                json!({"code":"variant","pin":pin,"candidates":spec["variants"],
-                "message":"Select a supported BOM variant in the configuration"}),
-            );
-        }
         let rows: Vec<_> = active(spec, variant).collect();
         if rows.is_empty() {
             found.push(issue("empty-bom", pin, "No lines for this variant"));

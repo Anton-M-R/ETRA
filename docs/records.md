@@ -191,7 +191,7 @@ Inspect `data.critical_omissions` even when `check --config CONFIG` passes. For 
 
 When a configuration includes a BOM, account for each selected PCB and mechanical design. A line such as `{"slot":"cover","item":"lid@1","design":"cover@1"}` links the purchase to the exact drawing and inherits its title. For a fixture supplied separately, use an entry such as `{"design":"base@1","reason":"The bench already includes the base"}` in `omit`. Keep installed parts on the bill even if you have them in stock. Record that stock separately.
 
-Keep unselected items in `alternatives`. They do not enter totals or the released BOM. Use `bom ID --variant NAME` to compare estimates. A configuration chooses its own variant and one root BOM for hardware with schematics.
+Keep unselected items in `alternatives`. They do not enter totals or the released BOM. Use `bom ID --variant NAME` to compare estimates. A bill without declared variants fits any selection. Each nested bill with declared variants must support the selection. Resolve a `variant` finding first, then repeat the check for counts and omissions. A configuration chooses its own variant and one root BOM for hardware with schematics.
 
 The default totals keep exact offers separate. `bom kit --reprice` can use a newer reviewed offer when only commercial terms changed. Read `price_basis` for the quote revision. When several revisions use the same offer, the order combines their quantities before subtracting stock and rounding to packs. In that case, `totals[].item` names the shared offer and `design_items` lists the contributing pins. Each installed path keeps its original pin and role.
 

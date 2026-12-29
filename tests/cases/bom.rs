@@ -688,6 +688,23 @@ fn one_bill_can_install_or_omit_a_position_by_variant() {
     p.cli(&["save", "-"], Some(spec.clone()), 2);
     spec["omit"][1]["variants"] = json!(["fixture"]);
     p.review(spec);
+    let mut unresolved = merge(config.clone(), json!({"roots":["parts@2"]}));
+    unresolved.as_object_mut().unwrap().remove("variant");
+    p.save(
+        "pending",
+        "configuration",
+        "Choose a population",
+        unresolved,
+    );
+    p.revise("pending", json!({"variant":"other"}));
+    for rejected in ["pending@1", "pending@2"] {
+        let report = p.fail(&["check", "--config", rejected], 1);
+        assert_eq!(codes(&report), BTreeSet::from(["variant"]));
+        assert_eq!(
+            report["diagnostics"][0]["candidates"],
+            json!(["normal", "fixture"])
+        );
+    }
     p.revise("reader", json!({"roots":["parts@2"]}));
     p.save(
         "socket",
