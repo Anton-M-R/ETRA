@@ -20,9 +20,9 @@ Select a decision to see the chosen proposal, alternatives and rationale. Check 
 
 Check **Critical omissions** and **Export reminders** even when the trace check passes. Follow an omitted position to its coupled positions and calculation. Check that the selected variant still meets the requirement.
 
-**BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements.
+**BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements. For a shared role such as a fastener, the inherited evidence applies to the assembly.
 
-Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. Without a stock observation, it plans the whole purchase. Add `--built PIN` to compare an observed build with this exact configuration. **As built** separates deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.
+Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase. Add `--built PIN` to compare an observed build with this exact configuration. **As built** separates deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.
 
 **Activity** is optional. With `--activity` the report includes up to 50 recent check, run, release and verification attempts across this checkout. Issue counts use the retained history. A later comparable check can resolve an issue. Missing history limits the comparison. See [activity](activity.md) for what the CLI records.
 

@@ -142,12 +142,14 @@ function note(field,value) {
   if (value==null || value.length===0) return null;
   return div("fact",el("dt","",field),el("dd","",Array.isArray(value)?value.join(" · "):value));
 }
+function interval(limits,unit) {
+  const bound=name=>!(name in limits)?"unbounded":limits[name]??"unresolved";
+  return bound("min")+" to "+bound("max")+" "+unit;
+}
 function roleFacts(key,r) {
-  const limits=r.limits;
-  const bound=(name,open)=>!(name in limits)?open:limits[name]??"unresolved";
   const pins=Object.entries(r.pins||{}).map(([p,net])=>div("pair",small("Pin "+p),mono(net)));
   return div("role",div("metrics",note("Nominal",r.value),note("Tolerance",r.tolerance ?? "Unspecified")),
-    limits && note("Working limits",bound("min","unbounded")+" to "+bound("max","unbounded")+" "+r.unit),
+    r.limits && note("Working limits",interval(r.limits,r.unit)),
     note("Conditions",r.conditions), note("Footprint",r.footprint),pins,
     note("Schematic",traceLink(r.schematic)),r.basis && note("Calculation",traceLink(r.basis)),
     r.coupled?.length>0 && note("Coupled with",div("flex",r.coupled.map(ref=>traceLink(r.schematic+":"+ref,ref)))));
@@ -205,9 +207,12 @@ function detailsFor(n) {
 
 function finding(row,detail=false) {
   const b=div("finding",div("flex",badge(row.code,"bad"),!detail && row.pin && traceLink(row.pin),
-    row.current && traceLink(row.current), row.ref && mono(row.ref),row.slot && mono(row.slot)),
-    row.path && mono(row.path),div("message",row.message),
-    (row.limits||[]).map(t=>div("sub",t)));
+    row.current && traceLink(row.current),row.ref && traceLink(row.pin+":"+row.ref,row.ref),row.slot && mono(row.slot)),
+    row.path && mono(row.path),div("message",row.message));
+  if (Array.isArray(row.limits)) b.append(...row.limits.map(t=>div("sub",t)));
+  else if (row.code==="range") b.append(
+    small("Tolerance interval "+row.minimum+" to "+row.maximum+" "+row.unit),
+    small("Working limits "+interval(row.limits,row.unit)));
   for (const cause of row.causes||[]) {
     b.append(div("flex",small("Caused by "+cause.code),traceLink(cause.pin)));
   }
@@ -220,11 +225,11 @@ function finding(row,detail=false) {
   b.dataset.code=row.code;
   return b;
 }
-function credits(row,key) {
+function credits(row,key,shared=false) {
   const missing=row.missing_subjects||[];
   if(missing.includes(key)) return [badge("No coverage for "+key,"bad")];
   if(row.passes.length) return [
-    ...row.passes.map(p=>evidenceLink(p)),
+    ...row.passes.map(p=>shared && !pending.has(p) ? traceLink(p) : evidenceLink(p)),
     ...missing.map(pin=>button("result bad",()=>inspect(pin),"Missing · "+pin)),
   ];
   return row.rejected?.length ? row.rejected.map(r=>evidenceLink(r.pin,r.reason)) : [badge("No passing evidence","bad")];
@@ -267,7 +272,7 @@ function inspect(key,push=true,open=true) {
       pending.has(owner) && badge("Needs review","warn"),
       n?.outcome && badge("Recorded "+n.outcome,n.outcome==="pass"?"":"bad"))));
   const upstream=selectedReasons(key);
-  const ownIssues=diagnostics.filter(d=>d.pin===key || (r && d.pin===owner && d.ref===r.ref));
+  const ownIssues=diagnostics.filter(d=>d.pin===key || (r && (d.pin===owner||d.pin===r.pin) && d.ref===r.ref));
   if (ownIssues.length) trace.append(facts("Findings",chunk(ownIssues,d=>finding(d,true),5)));
   const requires=[...upstream].filter(p=>p!==key &&
     ["need","function","quality","constraint","preference","assumption","decision","compatibility"].includes(records.get(p)?.kind));
@@ -285,10 +290,12 @@ function inspect(key,push=true,open=true) {
   if (omitted) section(div("hint",omission(omitted)));
   section(r ? roleFacts(key,r) : detailsFor(n));
   if(offer) section(div("metrics",note("Installed",amount(offer.installed)),note("Unit price",unitCost(offer))));
-  if (kind!=="configuration" && kind!=="bom") section(links("Purpose and decisions",requires));
-  if (results.length) section(facts("Evidence by requirement",chunk(results,row=>
-    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row,key))),5)));
+  const shared=kind==="part" && rows?.some(line=>line.role && !line.position && !line.design);
   if (rows) section(facts("Placements",chunk(rows,placement,4)));
+  if (shared) section(div("hint","A role without a design or position inherits the assembly purpose. These results do not establish a test of the part."));
+  if (kind!=="configuration" && kind!=="bom") section(links(shared?"Assembly purpose and decisions":"Purpose and decisions",requires));
+  if (results.length) section(facts(shared?"Assembly evidence":"Evidence by requirement",chunk(results,row=>
+    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row,owner,shared))),5)));
   section(links("Positions",positionsHere));
   section(links("Direct inputs",sourcePins));
   section(links("Used by",direct));
@@ -326,6 +333,22 @@ function decision(d) {
 function panel(title,count,...rows) {
   return div("panel",heading(title,count),...rows);
 }
+function blockerList(rows) {
+  // Retain every diagnostic. Bring direct causes ahead of repeated consequences.
+  const groups=new Map();
+  for (const row of rows) {
+    const key=row.code==="outdated" ? row.input+" → "+row.current :
+      ["unknown-position","missing-line","untraced-position","duplicate-position"].includes(row.code) ?
+        row.code+" · "+row.pin : row;
+    add(groups,key,row);
+  }
+  const priority=([,list])=>({changed:0,missing:0,"empty-source":0,stale:1,open:2,outdated:3})[list[0].code]??4;
+  const ordered=[...groups].sort((a,b)=>priority(a)-priority(b));
+  return panel("Blockers",rows.length,chunk(ordered,([label,items])=>{
+    if (items.length===1) return finding(items[0]);
+    return el("details","group",el("summary","row",badge(items.length+" findings","bad"),label),chunk(items,row=>finding(row)));
+  },8));
+}
 function showReview() {
   const root=$("#review");
   const blockers=diagnostics.filter(d=>d.code!=="uncovered");
@@ -335,7 +358,7 @@ function showReview() {
   }
   const link=x=>entry(x.pin);
   const path=p=>div("row",mono(p));
-  list("Blockers",blockers,d=>finding(d),true);
+  if (blockers.length) root.append(blockerList(blockers));
   list("Files without an owner",gaps,d=>path(d.path),!blockers.length);
   list("Affected records",check.needs_review,p=>entry(p));
   list("Deferred legacy files",check.deferred,path,true);
@@ -417,7 +440,7 @@ function purchasing() {
   return div("",div("row flex",bill.stock ? "On hand from "+bill.stock : "No stock applied.",small("Order packs apply to the whole selection.")),
     chunk(bill.totals,o=>div("buy",
       div("item",div("flex",traceLink(o.item,o.sku || o.item),mono(o.item)),small(o.origin)),
-      div("counts",note("Installed",amount(o.installed)), note("On hand",o.on_hand??"—"),note("Pack",o.pack),
+      div("counts",note("Installed",amount(o.installed)), note("On hand",o.stock_assumed?"0 assumed":o.on_hand==null?"Unknown":amount(o.on_hand)),note("Pack",o.pack),
         note("To buy",el("b","",amount(o.to_buy))),note("Per unit",unitCost(o))))));
 }
 function observed() {
@@ -501,16 +524,18 @@ for(const name in tabs) $("#"+name+"-tab").onclick=()=>navigate(name);
 const query=$("#query"), search=$("#search");
 function matches() {
   const q=query.value.trim().toLowerCase();
-  const perfect=[],partial=[];
+  const perfect=[],nets=[],partial=[];
   for(const [key,n] of [...records,...positions]) {
     const names=[key,n.sku,n.ref,n.ref && key.replace(/@\d+:/,":")].filter(Boolean).map(s=>s.toLowerCase());
     if(names.includes(q)) perfect.push(key);
+    else if(q && Object.values(n.pins||{}).some(net=>net.toLowerCase()===q)) nets.push(key);
     else if(!q || [...names,n.title,n.kind,n.read?.path,...(n.sources||[]),...(n.outputs||[]),
       ...Object.values(n.pins||{})].join(" ").toLowerCase().includes(q)) partial.push(key);
   }
-  const found=[...perfect,...partial];
+  const found=[...perfect,...nets,...partial];
   const box=chunk(found,p=>{
-    const row=entry(p);
+    const net=q && Object.values(positions.get(p)?.pins||{}).find(net=>net.toLowerCase()===q);
+    const row=entry(p,net && p+" · "+net);
     row.onclick=()=>{ search.close(); inspect(p); };
     return row;
   },20);

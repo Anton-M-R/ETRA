@@ -49,6 +49,8 @@ The standard reader fixture uses the example KiCad export, the shared interface 
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.
 
+Compare the purposes of positions, parts and shared roles with `why` for the same selection. Check that the fastener shows assembly context. In a disposable reader project, change the exported tolerance to 2% and save the schematic. Repin the bill to that schematic while the board still uses the old pin. Check that the source change and the stale result appear before grouped position findings. Open R1. Its tolerance interval is 9800 to 10200 ohm. Its working limits are 9900 to 10100 ohm.
+
 ## Run optional integrations
 
 The following Rust tests use the documented Python examples. They fail if you request a check and its tools are absent. Run the first command with Python 3.11 or later and `cc`. It generates both example projects. It repeats the missing materials, dropped branch and contradictory measurement cases on the generated reader.

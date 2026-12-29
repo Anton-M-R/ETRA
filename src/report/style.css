@@ -82,6 +82,9 @@ summary { display: flex; align-items: center; list-style: none }
 summary::-webkit-details-marker { display:none }
 summary:before { content:""; width: 7px; height: 7px; flex: none; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: rotate(-45deg); margin-right: 14px }
 details[open]>summary:before { transform: rotate(45deg) translate(-2px,-2px) }
+.group>summary { display: flex; flex-wrap: wrap; gap: 8px; font-size: 14px }
+.group>summary:before { margin-right: 4px }
+.group>.rows { margin-left: var(--pad); border-left: 2px solid var(--rule) }
 summary:hover, .entry:hover, .target:hover { background-color: var(--hover) }
 .fold>summary { border-radius: var(--radius) }
 .fold h2 { font-size: 15px }

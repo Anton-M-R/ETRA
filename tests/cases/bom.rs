@@ -299,6 +299,26 @@ fn one_stock_count_serves_each_offer_of_a_part_once() {
         .map(|row| json!([row["item"], row["on_hand"], row["to_buy"]]))
         .collect();
     assert_eq!(totals, [json!(["screw@1", 6, 0]), json!(["screw@2", 2, 2])]);
+    // A counted part used up on an earlier line differs from an absent count.
+    p.save(
+        "partial",
+        "stock",
+        "First bin",
+        json!({"origin":"Partial count",
+        "items":[{"item":"screw@1","qty":4}]}),
+    );
+    let used = p.ok(&["bom", "mixed", "--stock", "partial"]);
+    assert_eq!(used["totals"][1]["on_hand"], 0);
+    assert!(used["totals"][1].get("stock_assumed").is_none());
+    let plan = p.ok(&["bom", "full", "--variant", "blue", "--stock", "partial"]);
+    let coating = &plan["totals"][0];
+    assert_eq!(coating["item"], "coat@1");
+    assert_eq!(coating["on_hand"], 0);
+    assert_eq!(coating["stock_assumed"], true);
+    assert_eq!(coating["to_buy"], json!([1, 2]));
+    let no_stock = p.ok(&["bom", "full", "--variant", "blue"]);
+    assert!(no_stock["totals"][0]["on_hand"].is_null());
+    assert!(no_stock["totals"][0].get("stock_assumed").is_none());
 }
 
 #[test]

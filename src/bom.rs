@@ -242,12 +242,14 @@ fn rollup<'a>(
         let offer = graph.spec(&basis);
         let pack = offer["pack"].as_u64().unwrap_or(1);
         let (mut on_hand, mut need, mut order) = ([0u64; 2], amount, [0u64; 2]);
+        let mut counted = false;
         for (_, left) in shelf
             .get_mut(text(offer, "id"))
             .into_iter()
             .flatten()
             .filter(|(held, _)| graph.same_part(held, item))
         {
+            counted = true;
             for i in 0..2 {
                 on_hand[i] = on_hand[i].checked_add(left[i]).ok_or_else(overflow)?;
                 let used = need[i].min(left[i]);
@@ -269,6 +271,9 @@ fn rollup<'a>(
             "to_buy": compact(order),
             "pack": pack,
         });
+        if stock.is_some() && !counted {
+            total["stock_assumed"] = json!(true);
+        }
         if reprice {
             total["price_basis"] = json!(basis);
         }

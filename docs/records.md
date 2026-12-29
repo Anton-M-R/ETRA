@@ -203,3 +203,5 @@ engtrace bom kit@1 --stock count@1 --built unit-a@1
 ```
 
 The plan installs four screws. Two in stock leave two to buy. The assembly log shows three installed. `built.deviations` shows the short quantity. `built.unrecorded` lists the other paths. `built.extra` identifies paths outside the plan. These observations stay separate from the configured design. A build refers to one configuration revision. `bom --release NAME` verifies and reads the frozen bill without applying current stock or prices.
+
+Without a stock count, `on_hand` is null. When no item in the supplied count matches, `stock_assumed: true` marks a planned balance of zero. An earlier line for the same physical part can also use up the stock. In that case the zero is the remaining balance.
