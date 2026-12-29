@@ -310,8 +310,12 @@ placeTrace();
 
 function omission(o) {
   const reason=o.reason || [o.dnp && "Do not populate",o.exclude_from_bom && "Excluded by source"].filter(Boolean).join(" · ");
-  return div("row",div("flex",traceLink(o.position),o.critical && badge("Critical","warn"),
-    o.variants && small(o.variants.join(", "))),o.role && el("b","",o.role),small(reason));
+  const owner=o.position?.split(":")[0];
+  return div("row",div("flex",traceLink(o.position||o.design),o.critical && badge("Critical","warn"),
+    o.variants && small(o.variants.join(", "))),o.role && el("b","",o.role),small(reason),
+    o.critical && div("flex",small("Check whether the evidence still applies."),
+      o.basis && traceLink(o.basis),
+      o.coupled?.map(ref=>traceLink(owner+":"+ref,ref))));
 }
 function decision(d) {
   return div("row",div("flex",traceLink(d.pin,d.title),badge(d.state,d.state==="draft"?"warn":"")),
@@ -338,6 +342,7 @@ function showReview() {
   list("Changes outside this selection",check.other_edits,d=>div("row",traceLink(d.pin),mono(d.path)));
   list("Export reminders",check.export_reviews,r=>div("row",div("flex",traceLink(r.pin),mono(r.path)),small(r.message)),true);
   if(configuration) {
+    list("Critical omissions",check.critical_omissions,omission,true);
     list("Verification",check.matrix,matrixRow,true);
     if (!check.matrix.length) root.append(div("hint","This selection has no verification rows."));
     list("Recorded results",review.evidence,r=>entry(r.pin,r.pin+" · "+r.outcome+" · "+recording(r)));
@@ -346,7 +351,7 @@ function showReview() {
     list("Design objectives",review.objectives,link);
     list("Unallocated requirements",review.unallocated,link);
     list("Excluded requirements",Object.entries(review.exclude),([pin,reason])=>div("row",traceLink(pin),small(reason)));
-    list("Omitted positions",review.omissions,omission);
+    list("Omitted from the bill",review.omissions.filter(o=>!o.critical),omission);
     list("Native exclusions",review.native_omissions,omission);
   } else {
     root.append(div("hint","This view checks the working register. Export a configuration to see its verification matrix, decisions and bill."));

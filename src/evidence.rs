@@ -1,6 +1,5 @@
 //! Match the test method, subjects and exact requirement revisions in a selection.
 
-use crate::bom;
 use crate::fields::{names, text};
 use crate::graph::{Edges, Graph, Pins, revision, walk};
 use crate::model::{DESIGNS, OBLIGATIONS, questions, same_test};
@@ -473,13 +472,12 @@ fn verification_matrix(
 pub fn evaluate(
     graph: &Graph,
     config: &str,
+    design: &Pins,
     review: &mut Pins,
     out: &mut Vec<Value>,
 ) -> Vec<Value> {
     let selected = graph.spec(config);
-    let design = walk(&graph.inputs, names(selected, "roots"));
-    out.extend(bom::check(graph, &design));
-    scope(graph, selected, &design, review, out);
+    scope(graph, selected, design, review, out);
     let evidence: Vec<_> = names(selected, "evidence").collect();
     for pin in names(selected, "compatibility") {
         let claim = graph.spec(pin);
@@ -528,7 +526,7 @@ pub fn evaluate(
             "Select a design with native sources and a need",
         ));
     }
-    let (matrix, covered) = verification_matrix(graph, &design, &evidence, review);
+    let (matrix, covered) = verification_matrix(graph, design, &evidence, review);
     for pin in design.difference(&covered) {
         let kind = text(graph.spec(pin), "kind");
         if DESIGNS.contains(&kind) && kind != "assembly" {

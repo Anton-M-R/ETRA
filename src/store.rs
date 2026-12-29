@@ -176,9 +176,9 @@ impl Store {
         pin
     }
 
-    // A changed sheet can give the same XML after re-export. Keep the question
-    // visible across title edits without changing the sealed record or its hash.
-    fn export_review(&self, record: &Value) -> Option<Value> {
+    /// Advisory for a revision after the current head. Only add it to display
+    /// data. A caller can publish the sealed result of save later.
+    pub fn next_export_review(&self, record: &Value) -> Option<Value> {
         let spec = &record["spec"];
         if spec["kind"] != "schematic" || spec["read"]["format"] != "kicad" {
             return None;
@@ -188,9 +188,7 @@ impl Store {
         let base = previous["export_review"]["base"]
             .as_str()
             .map_or(previous, |p| &self.records[p]);
-        if base["spec"]["read"]["format"] != "kicad"
-            || record["hashes"][path] != base["hashes"][path]
-        {
+        if base["spec"]["read"]["format"] != "kicad" || base["spec"]["read"]["path"] != path {
             return None;
         }
         let old = base["hashes"].as_object()?;
@@ -200,6 +198,15 @@ impl Store {
             .chain(new.keys())
             .filter(|s| s.ends_with(".kicad_sch") && old.get(*s) != new.get(*s))
             .collect();
+        if record["hashes"][path] != base["hashes"][path] {
+            if !changed.is_empty() || record["snapshot"] == base["snapshot"] {
+                return None;
+            }
+            let sheets: Vec<_> = new.keys().filter(|s| s.ends_with(".kicad_sch")).collect();
+            return (!sheets.is_empty()).then(|| json!({"code":"unchanged-schematic","pin":record["pin"],
+                "base":base["pin"],"path":path,"sources":sheets,
+                "message":"The imported netlist changed but the bound schematic did not. Compare a fresh KiCad export."}));
+        }
         (!changed.is_empty()).then(|| json!({"code":"unchanged-export","pin":record["pin"],
             "base":base["pin"],"path":path,"sources":changed,
             "message":"The schematic changed but the netlist bytes did not. Compare a fresh KiCad export."}))
@@ -300,7 +307,7 @@ impl Store {
                 "draft" if data["reviewer"].is_null() => (),
                 _ => return Err(Error::invalid(format!("Invalid state for {pin}"))),
             }
-            let note = store.export_review(&data);
+            let note = store.next_export_review(&data);
             store.heads.insert(id.into(), pin.into());
             store.specs.insert(pin.into(), spec);
             let pin = pin.to_owned();
@@ -537,12 +544,9 @@ impl Store {
             record["clarification"] = json!({"base":previous,"reason":reason});
             validate_clarification(&record, previous.map(|p| &self.records[p]))?;
         }
-        let mut record = seal(record);
+        let record = seal(record);
         if !dry_run {
             self.publish_record(&record)?;
-        }
-        if let Some(note) = self.export_review(&record) {
-            record["export_review"] = note;
         }
         Ok(record)
     }

@@ -159,6 +159,10 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     assert_eq!(entry["critical"], true);
     assert_eq!(entry["coupled"], json!(["R1"]));
     assert_eq!(entry["reason"], "The socket supplies the low side");
+    assert_eq!(
+        p.ok(&["check", "--config", "kit"])["critical_omissions"],
+        json!([entry])
+    );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
     assert_eq!(current["format"], 6);

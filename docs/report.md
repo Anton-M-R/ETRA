@@ -18,6 +18,8 @@ Open **Recorded results** to distinguish a command run from an attestation. For 
 
 Select a decision to see the chosen proposal, alternatives and rationale. Check the answers about removal, existing work and simpler designs. An unanswered question on a selected decision blocks release. A human must judge the answers.
 
+Check **Critical omissions** and **Export reminders** even when the trace check passes. Follow an omitted position to its coupled positions and calculation. Check that the selected variant still meets the requirement.
+
 **BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements.
 
 Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. Without a stock observation, it plans the whole purchase. Add `--built PIN` to compare an observed build with this exact configuration. **As built** separates deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.

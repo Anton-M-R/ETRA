@@ -599,6 +599,13 @@ fn one_bill_can_install_or_omit_a_position_by_variant() {
     assert_eq!(role["role"], "Bias low");
     assert_eq!(role["source"], "parts@2");
     assert_eq!(role["reason"], "Fixture supplies low side");
+    // Neither the supplied board nor a routine role needs a critical warning.
+    for selection in ["reader", "socket"] {
+        assert_eq!(
+            p.ok(&["check", "--config", selection])["critical_omissions"],
+            json!([])
+        );
+    }
     let delta = p.ok(&["diff", "reader", "socket"]);
     assert_eq!(
         delta["variant"],

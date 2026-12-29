@@ -6,7 +6,7 @@ use crate::graph::{Graph, Pins, walk};
 use crate::json::inspect_file;
 use crate::model::{ACCEPTANCE_FIELDS, DESIGNS, OBLIGATIONS};
 use crate::store::Store;
-use crate::{electronics, evidence, sources};
+use crate::{bom, electronics, evidence, sources};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -280,8 +280,16 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
     }
     out.extend(stale);
     let mut matrix = Vec::new();
+    let mut critical_omissions = Vec::new();
     let mode = if let Some(config) = &graph.config {
-        matrix = evidence::evaluate(graph, config, &mut review, &mut out);
+        let selection = graph.spec(config);
+        let design = walk(&graph.inputs, names(selection, "roots"));
+        out.extend(bom::check(graph, &design));
+        critical_omissions = bom::review_omissions(graph, &design, selection["variant"].as_str())
+            .into_iter()
+            .filter(|row| row["critical"] == true)
+            .collect();
+        matrix = evidence::evaluate(graph, config, &design, &mut review, &mut out);
         review.extend(
             out.iter()
                 .filter_map(|row| row["pin"].as_str())
@@ -298,7 +306,7 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
     }).collect();
     Ok((
         json!({"needs_review":review,"other_edits":other_edits,"uncovered":gaps,"drafts":drafts,
-        "export_reviews":graph.export_reviews(&active),"retests":retests,
+        "export_reviews":graph.export_reviews(&active),"critical_omissions":critical_omissions,"retests":retests,
         "pins":active,"clarifications":graph.clarifications(&active),"mode":mode,"matrix":matrix,"assumptions":assumptions,
         "physical_verification":false,"necessity_verified":false}),
         out,

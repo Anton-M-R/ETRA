@@ -87,3 +87,5 @@ New releases use format 6. The matrix follows shared interfaces through local re
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 
 Review the command arguments of runs from development builds. A run could miss a script named by an absolute path through an alias for the project directory. Check `show RESULT@REV` for the file hash on the result, test or subject. If the file was never bound, repeat the run. A later check cannot recover the bytes used by that process.
+
+An early `repin` could write the computed `export_review` note into a KiCad draft. This caused `modified` on the next read. If you have such a draft, keep a copy. In a separate checkout, start at the last good revision and repeat the change with the current CLI. Compare the inputs and reapply any dependent work before integration.

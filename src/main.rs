@@ -274,7 +274,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             } else {
                 std::fs::read(file)?
             };
-            let record = store.save(
+            let mut record = store.save(
                 parse(&raw)?,
                 reviewed_by.as_deref(),
                 None,
@@ -282,6 +282,9 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
                 *dry_run,
             )?;
             event.record(&store, &record);
+            if let Some(note) = store.next_export_review(&record) {
+                record["export_review"] = note;
+            }
             record
         }
         Action::Approve {

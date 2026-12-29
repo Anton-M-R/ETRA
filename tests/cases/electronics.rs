@@ -59,6 +59,14 @@ fn unchanged_export_after_a_schematic_edit_calls_for_a_native_comparison() {
     assert!(!file.contains("export_review"));
     let relabel = p.revise("input", json!({"title":"Probe"}));
     assert_eq!(relabel["export_review"]["code"], "unchanged-export");
+    // A computed advisory must not be written to a draft during repin.
+    p.revise("divider", json!({"title":"Compact divider"}));
+    p.ok(&["repin", "--replace", "divider@1=divider@2", "input@4"]);
+    let updated = p.ok(&["show", "input@5"]);
+    assert_eq!(updated["export_review"]["base"], "input@2");
+    assert_eq!(updated["spec"]["uses"], json!(["divider@2"]));
+    let draft = fs::read_to_string(p.root.join(".engtrace/records/input/000000005.json")).unwrap();
+    assert!(!draft.contains("export_review"));
     p.write(
         "design/input.xml",
         EXPORT.replacen("<value>10k</value>", "<value>22k</value>", 1),
@@ -73,6 +81,30 @@ fn unchanged_export_after_a_schematic_edit_calls_for_a_native_comparison() {
         json!({"variant":"standard","roots":["input@3"]}),
     );
     assert_eq!(p.ok(&["review", "prior"])["export_reviews"], json!([note]));
+}
+
+#[test]
+fn a_changed_kicad_value_with_an_unchanged_sheet_also_needs_comparison() {
+    let p = divider();
+    p.save("input", "schematic", "Reader", schematic(&p));
+    p.write("design/input.xml", format!("{EXPORT}\n"));
+    assert!(p.revise("input", json!({})).get("export_review").is_none());
+    p.write(
+        "design/input.xml",
+        EXPORT.replacen("<value>10k</value>", "<value>22k</value>", 1),
+    );
+    let note = &p.revise("input", json!({}))["export_review"];
+    assert_eq!(note["code"], "unchanged-schematic");
+    assert_eq!(note["sources"], json!(["design/input.kicad_sch"]));
+    assert_eq!(note["base"], "input@2");
+    assert_eq!(
+        p.fail(&["check"], 1)["data"]["export_reviews"],
+        json!([note])
+    );
+    let edit = p.revise("input", json!({"title":"Probe"}));
+    assert_eq!(edit["export_review"]["base"], "input@2");
+    p.write("design/input.kicad_sch", "matching 22k schematic");
+    assert!(p.revise("input", json!({})).get("export_review").is_none());
 }
 
 fn single_position(p: &Project, fields: Value) {
