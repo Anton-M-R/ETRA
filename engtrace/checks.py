@@ -2,7 +2,8 @@
 
 from graphlib import TopologicalSorter
 
-from .common import fingerprint, require, source_path
+from .bom import check_material
+from .common import digest, fingerprint, require, source_path
 from .electronics import check_circuits
 from .graph import Graph, walk
 from .model import DESIGNS, OBLIGATIONS
@@ -15,23 +16,35 @@ def verification_matrix(graph, design, evidence, invalid):
     specs = graph.specs
     subjects = {s for e in evidence for s in specs[e]["subjects"] if s in design}
     ancestry = {s: walk(graph.inputs, [s]) for s in subjects}
-    rows = []
+    rows, covered = [], set()
     for pin in sorted(design):
         spec = specs[pin]
-        if spec["kind"] not in OBLIGATIONS and "verification" not in spec:
+        fit = set()
+        if spec["kind"] == "interface":
+            fit = {
+                p
+                for p in graph.consumers[pin] & design
+                if specs[p]["kind"] in {"mechanical", "pcb"}
+            }
+            if len(fit) < 2:
+                fit.clear()
+        if spec["kind"] not in OBLIGATIONS and "verification" not in spec and not fit:
             continue
         passes = []
         for result in evidence:
             claim = specs[result]
             test = specs[claim["test"]]
-            if result in invalid or claim["outcome"] != "pass":
+            if result in invalid or claim["outcome"] != "pass" or graph.latest(result) != result:
                 continue
-            if pin not in test["uses"] or spec.get("verification") != test["mode"]:
+            if pin not in test["uses"] or spec.get("verification", test["mode"]) != test["mode"]:
                 continue
-            if all(s in design for s in claim["subjects"]) and any(
-                pin in ancestry[s] for s in claim["subjects"]
-            ):
+            if not fit <= set(claim["subjects"]) <= design:
+                continue
+            tested = [s for s in claim["subjects"] if pin in ancestry[s]]
+            if tested:
                 passes.append(result)
+                for subject in tested:
+                    covered.update(ancestry[subject])
         rows.append(
             {
                 "requirement": pin,
@@ -39,9 +52,10 @@ def verification_matrix(graph, design, evidence, invalid):
                 "criterion": spec.get("criterion"),
                 "verification": spec.get("verification"),
                 "passes": sorted(passes),
+                "fit_subjects": sorted(fit),
             }
         )
-    return rows
+    return rows, covered
 
 
 def check(store, config=None):
@@ -92,7 +106,7 @@ def check(store, config=None):
         spec = specs[pin]
         kind = spec["kind"]
         record = store.records[pin]
-        if kind != "need" and not graph.up[pin]:
+        if kind not in {"need", "part"} and not graph.up[pin]:
             issue("orphan", pin, "No path to a need")
         if record["state"] == "draft":
             drafts.append(pin)
@@ -108,6 +122,7 @@ def check(store, config=None):
             if (
                 kind in {"software", "mechanical", "schematic", "pcb", "calculation", "evidence"}
                 and not record["hashes"]
+                and not record.get("execution")
             ):
                 issue("no-source", pin, "Link the native source or report")
         if kind == "evidence" and spec["outcome"] != "pass":
@@ -126,6 +141,8 @@ def check(store, config=None):
             if name not in actual:
                 path = source_path(store.root, name)
                 actual[name] = fingerprint(path) if path.is_file() else None
+            if selected and actual[name] == digest(b""):
+                issue("empty-source", pin, "The linked file is empty", path=name)
             if actual[name] and name == spec.get("read", {}).get("path"):
                 try:
                     current = selection((store.root / name).read_bytes(), spec["read"])
@@ -151,6 +168,7 @@ def check(store, config=None):
     matrix = []
     if selected:
         design = walk(graph.inputs, selected["roots"])
+        check_material(graph, design, issue)
         chosen = {specs[d]["choice"] for d in selected.get("decisions", [])}
         for pin in sorted(design):
             if specs[pin]["kind"] == "proposal" and pin not in chosen:
@@ -158,6 +176,17 @@ def check(store, config=None):
         for pin in sorted(chosen - design):
             issue("unused", pin, "Chosen proposal is absent from the design")
         evidence = selected.get("evidence", [])
+        for decision in selected.get("compatibility", []):
+            claim = specs[decision]
+            pair = {claim["board"], claim["replacement"]}
+            if not pair <= design:
+                issue("unused", decision, "The board and replacement must belong to the design")
+            if not any(pair <= set(specs[e]["subjects"]) and e not in review for e in evidence):
+                issue(
+                    "compatibility-evidence",
+                    decision,
+                    "Check the board with the replacement schematic",
+                )
         for pin in evidence:
             if not set(specs[pin]["subjects"]) <= design:
                 issue("wrong-subject", pin, "Evidence names work outside the design")
@@ -165,10 +194,22 @@ def check(store, config=None):
             specs[p]["kind"] in DESIGNS and store.records[p]["hashes"] for p in design
         ):
             issue("empty-design", config, "Select a design with native sources and a need")
-        matrix = verification_matrix(graph, design, evidence, review)
+        matrix, covered = verification_matrix(graph, design, evidence, review)
+        for pin in sorted(design - covered):
+            if specs[pin]["kind"] in DESIGNS - {"assembly"}:
+                issue("untested-design", pin, "No applicable test covers this implementation")
         for row in matrix:
             if not row["passes"]:
-                issue("unverified", row["requirement"], "No applicable passing evidence")
+                if row["fit_subjects"]:
+                    issue(
+                        "fit",
+                        row["requirement"],
+                        "Check all sides of the interface together",
+                        subjects=row["fit_subjects"],
+                    )
+                else:
+                    issue("unverified", row["requirement"], "No applicable passing evidence")
+        review.update(d["pin"] for d in diagnostics if "pin" in d)
     return {
         "needs_review": sorted(review if selected else review & set(heads)),
         "other_edits": other_edits,

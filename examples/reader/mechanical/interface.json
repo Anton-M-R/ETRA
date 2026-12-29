@@ -1,0 +1,9 @@
+{
+  "datum": "Midpoint of the two posts on the top face of the carrier. X follows the row.",
+  "envelope": "The cover seats on the carrier at Z = 0.",
+  "parameters": {
+    "pitch": {"value": 28, "unit": "mm", "tolerance": 0.08},
+    "post": {"value": 3, "unit": "mm", "tolerance": 0.05},
+    "hole": {"value": 3.6, "unit": "mm", "tolerance": 0.05}
+  }
+}

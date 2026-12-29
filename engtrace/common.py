@@ -129,7 +129,7 @@ def unseal(data, label):
 def publish(path: Path, data):
     """Publish a complete file, exclusively. A concurrent writer must rebase."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as tmp:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-", delete=False) as tmp:
         name = tmp.name
         try:
             tmp.write(encode(data))

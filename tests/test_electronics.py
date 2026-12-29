@@ -168,3 +168,32 @@ class Electronics(Project):
         self.assertIn("input@2", new["data"]["pins"])
         self.assertEqual(self.run_cli("show", "board")["data"]["spec"]["uses"], ["input@1"])
         self.assertIn("input@1", {n["pin"] for n in self.run_cli("why", "unit@1")["data"]["nodes"]})
+
+    def test_group_can_inherit_two_different_roles_and_one_limit(self):
+        xml = Path(__file__).parents[1] / "examples/kicad/sense_divider.xml"
+        self.write("design/input.xml", xml.read_text())
+        save(
+            self,
+            "input",
+            "schematic",
+            "Reader",
+            **self.sch,
+            roles=[
+                {
+                    "refs": ["R1", "R2"],
+                    "unit": "ohm",
+                    "basis": "bounds@1",
+                    "critical": True,
+                    "limits": {"min": 9900, "max": 10100},
+                    "conditions": "Static",
+                    "coupled": True,
+                }
+            ],
+        )
+        for ref, peer, title in [
+            ("R1", "R2", "Divider high side"),
+            ("R2", "R1", "Divider low side"),
+        ]:
+            role = self.run_cli("why", "input:" + ref)["data"]["position"]
+            self.assertEqual(role["title"], title)
+            self.assertEqual(role["coupled"], [peer])

@@ -2,6 +2,7 @@
 
 from .common import fields, identifier, require, split_pin, string, strings
 from .electronics import validate_positions
+from .materials import MATERIALS, NEEDED, material_links, validate_material
 from .sources import effective, files
 
 QUESTIONS = {
@@ -35,7 +36,7 @@ KINDS = {
     "proposal": {"goal", "reopen"},
     "schematic": {"components", "roles"},
     "position": {"ref", "unit", "critical", "limits", "basis", "coupled", "tolerance"},
-    "part": set(),
+    **MATERIALS,
     "pcb": {"goal", "constraints"},
     "mechanical": {"goal", "constraints"},
     "assembly": set(),
@@ -47,6 +48,7 @@ KINDS = {
     "compatibility": {"board", "previous", "replacement"},
 }
 REQUIRED = {
+    **NEEDED,
     "decision": {"choice", "options", "reason"},
     "test": {"mode", "method", "conditions", "uses"},
     "evidence": {"test", "subjects", "outcome", "observed", "conditions"},
@@ -54,6 +56,7 @@ REQUIRED = {
     "compatibility": {"board", "previous", "replacement", "reason", "conditions"},
 }
 RELATIONS = {
+    "configuration": {"configuration"},
     "roots": DESIGNS | {"bom"},
     "decisions": {"decision"},
     "evidence": {"evidence"},
@@ -67,8 +70,9 @@ RELATIONS = {
 }
 
 
-def links(spec):
+def links(spec, variant=None):
     """Yield only operative edges. A considered alternative is not an input."""
+    yield from material_links(spec, variant)
     for pin in spec.get("uses", []):
         yield "uses", pin
     for role in spec.get("roles", []):
@@ -124,6 +128,7 @@ def validate(spec):
             strings(spec[key], key, nonempty=key not in {"decisions", "evidence", "compatibility"})
     files(spec)
     validate_positions(spec)
+    validate_material(spec)
     if "parameters" in spec:
         params = spec["parameters"]
         require(isinstance(params, dict) and params, "parameters must be a nonempty object")
@@ -165,11 +170,37 @@ def validate_links(spec, records):
         kind = records[pin]["spec"]["kind"]
         if relation == "uses":
             require(
-                kind not in ("configuration", "decision", "evidence", "test", "compatibility"),
+                kind
+                not in (
+                    "configuration",
+                    "decision",
+                    "evidence",
+                    "test",
+                    "compatibility",
+                    "stock",
+                    "build",
+                ),
                 f"Unexpected {kind} input: {pin}",
+            )
+        elif relation == "contains":
+            require(kind in {"part", "bom"}, f"Expected a part or BOM: {pin}")
+        elif relation == "places":
+            require(kind == "schematic", f"Expected a schematic: {pin}")
+        elif relation == "observed":
+            require(
+                kind in {"part", "pcb", "mechanical", "assembly"},
+                f"Expected a physical item: {pin}",
             )
         else:
             require(kind in RELATIONS[relation], f"{pin} is not valid for {relation}")
+    for row in spec.get("lines", []):
+        child_kind = records[row["item"]]["spec"]["kind"]
+        require("position" not in row or child_kind == "part", "A position needs a part")
+        for pin in row.get("alternatives", []):
+            require(
+                pin in records and records[pin]["spec"]["kind"] == child_kind,
+                f"Expected an alternative {child_kind}: {pin}",
+            )
     for pin in spec.get("options", []):
         require(
             pin in records and records[pin]["spec"]["kind"] == "proposal",
@@ -189,3 +220,28 @@ def validate_links(spec, records):
     if spec["kind"] == "configuration":
         boards = [effective(records[p])["board"] for p in spec.get("compatibility", [])]
         require(len(boards) == len(set(boards)), "Conflicting compatibility decisions")
+
+
+def schema(kind=None):
+    """Describe the same field sets used on write, including the graph vocabulary."""
+    if kind:
+        require(kind in KINDS, f"Unknown kind: {kind}")
+        required = {"id", "kind", "title"} | REQUIRED.get(kind, set())
+        allowed = COMMON | KINDS[kind]
+        if kind in {"configuration", "decision", "evidence", "compatibility", "stock", "build"}:
+            allowed = allowed - {"uses"}
+        return {
+            "kind": kind,
+            "required": sorted(required),
+            "optional": sorted(allowed - required),
+            "relations": {
+                key: sorted(targets) for key, targets in RELATIONS.items() if key in allowed
+            },
+        }
+    return {
+        "kinds": {name: schema(name) for name in sorted(KINDS)},
+        "modes": sorted(MODES),
+        "questions": QUESTIONS,
+        "revision": "For an update include base with the exact current id@revision.",
+        "pins": "Every input is an existing id@revision. A new ID starts at revision 1.",
+    }

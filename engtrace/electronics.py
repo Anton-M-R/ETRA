@@ -23,6 +23,12 @@ def quantity(text, *, prefixes=False):
     return Decimal(match[1]).scaleb(SCALE[match[2]])
 
 
+def grouped(group, ref):
+    if group.get("coupled") is True:
+        return {**group, "coupled": [r for r in group["refs"] if r != ref]}
+    return group
+
+
 def validate_positions(spec):
     for role in array(spec.get("roles", []), "roles"):
         fields(
@@ -38,14 +44,15 @@ def validate_positions(spec):
                 "conditions",
                 "coupled",
             },
-            {"refs", "title"},
+            {"refs"},
             "role",
         )
-        string(role["title"], "role title")
+        if "title" in role:
+            string(role["title"], "role title")
         if "conditions" in role:
             string(role["conditions"], "conditions")
         for ref in strings(role["refs"], "refs", nonempty=True):
-            validate_positions({**role, "kind": "position", "ref": ref})
+            validate_positions({**grouped(role, ref), "kind": "position", "ref": ref})
     if spec["kind"] == "schematic" and "components" in spec:
         components = spec["components"]
         require(isinstance(components, dict) and components, "Expected a nonempty component map")
@@ -118,7 +125,7 @@ def references(graph, schematic):
 def position(graph, key):
     owner, sep, ref = key.partition(":")
     require(sep and ref, "Expected schematic[@revision]:reference")
-    schematic = graph.store.resolve(owner)
+    schematic = graph.resolve(owner)
     parts = references(graph, schematic)
     require(ref in parts, f"No role for {ref} in {schematic}", "unknown")
     pin = parts[ref]
@@ -126,10 +133,17 @@ def position(graph, key):
     native = graph.specs[schematic].get("components", {}).get(ref, {})
     if pin == schematic:
         spec = next(
-            (role for role in spec.get("roles", []) if ref in role["refs"]),
+            (grouped(role, ref) for role in spec.get("roles", []) if ref in role["refs"]),
             {"title": native.get("fields", {}).get("Role")},
         )
-    result = {**spec, **native, "ref": ref, "pin": pin, "schematic": schematic}
+    result = {
+        "title": native.get("fields", {}).get("Role"),
+        **spec,
+        **native,
+        "ref": ref,
+        "pin": pin,
+        "schematic": schematic,
+    }
     tolerance = native.get("fields", {}).get("Tolerance")
     if tolerance:
         require("tolerance" not in spec, f"Two tolerance sources for {ref}")
@@ -188,6 +202,8 @@ def check_circuits(graph, active, selected, issue):
         for ref, role_pin in roles.items():
             owned.add(role_pin)
             role = position(graph, f"{pin}:{ref}")
+            if not (role.get("title") or "").strip():
+                issue("no-role", role_pin, f"State the function of {ref}", ref=ref)
             if ref not in native:
                 issue("missing-position", pin, f"{ref} is absent from the source", ref=ref)
             if role_pin != pin and not any(

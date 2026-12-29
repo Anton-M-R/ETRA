@@ -1,0 +1,97 @@
+"""Only explicit run commands execute programs. Read commands never do."""
+
+import sys
+
+from test_cli import Project, save
+
+
+class NativeChecks(Project):
+    def setUp(self):
+        super().setUp()
+        self.init()
+        save(
+            self,
+            "line",
+            "need",
+            "Signal the active line",
+            conditions="Host",
+            origin="Brief",
+            criterion="Return 1",
+            verification="native",
+        )
+        self.source = self.write("design/line.c", "int line(void) {return 1;}")
+        save(self, "app", "software", "Select line", uses=["line@1"], sources=["design/line.c"])
+        save(
+            self,
+            "select",
+            "test",
+            "Check line",
+            mode="native",
+            method="Exercise line()",
+            uses=["line@1"],
+            conditions="Host",
+        )
+        self.args = [
+            "run",
+            "--test",
+            "select@1",
+            "--subject",
+            "app@1",
+            "--id",
+            "observed",
+            "--tool",
+            "Host Python",
+            "--reviewed-by",
+            "operator",
+        ]
+
+    def test_explicit_run_captures_success_then_failed_repeat_invalidates_it(self):
+        code = "from pathlib import Path; Path('marker').write_text('run'); print('one')"
+        result = self.run_cli(*self.args, "--", sys.executable, "-c", code)["data"]
+        self.assertEqual(result["execution"]["exit"], 0)
+        self.assertEqual(result["spec"]["outcome"], "pass")
+        (self.root / "marker").unlink()
+        save(
+            self,
+            "target",
+            "configuration",
+            "Host",
+            variant="one",
+            roots=["app@1"],
+            evidence=["observed@1"],
+        )
+        self.run_cli("check", "--config", "target")
+        self.assertFalse((self.root / "marker").exists())
+        bad = self.run_cli(
+            *self.args,
+            "--base",
+            "observed@1",
+            "--",
+            sys.executable,
+            "-c",
+            "raise SystemExit(4)",
+            code=1,
+        )
+        self.assertEqual(bad["data"]["execution"]["exit"], 4)
+        self.assertIn("failed", self.codes(bad))
+        self.assertIn("outdated", self.codes(self.run_cli("check", "--config", "target", code=1)))
+
+    def test_missing_tool_and_changed_input_never_create_a_pass(self):
+        self.assertIn(
+            "skipped", self.codes(self.run_cli(*self.args, "--", "./missing-tool", code=2))
+        )
+        code = "from pathlib import Path; Path('design/line.c').write_text('edited')"
+        altered = self.run_cli(*self.args, "--", sys.executable, "-c", code, code=2)
+        self.assertIn("stale", self.codes(altered))
+        self.run_cli(*self.args, "--", sys.executable, "-c", "print(1)", code=2)
+        self.run_cli("show", "observed", code=2)
+
+    def test_dry_run_and_discovery_before_installation_in_a_project(self):
+        fields = self.run_cli("schema", "evidence")["data"]
+        self.assertIn("subjects", fields["required"])
+        probe = {"id": "pending", "kind": "software", "title": "Next", "uses": ["line@1"]}
+        self.assertEqual(
+            self.run_cli("save", "-", "--dry-run", spec=probe)["data"]["pin"], "pending@1"
+        )
+        self.run_cli("show", "pending", code=2)
+        self.assertEqual(self.run_cli("list", "--kind", "software")["data"][0]["pin"], "app@1")

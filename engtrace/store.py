@@ -6,7 +6,9 @@ from graphlib import TopologicalSorter
 from pathlib import Path
 
 from .common import (
+    Error,
     fields,
+    identifier,
     load,
     publish,
     relative,
@@ -53,6 +55,17 @@ def controlled(root, patterns):
                 yield rel
 
 
+def pinned(spec, records):
+    """Include alternatives in the historical record without making them design inputs."""
+    refs = {target for _, target in links(spec)}
+    refs.update(spec.get("options", []))
+    if spec["kind"] == "compatibility":
+        refs.add(spec["previous"])
+    for row in spec.get("lines", []):
+        refs.update(row.get("alternatives", []))
+    return {p: records[p]["digest"] for p in sorted(refs)}
+
+
 class Store:
     def __init__(self, root):
         self.root = root
@@ -74,9 +87,15 @@ class Store:
         self.records = {}
         self.heads = {}
         self.files = {}
+        self.releases = {}
         for file in sorted(self.folder.rglob("*")):
             require(not file.is_symlink(), f"Symlink under .engtrace: {file.name}", "symlink")
-            if file.is_dir() or file == project:
+            if (
+                file.is_dir()
+                or file == project
+                or file.name == ".DS_Store"
+                or file.name.startswith(".pending-")
+            ):
                 continue
             require(
                 file.is_file() and file.suffix == ".json",
@@ -85,8 +104,15 @@ class Store:
             )
             data = load(file.read_bytes())
             unseal(data, file.relative_to(root))
+            if file.parent == self.folder / "releases":
+                name = identifier(file.stem)
+                require(data.get("name") == name, f"Wrong release path: {name}")
+                split_pin(data.get("configuration"))
+                string(data.get("commit"), "commit")
+                self.releases[name] = data
+                continue
             required = {"pin", "previous", "state", "reviewer", "spec", "hashes", "digest"}
-            fields(data, required | {"snapshot"}, required, "envelope")
+            fields(data, required | {"snapshot", "execution", "inputs"}, required, "envelope")
             require(
                 isinstance(data["spec"], dict) and isinstance(data["hashes"], dict),
                 f"Malformed record {file.name}",
@@ -113,6 +139,17 @@ class Store:
             require(record["spec"]["id"] == key, f"Wrong ID for {pin}", "modified")
 
             validate_links(merged, self.records)
+            expected = pinned(merged, self.records)
+            require(
+                isinstance(record.get("inputs"), dict) or not expected and "inputs" not in record,
+                f"{pin} lacks input fingerprints. Recreate this revision from its reviewed inputs.",
+                "pin-content",
+            )
+            if expected != record.get("inputs", {}):
+                changed = sorted(p for p in expected if expected[p] != record["inputs"].get(p))
+                raise Error(
+                    f"{pin} was saved against different input content: {changed}", "pin-content"
+                )
             require(record["state"] in ("reviewed", "draft"), f"Invalid state for {pin}")
             if record["state"] == "reviewed":
                 string(record["reviewer"], "reviewer")
@@ -132,7 +169,7 @@ class Store:
     def head_pins(self):
         return [self.resolve(k) for k in sorted(self.heads)]
 
-    def save(self, data, reviewer=None):
+    def save(self, data, reviewer=None, *, dry_run=False, execution=None):
         require(isinstance(data, dict), "Expected a JSON record")
         spec = data.copy()
         base = spec.pop("base", None)
@@ -159,8 +196,11 @@ class Store:
                 "reviewer": reviewer,
                 "spec": spec,
                 "hashes": hashes,
+                "inputs": pinned(merged, self.records),
+                **({"execution": execution} if execution else {}),
                 **({"snapshot": snapshot} if snapshot else {}),
             }
         )
-        publish(self.location(key, rev), record)
+        if not dry_run:
+            publish(self.location(key, rev), record)
         return record

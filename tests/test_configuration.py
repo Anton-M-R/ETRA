@@ -164,3 +164,119 @@ class Configuration(Project):
             },
             code=2,
         )
+
+    def test_one_passing_subject_does_not_cover_a_second_independent_implementation(self):
+        self.write("design/alt.c", "int channel(void) {return 2;}")
+        save(
+            self,
+            "alternate",
+            "software",
+            "Second implementation",
+            uses=["lookup@1"],
+            sources=["design/alt.c"],
+        )
+        self.select(roots=["firmware@1", "alternate@1"])
+        result = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("untested-design", self.codes(result))
+        self.assertIn("alternate@1", result["data"]["needs_review"])
+
+    def test_query_resolves_selected_pin_even_if_a_new_draft_exists(self):
+        self.select()
+        changed = dict(self.run_cli("edit", "firmware")["data"], title="Explore a sleep mode")
+        self.run_cli("save", "-", spec=changed)
+        data = self.run_cli("why", "firmware", "--config", "unit")["data"]
+        pins = {n["pin"] for n in data["nodes"]}
+        self.assertIn("firmware@1", pins)
+        self.assertNotIn("firmware@2", pins)
+
+    def test_empty_report_is_not_usable_evidence(self):
+        self.write("design/log.txt", "")
+        self.run_cli(
+            "save", "-", "--reviewed-by", "tester", spec=self.run_cli("edit", "run")["data"]
+        )
+        self.select(evidence=["run@2"])
+        self.assertIn("empty-source", self.codes(self.run_cli("check", "--config", "unit", code=1)))
+
+
+class SharedFit(Project):
+    def test_shared_fit_needs_both_consumer_revisions_in_one_check(self):
+        self.init()
+        save(
+            self,
+            "attach",
+            "need",
+            "Align parts",
+            verification="calculation",
+            conditions="Worst limits",
+            criterion="No interference",
+            origin="Drawing",
+        )
+        save(
+            self,
+            "joint",
+            "interface",
+            "Alignment datum",
+            uses=["attach@1"],
+            verification="calculation",
+        )
+        for key in ["plate", "knob"]:
+            self.write(f"design/{key}.py", "# geometry")
+            save(
+                self,
+                key,
+                "mechanical",
+                key.title(),
+                uses=["joint@1"],
+                sources=[f"design/{key}.py"],
+                goal="Light",
+                constraints=["Keep hole center"],
+            )
+        save(
+            self,
+            "fit",
+            "test",
+            "Fit",
+            uses=["joint@1", "attach@1"],
+            method="Corner cases",
+            mode="calculation",
+            conditions="Worst limits",
+        )
+        self.write("design/log", "No interference")
+        save(
+            self,
+            "trial",
+            "evidence",
+            "Check",
+            test="fit@1",
+            subjects=["plate@1"],
+            observed="Fits",
+            conditions="Worst limits",
+            outcome="pass",
+            sources=["design/log"],
+        )
+        save(
+            self,
+            "unit",
+            "configuration",
+            "Hinge",
+            roots=["plate@1", "knob@1"],
+            variant="one",
+            evidence=["trial@1"],
+        )
+        report = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("fit", self.codes(report))
+        self.run_cli(
+            "save",
+            "-",
+            "--reviewed-by",
+            "tester",
+            spec=dict(self.run_cli("edit", "trial")["data"], subjects=["plate@1", "knob@1"]),
+        )
+        self.run_cli(
+            "save",
+            "-",
+            "--reviewed-by",
+            "tester",
+            spec=dict(self.run_cli("edit", "unit")["data"], evidence=["trial@2"]),
+        )
+        self.run_cli("check", "--config", "unit")

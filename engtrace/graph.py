@@ -23,8 +23,9 @@ class Graph:
     def __init__(self, store, config=None):
         self.store = store
         self.specs = {pin: effective(rec) for pin, rec in store.records.items()}
-        self.up = {pin: list(links(spec)) for pin, spec in self.specs.items()}
         self.config = store.resolve(config) if config else None
+        variant = self.specs[self.config].get("variant") if self.config else None
+        self.up = {pin: list(links(spec, variant)) for pin, spec in self.specs.items()}
         if self.config:
             selected = self.specs[self.config]
             require(selected["kind"] == "configuration", f"Not a configuration: {config}")
@@ -46,6 +47,13 @@ class Graph:
             if store.records[pin]["state"] == "reviewed":
                 key, rev = split_pin(pin)
                 self.reviewed[key] = max(rev, self.reviewed.get(key, 0))
+
+    def resolve(self, key):
+        if not self.config or key in self.store.records:
+            return self.store.resolve(key)
+        matches = [p for p in walk(self.inputs, [self.config]) if self.specs[p]["id"] == key]
+        require(len(matches) == 1, f"Expected one revision of {key} in {self.config}", "unknown")
+        return matches[0]
 
     def latest(self, pin):
         key, rev = split_pin(pin)
@@ -110,8 +118,15 @@ class Graph:
             consumers = walk(self.consumers, seeds) & active
             pins = ((consumers | walk(self.consumers, self.coupled(consumers))) & active) | seeds
         else:
-            seeds = [self.store.resolve(key)] if key else heads
+            seeds = [self.resolve(key)] if key else heads
             pins = walk(self.inputs, seeds)
+            if command == "why":
+                for part in seeds:
+                    if self.specs[part]["kind"] == "part":
+                        for parent in self.consumers[part] & active:
+                            if self.specs[parent]["kind"] == "bom":
+                                pins.add(parent)
+                                pins.update(walk(self.inputs, self.specs[parent]["uses"]))
             if self.config:
                 require(pins <= active, f"{key} is outside {self.config}")
                 for decision in self.specs[self.config].get("decisions", []):
