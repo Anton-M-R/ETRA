@@ -68,7 +68,7 @@ Create the release on a commit you will retain. If the team squash-merges a bran
 | `changed`, `missing` or `stale` | Restore the intended bytes from a trusted copy, or save a revision, review affected consumers and repeat the applicable checks. |
 | `history`, `modified` or `pin-content` | Preserve local changes on a separate branch. Compare with a known good commit. Restore the exact previous files before appending corrected revisions. Do not hand-edit a digest. |
 | `git-bytes` or `uncommitted` | Compare the actual bytes with the Git blob. Review line endings, clean filters and LFS. A clean status alone is insufficient. V1 requires ordinary Git blobs for release inputs. |
-| A source commit is missing | Fetch the branch or tag that retains it. Deepen a shallow clone if necessary. A manifest contains references, not a backup of native data. |
+| A source commit is missing | Fetch the branch or tag that retains the named commit. For a shallow clone of that branch, use `git fetch --deepen=50 origin` or `git fetch --unshallow origin`. Then repeat `verify`. A manifest contains references. Keep the original data in Git. |
 | A check tool is missing or times out | `run` returns `skipped` and creates no result. Install the tool or correct the explicit command and rerun it. |
 | A process reports failure | `run` stores a failed result and exits 1. Repeat with the same result ID and `--base RESULT@REV`. Review the failure instead of deleting it. |
 

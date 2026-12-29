@@ -192,7 +192,11 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         .filter(|f| (1..=FORMAT).contains(f))
         .ok_or_else(|| Error::invalid("Unknown release format"))?;
     let reference = text(result, "commit");
-    let tree = Tree::read(&store.root, reference)?;
+    let tree = Tree::read(&store.root, reference).map_err(|error| {
+        Error::new(&error.code, format!(
+            "Cannot read commit {reference} for release {name}. Fetch the branch or tag that retains it. Deepen a shallow clone. {error}"
+        ))
+    })?;
     ensure!(
         tree.commit == reference,
         "modified",

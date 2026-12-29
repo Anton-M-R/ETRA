@@ -73,7 +73,8 @@ fn evidence_mode_and_subject_must_match_the_actual_design() {
         "Reader",
         merge(config.clone(), json!({"roots":["other@1"]})),
     );
-    assert!(codes(&p.fail(CHECK, 1)).contains("unverified"));
+    let report = p.fail(CHECK, 1);
+    assert!(BTreeSet::from(["unverified", "wrong-subject"]).is_subset(&codes(&report)));
     p.save(
         "measure",
         "test",

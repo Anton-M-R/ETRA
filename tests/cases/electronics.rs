@@ -177,13 +177,33 @@ fn explicit_compatibility_only_changes_one_edge_for_one_configuration() {
         json!({"uses":["input@1"],"goal":"Minimize area",
         "constraints":["Keep test access"],"sources":["design/rev-a.kicad_pcb"]}),
     );
+    p.save("readout","test","Inspect the board revision",json!({
+        "uses":["sense@1"], "mode":"native", "method":"Read the layout label", "conditions":"Source"
+    }));
+    p.ok(&[
+        "run",
+        "--test",
+        "readout@1",
+        "--subject",
+        "board@1",
+        "--id",
+        "previous",
+        "--reviewed-by",
+        "tester",
+        "--tool",
+        "grep",
+        "--",
+        "grep",
+        "layout A",
+        "design/rev-a.kicad_pcb",
+    ]);
     p.write("design/input.kicad_sch", "edited annotation");
     p.revise("input", json!({}));
     p.save(
         "unit",
         "configuration",
         "Reader",
-        json!({"roots":["board@1"],"variant":"standard"}),
+        json!({"roots":["board@1"],"variant":"standard","evidence":["previous@1"]}),
     );
     let check = ["check", "--config", "unit"];
     assert!(codes(&p.fail(&check, 1)).contains("outdated"));
@@ -193,6 +213,7 @@ fn explicit_compatibility_only_changes_one_edge_for_one_configuration() {
     p.revise("unit", json!({"compatibility":["reuse@1"]}));
     let new = p.fail(&check, 1);
     assert!(!codes(&new).contains("outdated"));
+    assert!(codes(&new).contains("execution-inputs"));
     assert!(!strings(&new["data"]["pins"]).contains("input@1"));
     assert!(strings(&new["data"]["pins"]).contains("input@2"));
     assert_eq!(p.ok(&["show", "board"])["spec"]["uses"], json!(["input@1"]));
@@ -330,4 +351,52 @@ fn native_value_notation_preserves_units_and_digit_positions() {
         .collect();
     assert_eq!(findings, [("C3", "invalid"), ("R5", "invalid")]);
     assert_eq!(p.ok(&["why", "input:R2"])["position"]["value"], "4k7");
+}
+
+#[test]
+fn the_working_check_distinguishes_unplaced_missing_and_unexplained_positions() {
+    let p = divider();
+    p.draft(
+        "r9",
+        "position",
+        "Input",
+        json!({"uses":["scale@1"],"ref":"R9"}),
+    );
+    p.draft(
+        "input",
+        "schematic",
+        "Provisional circuit",
+        json!({
+            "uses":["scale@1"],"sources":["design/input.kicad_sch"]
+        }),
+    );
+    p.draft("board", "pcb", "Layout", json!({"uses":["input@1"]}));
+    let initial = p.fail(&["check"], 1);
+    assert_eq!(
+        codes(&initial),
+        BTreeSet::from(["concept", "inventory", "objective", "unplaced"])
+    );
+
+    p.write(
+        "design/input.json",
+        r#"{"components":{"R1":{"value":"1k","pins":{"1":"high","2":"low"}}}}"#,
+    );
+    p.revise("input",json!({
+        "uses":["divider@1","r9@1"],"read":{"path":"design/input.json"},"roles":[{"refs":["R1"]}]
+    }));
+    p.revise(
+        "board",
+        json!({"uses":["input@2"],"goal":"Short connections","constraints":["Access"]}),
+    );
+    let next = p.fail(&["check"], 1);
+    let diagnostics: BTreeMap<_, _> = next["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["code"].as_str().unwrap(), r["ref"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        diagnostics,
+        BTreeMap::from([("missing-position", "R9"), ("no-role", "R1")])
+    );
 }

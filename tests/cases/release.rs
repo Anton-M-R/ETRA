@@ -433,3 +433,50 @@ fn compatibility_review_shows_the_native_changes_beside_the_claim() {
         })
     );
 }
+
+#[test]
+fn identify_the_missing_release_commit_and_recover_a_shallow_clone() {
+    let (p, _) = unit("Short history");
+    let source = commit(&p);
+    let release = p.ok(&["release", "reference", "unit@1"]);
+    p.commit("Freeze the configuration");
+    let copy = Project::new();
+    let remote = format!("file://{}", p.root.display());
+    copy.git(&["clone", "-q", "--depth", "1", &remote, "."]);
+    let failure = copy.fail(&["verify", "reference"], 2);
+    let message = failure["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(
+        message.contains(&source) && message.contains("shallow"),
+        "{message}"
+    );
+    copy.git(&["fetch", "-q", "--deepen=1", "origin"]);
+    assert_eq!(copy.ok(&["verify", "reference"]), release);
+    assert_eq!(copy.git(&["status", "--porcelain"]), "");
+}
+
+#[test]
+fn a_variant_needs_materials_with_roles_and_consistent_omissions() {
+    let (p, config, mut lines) = board();
+    let check = ["check", "--config", "reader"];
+    lines.as_array_mut().unwrap().extend([
+        json!({"slot":"extra","item":"res@1"}),
+        json!({"slot":"substrate","item":"res@1","design":"board@1"}),
+    ]);
+    p.revise("parts", json!({"lines":lines}));
+    reselect(&p, config, json!({"roots":["parts@2"]}));
+    let report = p.fail(&check, 1);
+    assert_eq!(
+        codes(&report),
+        BTreeSet::from(["conflicting-material", "no-role"])
+    );
+    p.revise(
+        "parts",
+        json!({"variants":["normal","extra"],"lines":[
+            {"slot":"extra","item":"res@1","role":"Test link","variants":["extra"]}
+        ]}),
+    );
+    p.revise("reader", json!({"roots":["parts@3"]}));
+    let report = p.fail(&check, 1);
+    assert!(codes(&report).contains("empty-bom"));
+    assert!(codes(&p.fail(&["bom", "reader"], 2)).contains("empty-bom"));
+}
