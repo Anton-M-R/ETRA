@@ -231,6 +231,18 @@ fn schematic_and_firmware_must_check_the_shared_pin_map_together() {
         .map(|row| &row["passes"])
         .collect();
     assert_eq!(passes, [&json!(["pin-map@2"])]);
+
+    // Pin selection alone needs the joint map check. If the firmware also
+    // implements the eight-level requirement, its own behavior needs coverage.
+    p.revise("fw", json!({"uses":["channels@1","read@1"]}));
+    p.revise("pin-map", json!({"subjects":["circuit@2","fw@2"]}));
+    p.revise(
+        "reader",
+        json!({"roots":["parts@1","fw@2"],"evidence":["result@1","pin-map@3"]}),
+    );
+    let report = p.fail(&["check", "--config", "reader"], 1);
+    assert_eq!(codes(&report), BTreeSet::from(["partial-coverage"]));
+    assert_eq!(report["diagnostics"][0]["subjects"], json!(["fw@2"]));
 }
 
 #[test]

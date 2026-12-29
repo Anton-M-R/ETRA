@@ -336,3 +336,72 @@ fn an_unusable_repeat_outside_the_old_selection_does_not_hide_the_frozen_bill() 
         assert!(p.fail(&["release", "again", "kit@1"], 1)["data"].is_null());
     }
 }
+
+#[test]
+fn shared_requirement_needs_coverage_on_each_implementation() {
+    // At b47b8d5 temperature on A and logging on B could qualify B for temperature.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-6.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/baseline.json", release.to_string());
+    for command in [
+        &["check", "--config", "kit"][..],
+        &["release", "partial", "kit@1"],
+        &["verify", "baseline"],
+    ] {
+        let reply = p.fail(command, 1);
+        assert_eq!(codes(&reply), BTreeSet::from(["partial-coverage"]));
+        assert_eq!(reply["diagnostics"][0]["pin"], "temp@1");
+        assert_eq!(reply["diagnostics"][0]["subjects"], json!(["modb@1"]));
+        if command[0] == "verify" {
+            assert_eq!(reply["data"], *release);
+        }
+        if command[0] == "check" {
+            assert!(strings(&reply["data"]["needs_review"]).contains("modb@1"));
+        }
+    }
+    let matrix = p.ok(&["matrix", "kit"]);
+    assert_eq!(matrix[0], release["matrix"][0]);
+    assert_eq!(matrix[1]["passes"], json!(["r-temp@1"]));
+    assert_eq!(matrix[1]["missing_subjects"], json!(["modb@1"]));
+
+    // Independent tests and a test of their common assembly are both valid.
+    let temperature = |id: &str, subject: &str| {
+        p.ok(&[
+            "run",
+            "--id",
+            id,
+            "--test",
+            "ttemp@1",
+            "--subject",
+            subject,
+            "--tool",
+            "sh",
+            "--reviewed-by",
+            "Example",
+            "--",
+            "sh",
+            "src/t.sh",
+        ]);
+    };
+    temperature("second", "modb@1");
+    p.revise("kit", json!({"evidence":["r-temp@1","second@1","r-log@1"]}));
+    p.ok(&["check", "--config", "kit"]);
+    p.save(
+        "pair",
+        "assembly",
+        "Both displays",
+        json!({"uses":["moda@1","modb@1"]}),
+    );
+    temperature("together", "pair@1");
+    p.revise(
+        "kit",
+        json!({"roots":["pair@1"],"evidence":["together@1","r-log@1"]}),
+    );
+    p.commit("Check both modules in the assembly");
+    let current = p.ok(&["release", "complete", "kit@3"]);
+    assert_eq!(p.ok(&["verify", "complete"]), current);
+    assert_eq!(current["matrix"][1]["passes"], json!(["together@1"]));
+    assert_eq!(p.fail(&["verify", "baseline"], 1)["data"], *release);
+}

@@ -161,6 +161,20 @@ fn rebuild(
     if format < 4 {
         findings.retain(|d| d["code"] != "critical-omission");
     }
+    if previous.is_some() && findings.iter().any(|d| d["code"] == "partial-coverage") {
+        // Past writers could issue a release with a pass on just one branch.
+        // Return that finding even when the exact original matrix reproduces.
+        findings.retain(|d| {
+            if d["code"] == "partial-coverage" {
+                new_findings.push(d.clone());
+                return false;
+            }
+            true
+        });
+        for row in report["matrix"].as_array_mut().unwrap() {
+            row.as_object_mut().unwrap().remove("missing_subjects");
+        }
+    }
     if !findings.is_empty() {
         for finding in new_findings {
             if !findings.contains(&finding) {

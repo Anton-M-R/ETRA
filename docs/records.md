@@ -130,6 +130,8 @@ A `test` pins the obligations it checks in `uses`. Give the `method`, `condition
 
 An empty `passes` list in `matrix` has a `rejected` list. Inspect each candidate's test pin and first reason. An empty list means no selected test names that requirement ID. For `needs-review`, run `check --config CONFIG`. Look for `conflicting-evidence` and the `causes` of `stale` results. Each cause names a pin and a finding code.
 
+When two implementations share a requirement, check both. A logging test of the second device gives it no credit for the first device's temperature test. A row can list passing results and still have `missing_subjects`. Use separate results, a combined test, or a test of their common assembly. A shared interface on an already tested path has its own joint check. If firmware only selects the ADC channel, the joint pin-map check covers that link. If the firmware also implements the transfer function directly, check that behavior too.
+
 A pass can be current but unusable for release. A draft or an open limit anywhere in its inputs prevents credit in a configuration. The working check permits drafts and open questions. Keep an unresolved design limit on the record that owns it. Put a pending commercial decision on the part or bill if it has no effect on a fit test. Approve an unchanged draft without repeating its test. Repeat the test if its inputs change.
 
 The runner treats existing project files named as separate command arguments as inputs. It records any missing bindings on the evidence. It recognizes an absolute path through an alias for the project directory. Prefer project-relative arguments so the recorded command works in another clone and contains no local directory names.

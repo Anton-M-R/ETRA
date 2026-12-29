@@ -201,8 +201,13 @@ function finding(row,detail=false) {
   b.dataset.code=row.code;
   return b;
 }
-function credits(row) {
-  if(row.passes.length) return row.passes.map(p=>evidenceLink(p));
+function credits(row,key) {
+  const missing=row.missing_subjects||[];
+  if(missing.includes(key)) return [badge("No coverage for "+key,"bad")];
+  if(row.passes.length) return [
+    ...row.passes.map(p=>evidenceLink(p)),
+    ...missing.map(pin=>button("result bad",()=>inspect(pin),"Missing · "+pin)),
+  ];
   return row.rejected?.length ? row.rejected.map(r=>evidenceLink(r.pin,r.reason)) : [badge("No passing evidence","bad")];
 }
 function matrixRow(row) {
@@ -263,7 +268,7 @@ function inspect(key,push=true,open=true) {
   if(offer) section(div("metrics",note("Installed",amount(offer.installed)),note("Unit price",unitCost(offer))));
   if (kind!=="configuration" && kind!=="bom") section(links("Purpose and decisions",requires));
   if (results.length) section(facts("Evidence by requirement",chunk(results,row=>
-    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row))),5)));
+    div("credit-row",traceLink(row.requirement,row.title),div("flex",credits(row,key))),5)));
   if (rows) section(facts("Placements",chunk(rows,placement,4)));
   section(links("Positions",positionsHere));
   section(links("Direct inputs",sourcePins));

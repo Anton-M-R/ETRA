@@ -1,0 +1,325 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "src/**"
+      ],
+      "format": 1,
+      "name": "sw"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "bfeb66c7b30faf6e4c20fd6d4a4c15533084ae0992e6cf724e4b017660cc9d3a",
+      "hashes": {},
+      "inputs": {
+        "moda@1": "f3991f3f2ff748a23ccc8bbc2c7a4b7cb62cd9657b1b5617675466c9a8a3009e",
+        "modb@1": "3b8e57b84a8a33865d5dea4f66765cb10f4325c41412edcdc7fe5e8b594f7246",
+        "r-log@1": "b1faa69e34ff8d0e624b403b51a890c37c421d80046b5122eaefb59f3cb948a7",
+        "r-temp@1": "ee537e08a68376d6ad1d490b7e3ea2cdaf76718d2e7252b6cb1f0b25f8356edc"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "evidence": [
+          "r-temp@1",
+          "r-log@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "moda@1",
+          "modb@1"
+        ],
+        "title": "K",
+        "variant": "v"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/log/000000001.json": {
+      "digest": "e781ea2f9fe7b7eb6d0d05c8c288a8a73fdf15312d5f495c89d74b10b7d5c4aa",
+      "hashes": {},
+      "inputs": {},
+      "pin": "log@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "conditions": "Host",
+        "criterion": "Holds for log",
+        "id": "log",
+        "kind": "need",
+        "origin": "Brief",
+        "title": "Need log",
+        "verification": "native"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/moda/000000001.json": {
+      "digest": "f3991f3f2ff748a23ccc8bbc2c7a4b7cb62cd9657b1b5617675466c9a8a3009e",
+      "hashes": {
+        "src/a.c": "87428fc522803d31065e7bce3cf03fe475096631e5e07bbd7a0fde60c4cf25c7"
+      },
+      "inputs": {
+        "temp@1": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec"
+      },
+      "pin": "moda@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "id": "moda",
+        "kind": "software",
+        "sources": [
+          "src/a.c"
+        ],
+        "title": "A",
+        "uses": [
+          "temp@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/modb/000000001.json": {
+      "digest": "3b8e57b84a8a33865d5dea4f66765cb10f4325c41412edcdc7fe5e8b594f7246",
+      "hashes": {
+        "src/b.c": "0263829989b6fd954f72baaf2fc64bc2e2f01d692d4de72986ea808f6e99813f"
+      },
+      "inputs": {
+        "log@1": "e781ea2f9fe7b7eb6d0d05c8c288a8a73fdf15312d5f495c89d74b10b7d5c4aa",
+        "temp@1": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec"
+      },
+      "pin": "modb@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "id": "modb",
+        "kind": "software",
+        "sources": [
+          "src/b.c"
+        ],
+        "title": "B",
+        "uses": [
+          "temp@1",
+          "log@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/r-log/000000001.json": {
+      "digest": "b1faa69e34ff8d0e624b403b51a890c37c421d80046b5122eaefb59f3cb948a7",
+      "execution": {
+        "argv": [
+          "sh",
+          "src/t.sh"
+        ],
+        "exit": 0,
+        "inputs": {
+          "log@1": "e781ea2f9fe7b7eb6d0d05c8c288a8a73fdf15312d5f495c89d74b10b7d5c4aa",
+          "modb@1": "3b8e57b84a8a33865d5dea4f66765cb10f4325c41412edcdc7fe5e8b594f7246",
+          "temp@1": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec",
+          "tlog@1": "08b4fc350530655bfc375c5b50a8b2e96508e18aa7dbf53eca1400c6746e98ea"
+        },
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tool": "sh"
+      },
+      "hashes": {
+        "src/t.sh": "28d3b9e880a77975493dc7e359144c0295a4f694cfe0af4f928c22307bc5c320"
+      },
+      "inputs": {
+        "modb@1": "3b8e57b84a8a33865d5dea4f66765cb10f4325c41412edcdc7fe5e8b594f7246",
+        "tlog@1": "08b4fc350530655bfc375c5b50a8b2e96508e18aa7dbf53eca1400c6746e98ea"
+      },
+      "pin": "r-log@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "conditions": "Host",
+        "id": "r-log",
+        "kind": "evidence",
+        "observed": "Process exit 0",
+        "outcome": "pass",
+        "sources": [
+          "src/t.sh"
+        ],
+        "subjects": [
+          "modb@1"
+        ],
+        "test": "tlog@1",
+        "title": "Test log"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/r-temp/000000001.json": {
+      "digest": "ee537e08a68376d6ad1d490b7e3ea2cdaf76718d2e7252b6cb1f0b25f8356edc",
+      "execution": {
+        "argv": [
+          "sh",
+          "src/t.sh"
+        ],
+        "exit": 0,
+        "inputs": {
+          "moda@1": "f3991f3f2ff748a23ccc8bbc2c7a4b7cb62cd9657b1b5617675466c9a8a3009e",
+          "temp@1": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec",
+          "ttemp@1": "a74324acd57793206c4de4a5aab835a23f55bc189d6d6315cf11a0a5a5be35bf"
+        },
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tool": "sh"
+      },
+      "hashes": {
+        "src/t.sh": "28d3b9e880a77975493dc7e359144c0295a4f694cfe0af4f928c22307bc5c320"
+      },
+      "inputs": {
+        "moda@1": "f3991f3f2ff748a23ccc8bbc2c7a4b7cb62cd9657b1b5617675466c9a8a3009e",
+        "ttemp@1": "a74324acd57793206c4de4a5aab835a23f55bc189d6d6315cf11a0a5a5be35bf"
+      },
+      "pin": "r-temp@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "conditions": "Host",
+        "id": "r-temp",
+        "kind": "evidence",
+        "observed": "Process exit 0",
+        "outcome": "pass",
+        "sources": [
+          "src/t.sh"
+        ],
+        "subjects": [
+          "moda@1"
+        ],
+        "test": "ttemp@1",
+        "title": "Test temp"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/temp/000000001.json": {
+      "digest": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec",
+      "hashes": {},
+      "inputs": {},
+      "pin": "temp@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "conditions": "Host",
+        "criterion": "Holds for temp",
+        "id": "temp",
+        "kind": "need",
+        "origin": "Brief",
+        "title": "Need temp",
+        "verification": "native"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/tlog/000000001.json": {
+      "digest": "08b4fc350530655bfc375c5b50a8b2e96508e18aa7dbf53eca1400c6746e98ea",
+      "hashes": {},
+      "inputs": {
+        "log@1": "e781ea2f9fe7b7eb6d0d05c8c288a8a73fdf15312d5f495c89d74b10b7d5c4aa"
+      },
+      "pin": "tlog@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "conditions": "Host",
+        "id": "tlog",
+        "kind": "test",
+        "method": "Run",
+        "mode": "native",
+        "sources": [],
+        "title": "Test log",
+        "uses": [
+          "log@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/ttemp/000000001.json": {
+      "digest": "a74324acd57793206c4de4a5aab835a23f55bc189d6d6315cf11a0a5a5be35bf",
+      "hashes": {},
+      "inputs": {
+        "temp@1": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec"
+      },
+      "pin": "ttemp@1",
+      "previous": null,
+      "reviewer": "R",
+      "spec": {
+        "conditions": "Host",
+        "id": "ttemp",
+        "kind": "test",
+        "method": "Run",
+        "mode": "native",
+        "sources": [],
+        "title": "Test temp",
+        "uses": [
+          "temp@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "src/a.c": "a\n",
+    "src/b.c": "b\n",
+    "src/t.sh": "exit 0\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "a8e5a92af91a52bd8069022397c0d9e0627e3f0f",
+    "configuration": "kit@1",
+    "digest": "3d1c1cfd41013487118144d76421ef81df142e5a7517d45acdff9777e6a5e170",
+    "format": 6,
+    "matrix": [
+      {
+        "criterion": "Holds for log",
+        "fit_subjects": [],
+        "passes": [
+          "r-log@1"
+        ],
+        "requirement": "log@1",
+        "title": "Need log",
+        "verification": "native"
+      },
+      {
+        "criterion": "Holds for temp",
+        "fit_subjects": [],
+        "passes": [
+          "r-temp@1"
+        ],
+        "requirement": "temp@1",
+        "title": "Need temp",
+        "verification": "native"
+      }
+    ],
+    "name": "baseline",
+    "native": {
+      "src/a.c": "78981922613b2afb6025042ff6bd878ac1994e85",
+      "src/b.c": "61780798228d17af2d34fce4cfbdf35556832472",
+      "src/t.sh": "ca916d098dabfe85979d791e4534bf1def02ef84"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "698caf5d0bd344c869fc13612c8ba67607503488",
+    "records": {
+      "kit@1": "bfeb66c7b30faf6e4c20fd6d4a4c15533084ae0992e6cf724e4b017660cc9d3a",
+      "log@1": "e781ea2f9fe7b7eb6d0d05c8c288a8a73fdf15312d5f495c89d74b10b7d5c4aa",
+      "moda@1": "f3991f3f2ff748a23ccc8bbc2c7a4b7cb62cd9657b1b5617675466c9a8a3009e",
+      "modb@1": "3b8e57b84a8a33865d5dea4f66765cb10f4325c41412edcdc7fe5e8b594f7246",
+      "r-log@1": "b1faa69e34ff8d0e624b403b51a890c37c421d80046b5122eaefb59f3cb948a7",
+      "r-temp@1": "ee537e08a68376d6ad1d490b7e3ea2cdaf76718d2e7252b6cb1f0b25f8356edc",
+      "temp@1": "73c59dbe02190a827232ec4ef894bc92d21c9038352e316c27c78a99a4ac4fec",
+      "tlog@1": "08b4fc350530655bfc375c5b50a8b2e96508e18aa7dbf53eca1400c6746e98ea",
+      "ttemp@1": "a74324acd57793206c4de4a5aab835a23f55bc189d6d6315cf11a0a5a5be35bf"
+    },
+    "retests": [],
+    "reviews": {
+      "kit@1": "R",
+      "log@1": "R",
+      "moda@1": "R",
+      "modb@1": "R",
+      "r-log@1": "R",
+      "r-temp@1": "R",
+      "temp@1": "R",
+      "tlog@1": "R",
+      "ttemp@1": "R"
+    }
+  }
+}

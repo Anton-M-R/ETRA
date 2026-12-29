@@ -334,13 +334,16 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
     }
 }
 
-/// Follow a shared interface through its derived limits to the first implementations.
-/// A whole assembly further downstream does not add another side to a fit.
-fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSet<&'a str> {
+/// Stop at the first implementation on each branch. A container downstream
+/// of a design does not add another implementation or another side to a fit.
+fn implementations<'a>(
+    graph: &'a Graph,
+    design: &'a Pins,
+    pin: &'a str,
+    checked_joint: impl Fn(&str) -> bool,
+) -> BTreeSet<&'a str> {
     let mut subjects = BTreeSet::new();
-    if graph.spec(pin)["kind"] != "interface" {
-        return subjects;
-    }
+    let interface = graph.spec(pin)["kind"] == "interface";
     let mut pending = vec![pin];
     let mut seen = BTreeSet::new();
     while let Some(input) = pending.pop() {
@@ -349,11 +352,12 @@ fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSe
         }
         for consumer in graph.consumers[input].intersection(design) {
             match text(graph.spec(consumer), "kind") {
-                "mechanical" | "pcb" | "schematic" | "software" => {
+                "interface" if checked_joint(consumer) => (),
+                kind if DESIGNS.contains(&kind) && (!interface || kind != "assembly") => {
                     subjects.insert(consumer.as_str());
                 }
                 "interface" | "calculation" => pending.push(consumer),
-                kind if !graph.legacy_fit
+                kind if !(interface && graph.legacy_fit)
                     && (OBLIGATIONS.contains(&kind) || matches!(kind, "proposal" | "position")) =>
                 {
                     pending.push(consumer)
@@ -361,9 +365,6 @@ fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSe
                 _ => (),
             }
         }
-    }
-    if subjects.len() < 2 {
-        subjects.clear();
     }
     subjects
 }
@@ -377,6 +378,16 @@ fn verification_matrix(
     let mut rows = Vec::new();
     let mut covered = Pins::new();
     let mut ancestry = BTreeMap::new();
+    let mut joints = BTreeMap::new();
+    for pin in design
+        .iter()
+        .filter(|p| graph.spec(p)["kind"] == "interface")
+    {
+        let sides = implementations(graph, design, pin, |_| false);
+        if sides.len() > 1 {
+            joints.insert(pin.as_str(), sides);
+        }
+    }
     for result in evidence {
         for subject in names(graph.spec(result), "subjects").filter(|s| design.contains(*s)) {
             ancestry
@@ -384,16 +395,16 @@ fn verification_matrix(
                 .or_insert_with(|| graph.upstream(subject));
         }
     }
+    let empty = BTreeSet::new();
     for pin in design {
         let spec = graph.spec(pin);
-        let fit = fit_subjects(graph, design, pin);
-        if !OBLIGATIONS.contains(&text(spec, "kind"))
-            && spec.get("verification").is_none()
-            && fit.is_empty()
-        {
+        let obligation = OBLIGATIONS.contains(&text(spec, "kind"));
+        let fit = joints.get(pin.as_str()).unwrap_or(&empty);
+        if !obligation && spec.get("verification").is_none() && fit.is_empty() {
             continue;
         }
         let mut passes = BTreeSet::new();
+        let mut verified = Pins::new();
         let mut rejected = Vec::new();
         let consumers = walk(&graph.consumers, [pin.as_str()]);
         for &result in evidence {
@@ -428,7 +439,7 @@ fn verification_matrix(
                 // Only designs on a path to this requirement receive credit.
                 for subject in subjects {
                     if ancestry[subject].contains(pin) {
-                        covered.extend(ancestry[subject].intersection(&consumers).cloned());
+                        verified.extend(ancestry[subject].intersection(&consumers).cloned());
                     }
                 }
                 continue;
@@ -439,7 +450,21 @@ fn verification_matrix(
             "verification":spec["verification"],"passes":passes,"fit_subjects":fit});
         if passes.is_empty() {
             row["rejected"] = Value::Array(rejected);
+        } else if obligation {
+            // A covered joint has a separate mandatory check of all sides.
+            // Another direct path to the obligation still needs its own credit.
+            let required = implementations(graph, design, pin, |p| {
+                joints.contains_key(p) && verified.contains(p)
+            });
+            let missing: Vec<_> = required
+                .into_iter()
+                .filter(|p| !verified.contains(*p))
+                .collect();
+            if !missing.is_empty() {
+                row["missing_subjects"] = json!(missing);
+            }
         }
+        covered.extend(verified);
         rows.push(row);
     }
     (rows, covered)
@@ -515,10 +540,22 @@ pub fn evaluate(
         }
     }
     for row in &matrix {
+        let pin = text(row, "requirement");
+        // A test of another obligation cannot fill a gap on this one.
+        // Designs with no applicable evidence already have untested-design.
+        let missing: Vec<_> = names(row, "missing_subjects")
+            .filter(|s| covered.contains(*s) || graph.spec(s)["kind"] == "assembly")
+            .collect();
+        if !missing.is_empty() {
+            review.extend(missing.iter().map(|s| s.to_string()));
+            out.push(
+                json!({"code":"partial-coverage","pin":pin,"subjects":missing,
+                "message":"Check this requirement on the remaining implementations"}),
+            );
+        }
         if row["passes"] != json!([]) {
             continue;
         }
-        let pin = text(row, "requirement");
         if row["fit_subjects"] != json!([]) {
             out.push(json!({"code":"fit","pin":pin,"subjects":row["fit_subjects"],"message":"Check all sides of the interface together"}));
         } else {
