@@ -54,6 +54,15 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
         if revision(pin) > 1 {
             let base = format!("{}@{}", text(s, "id"), revision(pin) - 1);
             let old = g.spec(&base);
+            let removed: Vec<_> = ["critical", "joint"]
+                .into_iter()
+                .filter(|&key| old[key] == true && s[key] != true)
+                .collect();
+            if !removed.is_empty() {
+                out.push(json!({"code":"weaker-check","pin":pin,"removed":removed,
+                    "next":["diff",base,pin],
+                    "question":"This revision removes a check. What changed in the risk or the need for combined verification?"}));
+            }
             if old.get("open").is_some()
                 && (s.get("reason").is_none() || s["reason"] == old["reason"])
             {
@@ -112,7 +121,22 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
                 "question":"The stated conditions differ. Does the procedure cover the operating limits and uncertainty of the claim?"}));
         }
     }
+    let mut design = None;
     for row in matrix {
+        let pin = text(row, "requirement");
+        if g.spec(pin)["joint"] == true
+            && items(row, "fit_subjects").is_empty()
+            && let Some(config) = &g.config
+        {
+            let roots = design.get_or_insert_with(|| {
+                crate::graph::walk(&g.inputs, names(g.spec(config), "roots"))
+            });
+            let sides = crate::evidence::implementations(g, roots, pin, |_| false);
+            if !sides.iter().any(|p| g.spec(p)["kind"] == "assembly") {
+                out.push(json!({"code":"joint-scope","pin":pin,"subjects":sides,
+                    "question":"This combined limit has fewer than two linked contributors. Does the check include every contributor?"}));
+            }
+        }
         if items(row, "passes").len() < 2 || !items(row, "fit_subjects").is_empty() {
             continue;
         }

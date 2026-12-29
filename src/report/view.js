@@ -190,10 +190,10 @@ function reviewQuestion(row) {
 }
 function challengeStatus(row) {
   const tone=row.blocking?"bad":row.status==="resolved"?"":"warn";
-  return badge(row.status,tone);
+  return badge(row.option?"Other option":row.status,tone);
 }
 function objection(row) {
-  return div("row",div("flex",challengeStatus(row),traceLink(row.pin),small("on"),traceLink(row.selected||row.target)),
+  return div("row",div("flex",challengeStatus(row),traceLink(row.pin),small("on"),traceLink(row.selected||row.option||row.target)),
     el("b","",row.title),row.reason && small(row.reason));
 }
 function detailsFor(n) {
@@ -206,14 +206,22 @@ function detailsFor(n) {
     if (row) {
       detail.append(note("Review status",challengeStatus(row)));
       if(row.selected && row.selected!==n.target) detail.append(note("Current subject",traceLink(row.selected)));
+      if(row.option) detail.append(note("Not selected",traceLink(row.option)),note("Considered in",pinLinks(row.via)));
       const explanations={"target-changed":"The subject changed","support-unselected":"This result is outside the selection",
         "support-uncredited":"This result has no current credit","support-unrelated":"This result does not cover the claim"};
       for(const cause of row.causes) detail.append(note(explanations[cause.code] || cause.code,
         div("flex",traceLink(cause.pin),small(cause.code))));
     }
     detail.append(note("Question about",traceLink(n.target)));
-    if(n.answer) detail.append(note(n.state==="draft"?"Proposed answer":"Answer",n.answer),
-      note("Supporting results",div("flex",n.support.map(p=>traceLink(p)))));
+    if(n.answer) {
+      detail.append(note(n.state==="draft"?"Proposed answer":"Answer",n.answer));
+      if(n.support.length>1) detail.append(note("Evidence required",n.support_mode==="any"?"Any one result":"All listed results"));
+      if(row?.applied_support?.length) {
+        detail.append(note("Applied here",pinLinks(row.applied_support)));
+        const rest=n.support.filter(p=>!row.applied_support.includes(p));
+        if(rest.length) detail.append(note("Other listed results",pinLinks(rest)));
+      } else detail.append(note("Supporting results",pinLinks(n.support)));
+    }
     detail.append(note("History",mono("engtrace history "+n.pin)));
   }
   const result=evidence.get(n.pin) || n.evidence;
@@ -366,8 +374,8 @@ function inspect(key,push=true,open=true) {
   const omitted=[...(review?.omissions||[]),...(review?.native_omissions||[])].find(x=>x.position===key);
   const positionsHere=kind==="schematic" ? [...positions].filter(([,v])=>v.schematic===key).map(([p])=>p) : locations.get(key)||[];
   function section(content) { if(content) trace.append(content); }
-  const concerns=check.challenges.filter(c=>c.pin!==key && (upstream.has(c.selected||c.target)
-    || c.support?.includes(key) || affected.has(c.selected||c.target)));
+  const concerns=check.challenges.filter(c=>c.pin!==key && (upstream.has(c.selected||c.option||c.target)
+    || c.support?.includes(key) || c.via?.includes(key) || affected.has(c.selected||c.option||c.target)));
   if(concerns.length) section(facts("Review challenges",chunk(concerns,objection,4)));
   const prompts=check.prompts.filter(p=>p.pin===key || p.targets?.includes(key));
   if(prompts.length) section(facts("Questions for review",chunk(prompts,reviewQuestion,4)));

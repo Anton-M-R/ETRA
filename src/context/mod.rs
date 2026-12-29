@@ -136,33 +136,6 @@ fn bounded(mut data: Value, max: u32, diagnostics: &mut Vec<Value>) -> Value {
     data
 }
 
-fn material_options<'a>(
-    graph: &'a Graph,
-    config: &str,
-) -> impl Iterator<Item = (&'a str, &'a Value)> {
-    let variant = graph.spec(config)["variant"].as_str();
-    graph
-        .active
-        .iter()
-        .filter(|p| graph.spec(p)["kind"] == "bom")
-        .flat_map(move |p| {
-            crate::materials::active(graph.spec(p), variant)
-                .filter(|row| row.get("alternatives").is_some())
-                .map(move |row| (p.as_str(), row))
-        })
-}
-
-fn other_options(graph: &Graph, config: &str) -> Pins {
-    names(graph.spec(config), "decisions")
-        .flat_map(|p| {
-            let d = graph.spec(p);
-            names(d, "options").filter(move |o| *o != text(d, "choice"))
-        })
-        .chain(material_options(graph, config).flat_map(|(_, row)| names(row, "alternatives")))
-        .map(String::from)
-        .collect()
-}
-
 fn locate(g: &Graph, config: &str, key: &str) -> Result<(String, String, Option<Value>)> {
     let mut position = key
         .contains(':')
@@ -177,8 +150,9 @@ fn locate(g: &Graph, config: &str, key: &str) -> Result<(String, String, Option<
         let pin = match g.resolve(key) {
             Ok(pin) => pin,
             Err(mut e) if e.candidates.is_empty() => {
-                let options: Vec<_> = other_options(g, config)
-                    .into_iter()
+                let options: Vec<_> = g
+                    .other_options(config)
+                    .into_keys()
                     .filter(|p| p == key || g.spec(p)["id"] == key)
                     .collect();
                 if options.len() > 1 {
@@ -276,7 +250,7 @@ impl Focus {
     fn new(g: &Graph, config: &str, key: &str, check: &Value) -> Result<Self> {
         let (key, pin, position) = locate(g, config, key)?;
         let selection = if !g.active.contains(&pin) {
-            if !other_options(g, config).contains(&pin) {
+            if !g.other_options(config).contains_key(&pin) {
                 "outside"
             } else {
                 "other-option"
@@ -292,7 +266,7 @@ impl Focus {
         };
         let mut alternative_for = Vec::new();
         if matches!(text(g.spec(&pin), "kind"), "part" | "bom") {
-            for (source, line) in material_options(g, config) {
+            for (source, line) in g.material_options(config) {
                 if names(line, "alternatives").any(|option| option == pin) {
                     let mut row = line.clone();
                     row.as_object_mut().unwrap().remove("alternatives");
@@ -644,7 +618,9 @@ impl Context {
             .iter()
             .filter(|r| r["pin"].as_str() == requested.as_deref());
         let from_challenge = matching.next().filter(|_| matching.next().is_none());
-        let key = from_challenge.map_or(self.key.as_str(), |r| text(r, "selected"));
+        let key = from_challenge.map_or(self.key.as_str(), |r| {
+            r["selected"].as_str().unwrap_or_else(|| text(r, "option"))
+        });
         let mut focus = Focus::new(&g, config, key, &check)?;
         focus.placement_limits(&g, self.limit);
         let review = g.review_checked(self.evidence_details, &check)?;
@@ -803,7 +779,12 @@ impl Context {
         };
         let challenges: Vec<_> = items(&check, "challenges")
             .iter()
-            .filter(|r| pins.contains(text(r, "selected")) || pins.contains(text(r, "pin")))
+            .filter(|r| {
+                pins.contains(text(r, "selected"))
+                    || pins.contains(text(r, "pin"))
+                    || pins.contains(text(r, "option"))
+                    || names(r, "via").any(|p| pins.contains(p))
+            })
             .collect();
         let mut data = json!({
             "project":store.policy.name,"configuration":selected,"target":target,"questions":model::questions(),

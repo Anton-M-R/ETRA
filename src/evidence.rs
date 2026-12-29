@@ -383,7 +383,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
 
 /// Stop at the first implementation on each branch. A container downstream
 /// of a design does not add another implementation or another side to a fit.
-fn implementations<'a>(
+pub(crate) fn implementations<'a>(
     graph: &'a Graph,
     design: &'a Pins,
     pin: &'a str,

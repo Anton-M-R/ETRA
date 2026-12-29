@@ -8,7 +8,7 @@ The inspection cannot answer that question. A recorded pass can satisfy the sele
 
 - Start from `engtrace context KEY --config CONFIG@REV`. A decision follows the selected proposal to the implementations and checks. A part leads to its placements and their purposes. Follow `inputs`, `next` and the controlling files. The briefing shows only relevant links. Check `omitted` and use `why` for the full input graph.
 - Compare the need, its origin and the failure to prevent. Which source imposes the material? A preference for available stock can be a good reason to choose a design. It does not impose a material on every design.
-- Find the acceptable displacement during exposure and its share of the focus budget. Check the span, supports, load, orientation, temperature and uncertainty. Record unknowns instead of choosing convenient numbers. Compare an existing channel with the proposed bridge. A change to both shape and material cannot isolate the effect of the material.
+- Find the acceptable displacement during exposure and its share of the focus budget. Check the span, supports, load, orientation, temperature and uncertainty. Record unknowns instead of choosing convenient numbers. A calculation for ideal supports gives one case. Justify the load and boundary conditions before treating its result as an upper bound. Compare an existing channel with the proposed bridge. A change to both shape and material cannot isolate the effect of the material.
 - Compare each test's `targets` and `subject_designs` with `credited_for`. Check the procedure, its `test_conditions` and the result's `conditions` against the actual claim. Read the script or inspection report. Check whether a false result would make the command fail.
 - Add `--evidence-details` to `context`, `review` or `report` to inspect observations, uncertainties, reviewer names and recorded commands where available. This can expose private data. The briefing includes prior trials in `outside.revisions`. A trial outside the selection cannot supply credit.
 - Read `outside.current_drafts`. New questions on another draft of a selected ID appear in `pending_questions` on `review` and `check --config`. They do not replace the reviewed input. A selected record with `open` questions blocks release.
@@ -25,6 +25,8 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | `single-option`, `reopen` | There is only one recorded option or no stated reason to revisit the choice. |
 | `circular-basis` | A claim depends on an earlier revision of itself through other work. Look for an independent basis. |
 | `question-removed` | An `open` question disappeared in this revision without a new `reason`. Inspect the diff. |
+| `weaker-check` | This revision drops `critical` or `joint`. Compare the old and new limits and verification scope. |
+| `joint-scope` | A combined limit has fewer than two linked contributors and no direct assembly implementation. Check the allocation. |
 | `inspection-scope` | One inspection names several obligations. Check what it actually observed for each one. |
 | `conditions-differ` | The condition strings differ. Equivalent wording can differ. Identical wording can hide a missing load case. |
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
@@ -72,3 +74,5 @@ Keep `support_mode` at the default `all` when the answer requires several result
 The answer reopens if the target changes materially or the required support loses credit, disappears from the selection or no longer applies. Replacing a recorded result needs a fresh review even if the new result passes. To reopen it yourself, remove `answer`, `support` and any `support_mode` and give a new `reason`. The unscoped working check labels answers `unassessed` because it has no selection.
 
 Use `engtrace schema challenge` for the allowed targets. To dispute a result, target the claim or the test and describe the result in `reason`. A rejected measurement still belongs in the evidence history. Do not use a challenge as a substitute for recording a failed run.
+
+A challenge on an unselected proposal or alternative part appears as `outside-selection`. `option` and `via` give the alternative and the decision or bill that mentions it. The question stays visible without granting credit or blocking the chosen design. To question why the team rejected the alternative, challenge the decision itself. When a selection adopts an option, open reviewed challenges on it apply normally.

@@ -226,6 +226,35 @@ impl<'a> Graph<'a> {
         walk(&self.inputs, [pin])
     }
 
+    pub(crate) fn material_options(&self, config: &str) -> impl Iterator<Item = (&str, &Value)> {
+        let variant = self.spec(config)["variant"].as_str();
+        self.active
+            .iter()
+            .filter(|p| self.spec(p)["kind"] == "bom")
+            .flat_map(move |p| {
+                materials::active(self.spec(p), variant)
+                    .filter(|row| row.get("alternatives").is_some())
+                    .map(move |row| (p.as_str(), row))
+            })
+    }
+
+    /// Keep a route back to the decision or bill without selecting the option.
+    pub(crate) fn other_options(&self, config: &str) -> Edges {
+        let mut via = Edges::new();
+        for pin in names(self.spec(config), "decisions") {
+            let d = self.spec(pin);
+            for other in names(d, "options").filter(|o| *o != text(d, "choice")) {
+                via.entry(other.into()).or_default().insert(pin.into());
+            }
+        }
+        for (bill, line) in self.material_options(config) {
+            for other in names(line, "alternatives") {
+                via.entry(other.into()).or_default().insert(bill.into());
+            }
+        }
+        via
+    }
+
     /// Old writers could omit an inferred repeat. Never omit an explicit
     /// dependency or infer the contents of any record from the manifest.
     pub(crate) fn legacy_pins(&self, config: &str, records: &Value) -> Pins {

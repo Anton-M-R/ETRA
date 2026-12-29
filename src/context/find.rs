@@ -32,7 +32,12 @@ struct Selection {
 
 fn selection(graph: Graph) -> Selection {
     let pin = graph.config.as_deref().expect("selected graph");
-    let others = super::other_options(&graph, pin);
+    let mut others: Pins = graph.other_options(pin).into_keys().collect();
+    let outside = crate::challenges::applicable(&graph, &others)
+        .into_iter()
+        .map(|(p, _)| p.to_owned())
+        .collect::<Pins>();
+    others.extend(outside);
     let challenges = crate::challenges::applicable(&graph, &graph.active)
         .into_iter()
         .map(|(p, _)| p.to_owned())

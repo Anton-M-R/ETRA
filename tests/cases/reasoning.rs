@@ -564,10 +564,9 @@ fn find_a_challenge_by_its_question_and_follow_it_to_the_actual_subject() {
         "Does the other option fit?",
         json!({"target":"rib@1"}),
     );
-    assert_eq!(
-        p.ok(&["find", "new-issue", "--config", "job"])["matches"],
-        json!([])
-    );
+    let found = p.ok(&["find", "new-issue", "--config", "job"]);
+    assert_eq!(found["matches"][0]["other_option_in"], json!(["job@2"]));
+    assert_eq!(found["matches"][0]["challenge_in"], json!([]));
 }
 
 #[test]
@@ -749,4 +748,57 @@ fn an_interface_without_a_matrix_row_can_be_challenged_as_a_design_input() {
     ));
     let row = p.ok(&["check", "--config", "job"]);
     assert_eq!(objection(&row, "load-case@1")["status"], "resolved");
+}
+
+#[test]
+fn rejected_options_retain_their_objections_without_qualifying_or_blocking_the_chosen_one() {
+    let p = bridge();
+    p.review(question("rib@1"));
+    let gate = p.ok(&["check", "--config", "job"]);
+    let row = objection(&gate, "load-case@1");
+    assert_eq!(row["status"], "outside-selection");
+    assert_eq!(row["option"], "rib@1");
+    assert_eq!(row["via"], json!(["choose@1"]));
+    assert_eq!(row["blocking"], false);
+    assert!(row.get("selected").is_none());
+    assert_eq!(
+        objection(
+            &p.ok(&["context", "choose", "--config", "job"]),
+            "load-case@1"
+        ),
+        row
+    );
+    let alternative = p.fail(&["context", "load-case", "--config", "job"], 1);
+    assert_eq!(codes(&alternative), BTreeSet::from(["outside-selection"]));
+    assert_eq!(alternative["data"]["target"]["pin"], "rib@1");
+    assert_eq!(objection(&alternative["data"], "load-case@1"), row);
+    p.commit("Leave the alternative open");
+    assert!(
+        p.ok(&["release", "selected", "job@1"])
+            .get("challenges")
+            .is_none()
+    );
+    p.revise("choose", json!({"choice":"rib@1"}));
+    p.revise("job", json!({"decisions":["choose@2"]}));
+    let later = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(objection(&later["data"], "load-case@1")["blocking"], true);
+}
+
+#[test]
+fn joint_limits_with_one_contributor_and_removed_checks_need_a_review() {
+    let p = two_modules(json!({"joint":true}));
+    p.revise("kit", json!({"roots":["arm@1"],"evidence":["weigh-arm@1"]}));
+    let gate = p.ok(&["check", "--config", "kit"]);
+    assert!(has_prompt(&gate, "joint-scope", "carry@1"));
+    assert!(!has_prompt(
+        &p.ok(&["review", "kit@1"]),
+        "joint-scope",
+        "carry@1"
+    ));
+    p.revise("carry", json!({"joint":false,"critical":true}));
+    let work = p.fail(&["check"], 1)["data"].take();
+    assert!(has_prompt(&work, "weaker-check", "carry@2"));
+    p.revise("carry", json!({"critical":false}));
+    let work = p.fail(&["check"], 1)["data"].take();
+    assert!(has_prompt(&work, "weaker-check", "carry@3"));
 }

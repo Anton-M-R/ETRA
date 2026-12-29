@@ -205,6 +205,24 @@ pub(crate) fn evaluate(
         row["next"] = json!(["history", pin]);
         rows.push(row);
     }
+    if let Some(config) = &g.config {
+        let via = g.other_options(config);
+        let options: Pins = via
+            .keys()
+            .filter(|p| !active.contains(*p))
+            .cloned()
+            .collect();
+        for (pin, option) in applicable(g, &options) {
+            let mut row = g.node(pin);
+            row["option"] = json!(option);
+            row["via"] = json!(via[option]);
+            row["status"] = json!("outside-selection");
+            row["blocking"] = json!(false);
+            row["causes"] = json!([]);
+            row["next"] = json!(["history", pin]);
+            rows.push(row);
+        }
+    }
     rows.sort_by_key(|r| (r["blocking"] != true, r["status"] == "resolved"));
     rows
 }
