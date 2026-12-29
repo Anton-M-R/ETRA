@@ -165,7 +165,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 11);
+    assert_eq!(current["format"], 12);
     assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
@@ -233,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 11);
+    assert_eq!(current["format"], 12);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -377,7 +377,7 @@ fn a_derived_constraint_does_not_make_an_interface_an_implementation() {
     );
     p.commit("Check the reading on a sensor");
     let corrected = p.ok(&["release", "tested", "unit@2"]);
-    assert_eq!(corrected["format"], 11);
+    assert_eq!(corrected["format"], 12);
     assert_eq!(p.ok(&["verify", "tested"]), corrected);
     assert_eq!(p.fail(&["verify", "original"], 1)["data"], *release);
 }
@@ -452,7 +452,7 @@ fn coupling_declared_once_is_visible_from_either_leg_without_rewriting_a_bill() 
     }
 
     let updated = p.ok(&["release", "both", "kit@1"]);
-    assert_eq!(updated["format"], 11);
+    assert_eq!(updated["format"], 12);
     assert_eq!(
         updated["bom"]["lines"][1]["details"]["coupled"],
         json!(["R1"])
@@ -558,7 +558,7 @@ fn a_new_assembly_number_on_the_same_purchase_does_not_clear_a_failure() {
     );
     assert_eq!(p.ok(&["verify", "linked"]), old["linked"]);
     let next = p.ok(&["release", "new", "checked@1"]);
-    assert_eq!(next["format"], 11);
+    assert_eq!(next["format"], 12);
     assert_eq!(next["retests"][0]["repeat"], "repeat@1");
     assert_eq!(p.ok(&["verify", "new"]), next);
     let brief = p.ok(&["context", "lead2", "--config", "checked@1"]);
@@ -636,4 +636,34 @@ fn a_selected_parent_bill_pins_the_purchased_member_for_an_assembly_test() {
     assert!(!strings(&unselected["evidence"][0]["subject_designs"]).contains("lead2@1"));
     let stale = p.fail(&["check", "--config", "checked"], 1);
     assert_eq!(stale["data"]["matrix"][0]["passes"], json!([]));
+}
+
+#[test]
+fn an_objection_to_a_clarification_is_visible_on_the_earlier_requirement() {
+    // At bc1627a an objection to the title correction was silently dropped.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-11.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/old.json", release.to_string());
+    let recovered = p.fail(&["verify", "old"], 1);
+    assert_eq!(recovered["data"], *release);
+    assert_eq!(codes(&recovered), BTreeSet::from(["challenge"]));
+    assert_eq!(recovered["diagnostics"][0]["pin"], "signal@1");
+    assert_eq!(
+        p.ok(&["find", "color@1", "--config", "kit"])["matches"][0]["challenge_in"],
+        json!(["kit@1"])
+    );
+    let blocked = p.fail(&["context", "color", "--config", "kit"], 1);
+    assert_eq!(blocked["data"]["target"]["pin"], "signal@1");
+    assert_eq!(blocked["data"]["from_challenge"]["target"], "signal@2");
+    assert_eq!(blocked["data"]["challenges"][0]["causes"], json!([]));
+    assert!(p.fail(&["release", "held", "kit@1"], 1)["data"].is_null());
+    p.revise("color",json!({"answer":"Only the indicator color is in this inspection. State identification has a separate test.","support":["seen@1"]}));
+    p.commit("Answer the question on the clarification");
+    let new = p.ok(&["release", "updated", "kit@1"]);
+    assert_eq!(new["format"], 12);
+    assert_eq!(new["challenges"]["color@2"]["target"], "signal@2");
+    assert_eq!(p.ok(&["verify", "updated"]), new);
+    assert_eq!(p.fail(&["verify", "old"], 1)["data"], *release);
 }

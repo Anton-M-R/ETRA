@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 11;
+const FORMAT: u64 = 12;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -103,7 +103,7 @@ fn manifest(
         let pin = text(row, "pin");
         let record = &store.records[pin];
         body["challenges"][pin] = json!({"digest":record["digest"],"reviewer":record["reviewer"],
-            "approvals":record["approvals"],"target":row["target"],"support":row["support"]});
+            "approvals":record["approvals"],"target":row["target"],"support":row["applied_support"]});
     }
     Ok(seal(body))
 }
@@ -156,7 +156,7 @@ fn rebuild(
         new_findings.extend(
             findings
                 .into_iter()
-                .filter(|d| d["code"] == "conflicting-evidence"),
+                .filter(|d| d["code"] == "conflicting-evidence" || d["code"] == "challenge"),
         );
         old.adverse
             .retain(|a| a.retest.as_ref().is_some_and(|p| old.active.contains(p)));

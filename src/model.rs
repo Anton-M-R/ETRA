@@ -61,7 +61,11 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
         &[],
     ),
     ("calculation", &[], &[]),
-    ("challenge", &["answer", "support"], &["target"]),
+    (
+        "challenge",
+        &["answer", "support", "support_mode"],
+        &["target"],
+    ),
     (
         "proposal",
         &["goal", "reopen", "investigator", "changes"],
@@ -328,6 +332,9 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
     if kind == "evidence" {
         values["outcome"] = json!(OUTCOMES);
     }
+    if kind == "challenge" {
+        values["support_mode"] = json!(["all", "any"]);
+    }
     let selection_fields = match kind {
         k if OBLIGATIONS.contains(&k) => json!(ACCEPTANCE_FIELDS),
         "pcb" => json!(OBJECTIVES),
@@ -500,6 +507,13 @@ pub fn validate(spec: &Value) -> Result<()> {
             "invalid",
             "Give the answer and its supporting evidence together"
         );
+        if let Some(mode) = spec.get("support_mode") {
+            ensure!(
+                spec.get("support").is_some() && (mode == "all" || mode == "any"),
+                "invalid",
+                "Use support_mode all or any with an answer and its evidence"
+            );
+        }
     }
     if kind == "decision" {
         ensure!(

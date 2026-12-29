@@ -628,3 +628,125 @@ fn a_removed_draft_question_stays_visible_when_no_resolution_was_recorded() {
     assert_eq!(row["removed"], json!(["Is the stock long enough?"]));
     assert_eq!(row["next"], json!(["diff", "rib@2", "rib@3"]));
 }
+
+#[test]
+fn an_equivalent_quote_keeps_the_review_in_scope_but_a_different_part_does_not() {
+    let p = bridge();
+    p.revise("rail", json!({"unit_cost":"29"}));
+    p.review(question("rail@2"));
+    let held = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(codes(&held), BTreeSet::from(["challenge"]));
+    let row = objection(&held["data"], "load-case@1");
+    assert_eq!(row["selected"], "rail@1");
+    assert_eq!(row["causes"], json!([]));
+    let other = bridge();
+    other.cli(
+        &["save", "-"],
+        Some(merge(other.edit("rail"), json!({"sku":"Other"}))),
+        0,
+    );
+    other.review(question("rail@2"));
+    assert_eq!(
+        other.ok(&["check", "--config", "job"])["challenges"],
+        json!([])
+    );
+}
+
+#[test]
+fn independent_checks_can_answer_the_same_question_for_distinct_selections() {
+    let p = bridge();
+    p.write("design/second.txt", "Alloy Q");
+    p.save(
+        "second",
+        "evidence",
+        "Stamp on second fixture",
+        json!({
+            "test":"receive@1","subjects":["bridge@1"],"outcome":"pass","observed":"Also marked Q",
+            "conditions":"Unloaded","sources":["design/second.txt"]
+        }),
+    );
+    p.save(
+        "lab",
+        "configuration",
+        "Lab copy",
+        json!({
+            "roots":["list@1"],"evidence":["second@1"],"decisions":["choose@1"]
+        }),
+    );
+    p.review(merge(
+        question("frame@1"),
+        json!({"answer":"Identify the alloy on each fixture","support":["stamp@1","second@1"]}),
+    ));
+    for cfg in ["job", "lab"] {
+        // A conjunctive answer cannot lose half its evidence silently.
+        assert_eq!(
+            codes(&p.fail(&["check", "--config", cfg], 1)),
+            BTreeSet::from(["challenge"])
+        );
+    }
+    for change in [
+        json!({"support_mode":"one"}),
+        json!({"support_mode":true}),
+        json!({"support_mode":"any","support":[]}),
+    ] {
+        p.cli(&["save", "-"], Some(merge(p.edit("load-case"), change)), 2);
+    }
+    p.revise("load-case", json!({"support_mode":"any"}));
+    p.commit("Each fixture has its own complete inspection");
+    for (cfg, used) in [("job@1", "stamp@1"), ("lab@1", "second@1")] {
+        let checked = p.ok(&["check", "--config", cfg]);
+        let row = objection(&checked, "load-case@2");
+        assert_eq!(row["status"], "resolved");
+        assert_eq!(row["applied_support"], json!([used]));
+        assert_eq!(row["support"], json!(["stamp@1", "second@1"]));
+        let name = cfg.split('@').next().unwrap();
+        let released = p.ok(&["release", name, cfg]);
+        assert_eq!(
+            released["challenges"]["load-case@2"]["support"],
+            json!([used])
+        );
+        assert_eq!(p.ok(&["verify", name]), released);
+    }
+    p.write("design/second.txt", "Stamp unclear");
+    let reopened = p.fail(&["check", "--config", "lab"], 1);
+    assert_eq!(
+        objection(&reopened["data"], "load-case@2")["status"],
+        "reopened"
+    );
+    p.ok(&["check", "--config", "job"]);
+    p.git(&["restore", "design/second.txt"]);
+    p.revise("second", json!({"observed":"Repeated"}));
+    p.revise("lab", json!({"evidence":["second@2"]}));
+    let later = p.fail(&["check", "--config", "lab"], 1);
+    assert_eq!(codes(&later), BTreeSet::from(["challenge"]));
+    assert!(
+        objection(&later["data"], "load-case@2")["causes"]
+            .to_string()
+            .contains("support-unselected")
+    );
+    p.ok(&["verify", "lab"]);
+}
+
+#[test]
+fn an_interface_without_a_matrix_row_can_be_challenged_as_a_design_input() {
+    let p = bridge();
+    p.save(
+        "load",
+        "interface",
+        "Alignment allowance",
+        json!({
+            "uses":["read@1"],"parameters":{"offset":{"value":15,"unit":"um"}}
+        }),
+    );
+    p.revise("bridge", json!({"uses":["face@1","load@1"]}));
+    p.revise("receive", json!({"uses":["read@1","frame@1","load@1"]}));
+    p.revise("stamp", json!({"test":"receive@2","subjects":["bridge@2"]}));
+    p.revise("list",json!({"uses":["bridge@2"],"lines":[{"item":"rail@1","slot":"cross","role":"Hold the camera","design":"bridge@2"}]}));
+    p.revise("job", json!({"roots":["list@2"],"evidence":["stamp@2"]}));
+    p.review(merge(
+        question("load@1"),
+        json!({"answer":"Offset is specified by the incoming gauge","support":["stamp@2"]}),
+    ));
+    let row = p.ok(&["check", "--config", "job"]);
+    assert_eq!(objection(&row, "load-case@1")["status"], "resolved");
+}

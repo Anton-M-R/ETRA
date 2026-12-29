@@ -46,8 +46,15 @@ pub(crate) fn revision(old: &Value, new: &Value) -> Result<()> {
     Ok(())
 }
 
-/// A new draft never displaces a reviewed question or answer. An objection
-/// to an experimental revision does not apply to its predecessors.
+/// A new draft never displaces a reviewed question or answer. Reviewed
+/// clarifications and re-quotes can retain an earlier pin in the selection.
+fn equivalent(g: &Graph, current: &str, target: &str) -> bool {
+    current == target
+        || (g.historical_format.is_none_or(|f| f >= 12)
+            && g.store.records[target]["state"] == "reviewed"
+            && g.equivalent(current, target))
+}
+
 pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'a str)> {
     let mut matched = Vec::new();
     for (id, head) in &g.store.heads {
@@ -55,7 +62,8 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
             continue;
         }
         let first = &g.store.specs[&format!("{id}@1")];
-        let (key, start) = split_pin(text(first, "target")).unwrap();
+        let original = text(first, "target");
+        let (key, start) = split_pin(original).unwrap();
         for p in g.reviewed.get(id).into_iter().chain(Some(head).filter(|p| {
             g.store.records[*p]["state"] == "draft"
                 && g.store.records[*p].get("retirement").is_none()
@@ -66,7 +74,7 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
                 continue;
             }
             for current in active.iter().filter(|v| g.spec(v)["id"] == key) {
-                if crate::graph::revision(current) >= start {
+                if crate::graph::revision(current) >= start || equivalent(g, current, original) {
                     matched.push((p.as_str(), current.as_str()));
                 }
             }
@@ -100,7 +108,9 @@ fn rejecting_reason(
     let kind = text(claim, "kind");
     let result = g.spec(support);
     let test = text(result, "test");
-    let relevant = if OBLIGATIONS.contains(&kind) || kind == "interface" {
+    let relevant = if OBLIGATIONS.contains(&kind)
+        || (kind == "interface" && matrix.iter().any(|r| r["requirement"] == target))
+    {
         credit.contains(target)
     } else if kind == "test" {
         test == target
@@ -140,13 +150,25 @@ pub(crate) fn evaluate(
         let target = text(spec, "target");
         let mut causes = Vec::new();
         if g.config.is_some() {
-            if current != target {
+            if !equivalent(g, current, target) {
                 causes.push(json!({"code":"target-changed","pin":current,"previous":target}));
             }
+            let mut applied = Vec::new();
+            let mut rejected = Vec::new();
             for result in names(spec, "support") {
                 if let Some(reason) = rejecting_reason(g, current, result, matrix) {
-                    causes.push(json!({"code":reason,"pin":result}));
+                    rejected.push(json!({"code":reason,"pin":result}));
+                } else {
+                    applied.push(result);
                 }
+            }
+            // Existing answers require all their evidence. Never silently
+            // accept a subset when the selection or the evidence changes.
+            if applied.is_empty() || spec["support_mode"] != "any" {
+                causes.extend(rejected);
+            }
+            if spec.get("answer").is_some() {
+                row["applied_support"] = json!(applied);
             }
         }
         let status = if row["state"] == "draft" {

@@ -284,6 +284,10 @@ impl<'a> Graph<'a> {
             || (materials::same_part(self.spec(a), self.spec(b))
                 && self.store.records[a]["hashes"] == self.store.records[b]["hashes"])
     }
+    pub(crate) fn equivalent(&self, a: &str, b: &str) -> bool {
+        self.same_part(a, b)
+            || self.store.before_clarifications(a) == self.store.before_clarifications(b)
+    }
     fn newest<'b>(&'b self, pin: &'b str) -> &'b str {
         self.reviewed
             .get(text(self.spec(pin), "id"))
@@ -300,9 +304,7 @@ impl<'a> Graph<'a> {
     }
     pub fn latest<'b>(&'b self, pin: &'b str) -> &'b str {
         let newest = self.newest(pin);
-        if self.same_part(pin, newest)
-            || self.store.before_clarifications(newest) == self.store.before_clarifications(pin)
-        {
+        if self.equivalent(pin, newest) {
             pin
         } else {
             newest
@@ -357,6 +359,7 @@ impl<'a> Graph<'a> {
             "assessment",
             "target",
             "support",
+            "support_mode",
             "answer",
             "investigator",
             "changes",

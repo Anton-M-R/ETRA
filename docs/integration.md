@@ -153,7 +153,9 @@ Since format 9, a check of one device cannot cover another through a shared calc
 
 Since format 10, a bill shows each coupling from both positions. Earlier bills preserve the links as declared. For example, an old bill can list R2 under R1 without listing R1 under R2.
 
-New releases use format 11. A purchased assembly can use an inspection that pins a selected parent bill containing its exact bill. A failed inspection can follow a renumbered assembly through the same bill. An earlier release can reproduce exactly with a blocking `conflicting-evidence` finding.
+Since format 11, a purchased assembly can use an inspection that pins a selected parent bill containing its exact bill. A failed inspection can follow a renumbered assembly through the same bill. An earlier release can reproduce exactly with a blocking `conflicting-evidence` finding.
+
+New releases use format 12. An objection to a reviewed clarification or equivalent part offer also applies to the earlier pin in a selection. An older release that missed this objection reproduces with a `challenge` finding and exit 1. Check the [support for the answer](reasoning.md#leave-an-objection-for-the-next-reviewer) in each selection.
 
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 

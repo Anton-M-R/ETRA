@@ -66,7 +66,7 @@ For a [critical quantitative limit or a shared budget](reasoning.md#require-stro
 | `preference`, `assumption` | A tradeoff or a premise to revisit. Neither alone justifies an implementation. |
 | `proposal` | A versioned option. Give a `goal` and state when to `reopen` the choice if useful. |
 | `decision` | The `options`, one exact `choice`, the `reason` and the reviewer's `assessment`. |
-| `challenge` | An [independent question](reasoning.md#leave-an-objection-for-the-next-reviewer) on an exact `target`. An `answer` needs relevant evidence in `support`. |
+| `challenge` | An [independent question](reasoning.md#leave-an-objection-for-the-next-reviewer) on an exact `target`. An `answer` requires all results in `support` unless `support_mode` is `any`. |
 | `configuration` | Design `roots` and any selected `decisions`, `compatibility` and `evidence`. Include `variant` when a bill declares variants. |
 
 A subsystem can derive a constraint from a proposal, interface or calculation. Give it its own `origin`. Continue through `uses` to the system need. Each selected need, function, quality and constraint requires a `criterion`, `conditions`, `origin` and `verification` method. List unresolved questions in `open` as an array of strings. Resolve them before release.
