@@ -24,6 +24,8 @@ Use a fixed path prefix when you know where the inputs live. For example, `hardw
 3. New, changed and deleted controlled files need attention. Dropping an owner cannot turn a previously covered file into a deferred gap. Ordinary findings on recorded work still fail the check.
 4. Switch to the full check when ready. Incremental mode cannot be combined with a configuration or a release. It never approves the deferred files.
 
+Keep a new experiment in a separate branch or outside the controlled paths until you can name its purpose. If it belongs in the design, give it a draft owner and link the question it investigates. A new unowned controlled file blocks every configuration in the checkout. `verify` still checks an existing release against its own source commit.
+
 ## Parallel work
 
 Use separate Git branches or worktrees for independent native edits. One new JSON file records each revision. `save` never overwrites an existing revision. A stale `base` or a lost race returns exit 2 with `conflict`. Read `edit ID` again and reconcile the change.

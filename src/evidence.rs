@@ -328,7 +328,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         out.push(json!({
             "code":"conflicting-evidence", "pin":pin, "conflicts":conflicting,
             "test":test, "targets":targets, "subjects":subjects,"rejected_retests":attempts,
-            "message":format!("Repeat {test} in {mode} mode on the current subjects. Review the pass under result ID {id} or select evidence that explicitly retests {pin}. Revise the test for a changed command.")
+            "message":format!("Use the same test ID as {test} in {mode} mode. Revise it for changed inputs or commands. Check the current targets and subjects. Review the pass under result ID {id} or select evidence that explicitly retests {pin}.")
         }));
         review.extend(conflicting.into_iter().map(String::from));
     }
@@ -394,37 +394,53 @@ fn verification_matrix(
             continue;
         }
         let mut passes = BTreeSet::new();
+        let mut rejected = Vec::new();
         let consumers = walk(&graph.consumers, [pin.as_str()]);
         for &result in evidence {
             let claim = graph.spec(result);
-            if review.contains(result)
-                || claim["outcome"] != "pass"
-                || graph.latest(result) != result
-            {
-                continue;
-            }
-            let test = graph.spec(text(claim, "test"));
-            if !matches_target(graph.store, &graph.inputs[text(claim, "test")], pin)
-                || spec.get("verification").is_some_and(|v| v != &test["mode"])
-            {
+            let test = text(claim, "test");
+            let targets = &graph.inputs[test];
+            if !targets.iter().any(|t| graph.spec(t)["id"] == spec["id"]) {
                 continue;
             }
             let subjects: BTreeSet<_> = names(claim, "subjects").collect();
-            if !fit.is_subset(&subjects) || !subjects.iter().all(|s| design.contains(*s)) {
-                continue;
-            }
-            for subject in subjects {
-                if ancestry[subject].contains(pin) {
-                    passes.insert(result);
-                    // Only designs on a path from the subject to this requirement receive credit.
-                    covered.extend(ancestry[subject].intersection(&consumers).cloned());
+            let reason = if !matches_target(graph.store, targets, pin) {
+                "wrong-revision"
+            } else if claim["outcome"] != "pass" {
+                "not-passing"
+            } else if graph.latest(result) != result {
+                "superseded"
+            } else if review.contains(result) {
+                "needs-review"
+            } else if spec
+                .get("verification")
+                .is_some_and(|v| v != &graph.spec(test)["mode"])
+            {
+                "wrong-mode"
+            } else if !subjects.iter().all(|s| design.contains(*s)) {
+                "outside-design"
+            } else if !fit.is_subset(&subjects) {
+                "missing-side"
+            } else if !subjects.iter().any(|s| ancestry[s].contains(pin)) {
+                "unrelated-subject"
+            } else {
+                passes.insert(result);
+                // Only designs on a path to this requirement receive credit.
+                for subject in subjects {
+                    if ancestry[subject].contains(pin) {
+                        covered.extend(ancestry[subject].intersection(&consumers).cloned());
+                    }
                 }
-            }
+                continue;
+            };
+            rejected.push(json!({"pin":result,"test":test,"reason":reason}));
         }
-        rows.push(
-            json!({"requirement":pin,"title":spec["title"],"criterion":spec["criterion"],
-            "verification":spec["verification"],"passes":passes,"fit_subjects":fit}),
-        );
+        let mut row = json!({"requirement":pin,"title":spec["title"],"criterion":spec["criterion"],
+            "verification":spec["verification"],"passes":passes,"fit_subjects":fit});
+        if passes.is_empty() {
+            row["rejected"] = Value::Array(rejected);
+        }
+        rows.push(row);
     }
     (rows, covered)
 }

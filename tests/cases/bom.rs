@@ -423,6 +423,24 @@ fn routine_fasteners_share_a_justification_without_losing_usage() {
     );
 }
 
+#[test]
+fn a_part_without_a_role_does_not_inherit_the_assembly_purpose() {
+    let p = fasteners();
+    p.save("trim", "part", "Optional badge", json!({"sku":"DECAL"}));
+    let mut bill = p.edit("full");
+    bill["lines"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"slot":"badge","item":"trim@1","qty":1}));
+    p.review(bill);
+    p.revise("kit", json!({"roots":["full@2"]}));
+    let why = p.ok(&["why", "trim", "--config", "kit"]);
+    assert_eq!(nodes(&why), BTreeSet::from(["trim@1", "full@2"]));
+    assert_eq!(why["placements"][0]["slot"], "badge");
+    assert!(why["placements"][0]["role"].is_null());
+    assert!(nodes(&p.ok(&["why", "screw", "--config", "kit"])).contains("secure@1"));
+}
+
 /// Bill the given references of the third schematic revision. Return the release check.
 fn gate(p: &Project, config: &Value, refs: &[&str]) -> Value {
     let lines: Vec<Value> = refs

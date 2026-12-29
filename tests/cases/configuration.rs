@@ -35,6 +35,38 @@ fn selected_proposal_excludes_other_option_and_tracks_evidence() {
 }
 
 #[test]
+fn trace_a_stale_pass_to_an_open_input_without_bisecting_the_graph() {
+    let p = configured(json!({}));
+    p.revise("lookup", json!({"open":["Confirm available memory"]}));
+    p.revise(
+        "select",
+        json!({"choice":"lookup@2","options":["lookup@2","decoder@1"]}),
+    );
+    p.revise("firmware", json!({"uses":["lookup@2"]}));
+    p.revise("run", json!({"subjects":["firmware@2"]}));
+    p.revise(
+        "unit",
+        json!({"roots":["firmware@2"],"decisions":["select@2"],"evidence":["run@2"]}),
+    );
+    p.ok(&["check"]);
+    let report = p.fail(CHECK, 1);
+    let stale = report["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["code"] == "stale")
+        .unwrap();
+    assert_eq!(stale["pin"], "run@2");
+    assert_eq!(stale["causes"], json!([{"pin":"lookup@2","code":"open"}]));
+    let row = &p.ok(&["matrix", "unit"])[0];
+    assert_eq!(row["passes"], json!([]));
+    assert_eq!(
+        row["rejected"],
+        json!([{"pin":"run@2","test":"digits@1","reason":"needs-review"}])
+    );
+}
+
+#[test]
 fn no_decision_and_no_evidence_are_distinct_gaps() {
     let p = configured(json!({"decisions":[],"evidence":[]}));
     assert!(BTreeSet::from(["unselected", "unverified"]).is_subset(&codes(&p.fail(CHECK, 1))));
@@ -75,6 +107,10 @@ fn evidence_mode_and_subject_must_match_the_actual_design() {
     );
     let report = p.fail(CHECK, 1);
     assert!(BTreeSet::from(["unverified", "wrong-subject"]).is_subset(&codes(&report)));
+    assert_eq!(
+        report["data"]["matrix"][0]["rejected"][0]["reason"],
+        "outside-design"
+    );
     p.save(
         "measure",
         "test",
@@ -89,7 +125,12 @@ fn evidence_mode_and_subject_must_match_the_actual_design() {
         "Reader",
         merge(config, json!({"base":"unit@1","evidence":["run@2"]})),
     );
-    assert!(codes(&p.fail(CHECK, 1)).contains("unverified"));
+    let report = p.fail(CHECK, 1);
+    assert!(codes(&report).contains("unverified"));
+    assert_eq!(
+        report["data"]["matrix"][0]["rejected"][0]["reason"],
+        "wrong-mode"
+    );
 }
 
 #[test]
@@ -377,6 +418,12 @@ fn a_second_procedure_cannot_hide_a_contradictory_result_on_this_subject() {
     let report = p.fail(CHECK, 1);
     assert!(codes(&report).contains("conflicting-evidence"));
     assert_eq!(report["data"]["matrix"][0]["passes"], json!([]));
+    assert!(
+        conflict(&report)["message"]
+            .as_str()
+            .unwrap()
+            .contains("current targets")
+    );
     p.write("design/reset.log", "8/8 on repeat");
     p.revise("reset", json!({"outcome":"pass","observed":"8/8"}));
     p.ok(CHECK);

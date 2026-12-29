@@ -434,8 +434,8 @@ impl<'a> Graph<'a> {
                         designs.extend(self.inputs[pin].iter().filter(|p| *p != owner).cloned());
                     }
                 }
-            } else {
-                // A shared fastener or an unplaced item inherits the assembly.
+            } else if line["role"].is_string() {
+                // Only an explicit shared role can inherit the assembly purpose.
                 designs.extend(names(self.spec(parent), "uses").map(String::from));
             }
         }

@@ -256,18 +256,29 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
     }
     let mut other_edits = Vec::new();
     sources_current(graph, &active, &mut other_edits, &mut out)?;
-    let dirty = out.iter().filter_map(|row| row["pin"].as_str());
-    let mut review = walk(&graph.consumers, dirty);
-    review.retain(|p| active.contains(p));
-    for pin in &review {
-        if graph.spec(pin)["kind"] == "evidence" {
-            out.push(issue(
-                "stale",
-                pin,
-                "Review this result and its exact inputs",
-            ));
+    let mut issues = BTreeMap::<&str, BTreeSet<&str>>::new();
+    for row in &out {
+        if let Some(pin) = row["pin"].as_str() {
+            issues.entry(pin).or_default().insert(text(row, "code"));
         }
     }
+    let mut review = walk(&graph.consumers, issues.keys().copied());
+    review.retain(|p| active.contains(p));
+    let mut stale = Vec::new();
+    for pin in review
+        .iter()
+        .filter(|p| graph.spec(p)["kind"] == "evidence")
+    {
+        let mut causes = Vec::new();
+        for input in graph.upstream(pin) {
+            if let Some(codes) = issues.get(input.as_str()) {
+                causes.extend(codes.iter().map(|code| json!({"pin":input,"code":code})));
+            }
+        }
+        stale.push(json!({"code":"stale","pin":pin,"causes":causes,
+            "message":"Resolve the listed findings before using this result"}));
+    }
+    out.extend(stale);
     let mut matrix = Vec::new();
     let mode = if let Some(config) = &graph.config {
         matrix = evidence::evaluate(graph, config, &mut review, &mut out);

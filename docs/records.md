@@ -17,7 +17,7 @@ engtrace check --config kit@1
 
 `why` returns the upstream `nodes` and `edges`. An edge points from a consumer to an input. For a position, inspect `position` for its function, value and pin map. Inspect `placements` for the uses of a part. `review` collects the decisions, assumptions and questions for a reviewer. `impact` follows the dependencies in the other direction. Use `--config` to limit queries to one selection. An explicit pin outside that selection is an error.
 
-For example, `why circuit:R1 --config kit` includes the divider calculation. `why circuit:J1 --config kit` shows the connector and the common circuit decision. Use `why circuit --config kit` for all the inputs to the schematic. When you start from a purchased part, `why` follows each placement or drawing in the bill. A line with only a shared role inherits the assembly inputs.
+For example, `why circuit:R1 --config kit` includes the divider calculation. `why circuit:J1 --config kit` shows the connector and the common circuit decision. Use `why circuit --config kit` for all the inputs to the schematic. When you start from a purchased part, `why` follows each placement or drawing in the bill. A line with only a shared role inherits the assembly inputs. A line with no role or binding stops at the owning bill. Check why the item belongs there.
 
 Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix`, `graph` or `bom` can succeed on an incomplete design. Use the exit status of `check --config` for the gate. Use `graph --config kit --dot` for Graphviz input. The JSON graph is the default.
 
@@ -124,6 +124,10 @@ Read `component_changes` beside each compatibility decision in `review`. It list
 
 A `test` pins the obligations it checks in `uses`. Give the `method`, `conditions` and `mode`. The mode must match each claimed verification. Use `run` for `native`, `calculation` and `simulation`. Inspect the program first. The record stores command arguments, tool description, input and output hashes and exit status.
 
+An empty `passes` list in `matrix` has a `rejected` list. Inspect each candidate's test pin and first reason. An empty list means no selected test names that requirement ID. For `needs-review`, run `check --config CONFIG`. Look for `conflicting-evidence` and the `causes` of `stale` results. Each cause names a pin and a finding code.
+
+A pass can be current but unusable for release. A draft or an open limit anywhere in its inputs prevents credit in a configuration. The working check permits drafts and open questions. Keep an unresolved design limit on the record that owns it. Put a pending commercial decision on the part or bill if it has no effect on a fit test. Approve an unchanged draft without repeating its test. Repeat the test if its inputs change.
+
 The runner treats existing project files named as separate command arguments as inputs. It records any missing bindings on the evidence. It recognizes an absolute path through an alias for the project directory. Prefer project-relative arguments so the recorded command works in another clone and contains no local directory names.
 
 Use fresh output paths. List imported modules, files opened inside the program, configuration files and other indirect inputs on the test or subjects. The runner cannot discover them from shell text, flags such as `--input=file`, the environment or an external tool installation.
@@ -147,7 +151,7 @@ If a repeat does not clear a finding, inspect `rejected_retests`. Each candidate
 | `draft`, `superseded`, `not-passing`, `stale` | Check the current reviewed result and its inputs. |
 | `missing-subject`, `outside-design`, `missing-target` | Compare the tested parts and requirements with `subjects` and `targets` in the finding. |
 | `test-changed`, `run-required` | Keep the test ID and mode. Repeat an executed test with `run`. |
-| `command-changed`, `driver-changed` | Compare the arguments and input hashes with `diff`. Use a reviewed test revision for a different command, even when only a variant path changed. This reopens other results that used the earlier procedure. |
+| `command-changed`, `driver-changed` | Compare the arguments and input hashes with `diff`. Use a reviewed test revision for a different command, even for a path correction after a failed run. This reopens other results that used the earlier procedure. |
 
 Use a distinct result ID for each procedure and variant. If two variants share a failed result, repeat the test separately on each variant. Give each repeat its own ID and link the exact failed result. Pass `--retest bench@1` to `run` or include `"retests":["bench@1"]` in a report. Repeat the flag for multiple failures. Select the reviewed repeat in that configuration's `evidence`. Use the same method to separate procedures that shared a result ID.
 
