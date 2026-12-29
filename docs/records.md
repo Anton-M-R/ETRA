@@ -19,6 +19,8 @@ engtrace check --config kit@1
 
 For example, `why circuit:R1 --config kit` includes the divider calculation. `why circuit:J1 --config kit` shows the connector and the common circuit decision. Use `why circuit --config kit` for all the inputs to the schematic. When you start from a purchased part, `why` follows each placement or drawing in the bill. A line with only a shared role inherits the assembly inputs. A line with no role or binding stops at the owning bill. Check why the item belongs there.
 
+A selection can still refer to two schematic revisions during an edit. If `why circuit:R1 --config kit` is ambiguous, inspect `diagnostics[].candidates`. Use an exact position such as `circuit@2:R1`. A bare `R1` can also return candidate paths.
+
 Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix`, `graph` or `bom` can succeed on an incomplete design. Use the exit status of `check --config` for the gate. Use `graph --config kit --dot` for Graphviz input. The JSON graph is the default.
 
 Read `review kit` to see how each result was recorded. An entry with `recording: run` gives the process exit status. An `attestation` has no recorded run. Check `show RESULT@REV` for one result or `review kit --evidence-details` for all selected observations, arguments, tools and reviewer names. Compare the actual procedure, inputs and observations with the acceptance conditions. A zero exit status alone cannot show that the command tested the design.
@@ -28,6 +30,8 @@ Read `review kit` to see how each result was recorded. An entry with `recording:
 1. Read `engtrace edit ID`. Modify only its `data` object. Keep `base`. Omit `base` for a new ID.
 2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
 3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
+
+An `unchanged` error means the design, inputs and review state match the current revision. Keep its pin. For an intentional reissue, describe the reason in `reason`. You can repeat a test, stock count or build observation even when the result is the same.
 
 For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
 

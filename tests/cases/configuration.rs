@@ -35,6 +35,26 @@ fn selected_proposal_excludes_other_option_and_tracks_evidence() {
 }
 
 #[test]
+fn saving_an_unchanged_reviewed_input_does_not_invalidate_its_consumers() {
+    let p = configured(json!({}));
+    let before = p.ok(CHECK);
+    for id in ["read", "firmware"] {
+        let unchanged = p.cli(
+            &["save", "-", "--reviewed-by", "second reviewer"],
+            Some(p.edit(id)),
+            2,
+        );
+        assert!(codes(&unchanged).contains("unchanged"));
+        assert_eq!(p.ok(&["history", id]).as_array().unwrap().len(), 1);
+    }
+    assert_eq!(p.ok(CHECK), before);
+    p.write("design/main.c", "int channel(void) {return 2;}\n");
+    let changed = p.review(p.edit("firmware"));
+    assert_eq!(changed["pin"], "firmware@2");
+    assert!(codes(&p.fail(CHECK, 1)).contains("outdated"));
+}
+
+#[test]
 fn trace_a_stale_pass_to_an_open_input_without_bisecting_the_graph() {
     let p = configured(json!({}));
     p.revise("lookup", json!({"open":["Confirm available memory"]}));

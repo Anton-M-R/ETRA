@@ -38,6 +38,10 @@ fn merge_cannot_attach_a_review_to_different_input_content() {
         .output()
         .unwrap();
     assert_eq!(merged.status.code(), Some(1));
+    let unresolved = p.fail(&["check"], 2);
+    assert!(codes(&unresolved).contains("conflict"));
+    let message = unresolved["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(message.contains("view/000000002.json"));
     p.git(&["checkout", "--ours", "--", ".engtrace/records/view"]);
     p.commit("Resolve a conflict on the requirement");
     let r = p.fail(&["check", "--base", &base], 2);

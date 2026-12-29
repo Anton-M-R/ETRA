@@ -228,20 +228,45 @@ impl<'a> Graph<'a> {
     }
 
     pub fn resolve(&self, key: &str) -> Result<String> {
+        self.resolve_owner(key, None)
+    }
+
+    pub(crate) fn resolve_owner(&self, key: &str, reference: Option<&str>) -> Result<String> {
         if self.config.is_none() {
             return self.store.resolve(key);
         }
         if self.active.contains(key) {
             return Ok(key.to_owned());
         }
-        let mut candidates = self.active.iter().filter(|p| self.spec(p)["id"] == key);
-        let first = candidates.next();
-        ensure!(
-            first.is_some() && candidates.next().is_none(),
+        let pins: Vec<_> = self
+            .active
+            .iter()
+            .filter(|p| self.spec(p)["id"] == key)
+            .collect();
+        if let [pin] = pins.as_slice() {
+            return Ok((*pin).clone());
+        }
+        let mut error = Error::new(
             "unknown",
-            "Expected one revision of {key} in the configuration"
+            format!(
+                "Expected one revision of {key} in the configuration. Use an exact pin or schematic@revision:reference."
+            ),
         );
-        Ok(first.unwrap().clone())
+        error.candidates = if !pins.is_empty() && reference.is_none() {
+            pins.into_iter().cloned().collect()
+        } else {
+            let part = reference.unwrap_or(key);
+            self.roles
+                .iter()
+                .filter(|(p, roles)| {
+                    self.active.contains(**p)
+                        && roles.contains_key(part)
+                        && (reference.is_none() || self.spec(p)["id"] == key)
+                })
+                .map(|(p, _)| format!("{p}:{part}"))
+                .collect()
+        };
+        Err(error)
     }
     pub fn same_part(&self, a: &str, b: &str) -> bool {
         a == b

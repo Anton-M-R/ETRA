@@ -8,6 +8,7 @@ pub type Result<T> = std::result::Result<T, Error>;
 pub struct Error {
     pub code: String,
     pub message: String,
+    pub(crate) candidates: Vec<String>,
 }
 
 impl Error {
@@ -15,13 +16,18 @@ impl Error {
         Self {
             code: code.into(),
             message: message.into(),
+            candidates: vec![],
         }
     }
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new("invalid", message)
     }
     pub fn diagnostic(&self) -> Value {
-        json!({"code":self.code,"message":self.message})
+        let mut row = json!({"code":self.code,"message":self.message});
+        if !self.candidates.is_empty() {
+            row["candidates"] = json!(self.candidates);
+        }
+        row
     }
 }
 

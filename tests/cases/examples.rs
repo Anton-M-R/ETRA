@@ -94,7 +94,10 @@ fn contradiction(p: Project) {
     assert_eq!(passes["mount@1"], &json!(["fit-run@1"]));
     p.fail(&["release", "invalid", "kit@1"], 1);
     p.ok(&["verify", "baseline"]);
-    p.revise("device", json!({}));
+    p.revise(
+        "device",
+        json!({"reason":"Reissue for the next bench trial"}),
+    );
     p.revise("materials", json!({"uses":["device@2"]}));
     p.revise("kit", json!({"roots":["materials@2"]}));
     p.commit("Reissue the assembly without a retest");

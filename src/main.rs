@@ -57,6 +57,7 @@ enum Action {
     Kicad { file: String },
     /// Save a new revision from a JSON file or stdin (-).
     Save {
+        /// JSON file relative to the caller's directory. Use - for standard input.
         file: String,
         /// Record an explicit review. Without this flag the revision is a draft.
         #[arg(long, value_name = "NAME")]
@@ -530,7 +531,13 @@ fn main() -> ExitCode {
             return reply(
                 2,
                 Value::Null,
-                vec![Error::from(e).diagnostic()],
+                vec![
+                    Error::new(
+                        "io",
+                        format!("Cannot open --root {}: {e}", cli.root.display()),
+                    )
+                    .diagnostic(),
+                ],
                 cli.compact,
             );
         }

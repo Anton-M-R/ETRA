@@ -71,8 +71,20 @@ pub fn parse(bytes: &[u8]) -> Result<Value> {
 }
 
 pub fn read(path: &Path) -> Result<Value> {
-    parse(&std::fs::read(path)?)
-        .map_err(|e| Error::new(&e.code, format!("{}: {e}", path.display())))
+    let bytes = std::fs::read(path)?;
+    parse(&bytes).map_err(|e| {
+        if bytes
+            .split(|b| *b == b'\n')
+            .any(|line| line.starts_with(b"<<<<<<< "))
+        {
+            Error::new(
+                "conflict",
+                format!("Resolve the Git conflict in {}", path.display()),
+            )
+        } else {
+            Error::new(&e.code, format!("{}: {e}", path.display()))
+        }
+    })
 }
 
 fn write(value: &Value, out: &mut String, depth: usize) {

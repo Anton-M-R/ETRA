@@ -89,6 +89,16 @@ fn outside_edits_deletes_and_new_files() {
 }
 
 #[test]
+fn a_missing_root_identifies_the_project_the_agent_tried_to_open() {
+    let mut p = Project::new();
+    p.root.push("absent-reader");
+    let response = p.fail(&["check"], 2);
+    assert!(codes(&response).contains("io"));
+    let message = response["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(message.contains("absent-reader") && message.contains("--root"));
+}
+
+#[test]
 fn duplicate_keys_and_symlinks_are_rejected() {
     let (p, drawing) = frame();
     let bad = p.write(

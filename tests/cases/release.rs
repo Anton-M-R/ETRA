@@ -349,6 +349,24 @@ fn missing_and_duplicate_placements_are_both_blocking() {
 }
 
 #[test]
+fn a_position_query_lists_usable_revisions_during_a_schematic_change() {
+    let (p, config, _) = board();
+    reselect(&p, config, json!({"compatibility":[]}));
+    for query in ["circuit:R1", "R1"] {
+        let response = p.fail(&["why", query, "--config", "reader"], 2);
+        assert!(codes(&response).contains("unknown"));
+        let suggested = &response["diagnostics"][0]["candidates"];
+        assert_eq!(suggested, &json!(["circuit@1:R1", "circuit@2:R1"]));
+        for key in ["circuit@1:R1", "circuit@2:R1"] {
+            assert_eq!(
+                p.ok(&["why", key, "--config", "reader"])["position"]["ref"],
+                "R1"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_compatibility_claim_cannot_silently_refresh_old_evidence() {
     let (p, config, _) = board();
     p.revise("result", json!({"subjects": ["board@1"]}));

@@ -124,6 +124,12 @@ pub fn register_files(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+fn same_inputs(a: &Value, b: &Value) -> bool {
+    ["snapshot", "inputs", "hashes"]
+        .iter()
+        .all(|k| a[*k] == b[*k])
+}
+
 /// A reviewed spelling correction may preserve older evidence. Never infer equivalence.
 fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()> {
     let Some(note) = record.get("clarification") else {
@@ -156,10 +162,7 @@ fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()
     );
     before["title"] = spec["title"].clone();
     ensure!(
-        &before == spec
-            && ["snapshot", "inputs", "hashes"]
-                .iter()
-                .all(|k| record[*k] == prior[*k]),
+        &before == spec && same_inputs(record, prior),
         "invalid",
         "A clarification cannot change requirements, inputs or sources"
     );
@@ -543,6 +546,21 @@ impl Store {
         if let Some(reason) = clarification {
             record["clarification"] = json!({"base":previous,"reason":reason});
             validate_clarification(&record, previous.map(|p| &self.records[p]))?;
+        }
+        // Measurements, runs and counts can repeat with identical results.
+        // Reissuing an unchanged design would invalidate every consumer.
+        if let Some(base) = previous
+            && !matches!(text(&merged, "kind"), "evidence" | "stock" | "build")
+        {
+            let prior = &self.records[base];
+            ensure!(
+                prior.get("retirement").is_some()
+                    || prior["state"] != record["state"]
+                    || prior["spec"] != record["spec"]
+                    || !same_inputs(prior, &record),
+                "unchanged",
+                "No change to {base}. Keep this pin or record the reason for a new revision."
+            );
         }
         let record = seal(record);
         if !dry_run {

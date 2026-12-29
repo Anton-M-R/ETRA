@@ -345,7 +345,7 @@ pub fn position(graph: &Graph, key: &str) -> Result<Value> {
         .split_once(':')
         .filter(|(_, r)| !r.is_empty())
         .ok_or_else(|| Error::invalid("Expected schematic[@revision]:reference"))?;
-    let pin = graph.resolve(owner)?;
+    let pin = graph.resolve_owner(owner, Some(reference))?;
     let spec = graph.spec(&pin);
     let roles = graph
         .roles
