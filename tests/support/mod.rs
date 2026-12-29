@@ -1,4 +1,4 @@
-//! Each test drives a real CLI process from its own disposable project.
+//! Each test drives a real CLI process from outside its disposable project.
 mod board;
 pub mod examples;
 pub use board::reader;
@@ -47,7 +47,19 @@ impl Project {
     }
 
     pub fn isolate(&self, command: &mut Command) {
+        // Hooks can export absolute paths to a different worktree and index.
+        for (name, _) in std::env::vars_os() {
+            if name.as_encoded_bytes().starts_with(b"GIT_") {
+                command.env_remove(name);
+            }
+        }
         command
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env(
+                "GIT_CEILING_DIRECTORIES",
+                self._temp.path().canonicalize().unwrap(),
+            )
             .env("ENGTRACE_LOG_DIR", self.logs())
             .env_remove("ENGTRACE_LOG")
             .env_remove("ENGTRACE_ACTOR");
@@ -63,7 +75,9 @@ impl Project {
             None => Command::new(binary()),
         };
         self.isolate(&mut cmd);
-        cmd.current_dir(&self.root).arg("--root").arg(&self.root);
+        cmd.current_dir(self._temp.path())
+            .arg("--root")
+            .arg(&self.root);
         cmd
     }
 
@@ -115,6 +129,7 @@ impl Project {
 
     pub fn git_command(&self) -> Command {
         let mut cmd = Command::new("git");
+        self.isolate(&mut cmd);
         if let Some(path) = &self.path {
             cmd.env("PATH", path);
         }

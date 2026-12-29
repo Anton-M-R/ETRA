@@ -1,7 +1,6 @@
 //! Reopen a format-1 project and Git release written by the original Python CLI.
 
 use crate::support::*;
-use std::process::Command;
 
 const FIXTURE: &str = include_str!("../fixtures/python-v1.json");
 
@@ -73,11 +72,8 @@ fn restore(p: &Project, files: &Value) -> String {
     }
     p.git(&["-c", "core.autocrlf=false", "add", "."]);
     let tree = p.git(&["write-tree"]);
-    let mut commit = Command::new("git");
-    commit
-        .arg("-C")
-        .arg(&p.root)
-        .args(["commit-tree", &tree, "-m", "Synthetic inputs"]);
+    let mut commit = p.git_command();
+    commit.args(["commit-tree", &tree, "-m", "Synthetic inputs"]);
     for role in ["AUTHOR", "COMMITTER"] {
         commit
             .env(format!("GIT_{role}_NAME"), "Example")

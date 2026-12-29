@@ -144,6 +144,21 @@ fn selective_stdout_capture_records_a_short_report_without_duplicate_bindings() 
     .concat());
     assert_eq!(run["spec"]["observed"], "line returned 1");
     assert_eq!(run["spec"]["sources"], json!(["tools/check.sh"]));
+    let report = "a".repeat(4096);
+    p.write("report.txt", format!("{report}private tail"));
+    let next = p.ok(&[
+        RUN,
+        &[
+            "--base",
+            "observed@1",
+            "--capture-stdout",
+            "--",
+            "cat",
+            "report.txt",
+        ],
+    ]
+    .concat());
+    assert_eq!(next["spec"]["observed"], format!("{report}\n[truncated]"));
 }
 
 #[test]

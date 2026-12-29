@@ -2,6 +2,19 @@ use crate::support::*;
 use std::os::unix::fs::symlink;
 
 #[test]
+fn relative_save_reads_the_callers_file_and_targets_the_requested_project() {
+    let p = Project::new();
+    p.init();
+    let caller = p.root.parent().unwrap();
+    let spec = json!({"id":"view","kind":"need","title":"Read the dial","base":null});
+    fs::write(caller.join("need.json"), spec.to_string()).unwrap();
+    assert_eq!(p.ok(&["save", "need.json"])["pin"], "view@1");
+    assert!(p.root.join(".engtrace").is_dir());
+    assert!(!caller.join(".engtrace").exists());
+    assert_eq!(p.ok(&["show", "view"])["spec"]["title"], "Read the dial");
+}
+
+#[test]
 fn existing_tree_starts_uncovered_and_stays_intact() {
     let p = Project::new();
     let native = p.write("design/frame.step", "existing geometry");
