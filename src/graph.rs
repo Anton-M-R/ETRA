@@ -316,6 +316,7 @@ impl<'a> Graph<'a> {
             "verification",
             "variant",
             "outcome",
+            "retests",
             "datum",
             "parameters",
             "envelope",

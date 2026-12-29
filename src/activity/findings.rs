@@ -109,9 +109,10 @@ fn status(
 
 pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> Vec<Value> {
     let mut latest = BTreeMap::new();
+    let mut repeats = BTreeMap::new();
     let mut rows = Vec::new();
     let mut passes = 0;
-    for row in events.iter().rev() {
+    for (index, row) in events.iter().enumerate().rev() {
         if !matches!(
             text(row, "operation"),
             "check" | "run" | "release" | "verify"
@@ -126,9 +127,24 @@ pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> V
         if matches!(text(row, "outcome"), "pass" | "fail" | "ok") {
             // A matching pass might have left the shorter successful-check history.
             let incomplete = is_check && passes >= super::disk::MAX_PER_GROUP;
-            latest.entry(key).or_insert((row, incomplete));
+            latest.entry(key).or_insert((index, incomplete));
+            if row["operation"] == "run"
+                && let Some(record) = recorded(store, row)
+            {
+                for pin in names(&record["spec"], "retests") {
+                    repeats
+                        .entry((pin, text(row, "configuration")))
+                        .or_insert(index);
+                }
+            }
         }
-        let (last, incomplete) = latest.get(&key).copied().unwrap_or((row, false));
+        let (mut current, incomplete) = latest.get(&key).copied().unwrap_or((index, false));
+        if row["operation"] == "run"
+            && let Some(&linked) = repeats.get(&(text(row, "pin"), text(row, "configuration")))
+        {
+            current = current.max(linked);
+        }
+        let last = &events[current];
         let unfinished = (row["outcome"] == "started").then(|| json!({"code":"unfinished"}));
         for issue in items(row, "diagnostics")
             .iter()

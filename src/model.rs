@@ -80,7 +80,7 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
     ("test", &[], &["mode", "method", "conditions", "uses"]),
     (
         "evidence",
-        &["uncertainty"],
+        &["uncertainty", "retests"],
         &["test", "subjects", "outcome", "observed", "conditions"],
     ),
     (
@@ -211,8 +211,8 @@ fn field_type(name: &str) -> Value {
             json!("object")
         }
         "sources" | "outputs" | "uses" | "open" | "roles" | "coupled" | "constraints"
-        | "options" | "subjects" | "roots" | "decisions" | "evidence" | "compatibility"
-        | "variants" | "omit" | "lines" | "items" => json!("array"),
+        | "options" | "subjects" | "retests" | "roots" | "decisions" | "evidence"
+        | "compatibility" | "variants" | "omit" | "lines" | "items" => json!("array"),
         "critical" => json!("boolean"),
         "pack" => json!("integer"),
         "unit_cost" => json!(["string", "array"]),
@@ -273,6 +273,7 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
     match kind {
         "configuration" => references["exclude"] = json!(OBLIGATIONS),
         "decision" => references["options"] = json!(["proposal"]),
+        "evidence" => references["retests"] = json!(["evidence"]),
         "compatibility" => references["previous"] = json!(["schematic"]),
         "schematic" => {
             relations["roles[].basis"] = json!(["calculation"]);
@@ -381,6 +382,7 @@ pub fn validate(spec: &Value) -> Result<()> {
         "open",
         "constraints",
         "subjects",
+        "retests",
         "options",
         "roots",
         "decisions",
@@ -463,6 +465,16 @@ pub fn validate(spec: &Value) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn same_test(specs: &BTreeMap<String, Value>, before: &Value, after: &Value) -> bool {
+    let a = text(before, "test");
+    let b = text(after, "test");
+    let (Some(first), Some(next)) = (specs.get(a), specs.get(b)) else {
+        return false;
+    };
+    first["mode"] == next["mode"]
+        && matches!((split_pin(a), split_pin(b)), (Ok((id, n)), Ok((other, m))) if id == other && n <= m)
+}
+
 pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<BTreeSet<String>> {
     let mut pins = BTreeSet::new();
     let mut include = |pin: &str, relation: &str, allowed: &[&str]| -> Result<()> {
@@ -496,6 +508,15 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
     }
     for pin in names(spec, "options") {
         include(pin, "options", &["proposal"])?;
+    }
+    for pin in names(spec, "retests") {
+        include(pin, "retests", &["evidence"])?;
+        let earlier = &specs[pin];
+        ensure!(
+            earlier["outcome"] != "pass" && same_test(specs, earlier, spec),
+            "invalid",
+            "Repeat a non-passing result with the same test ID and mode at the same or a later revision: {pin}"
+        );
     }
     for row in items(spec, "lines") {
         let child = text(&specs[text(row, "item")], "kind");

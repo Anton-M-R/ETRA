@@ -3,7 +3,7 @@
 use crate::bom;
 use crate::fields::{names, text};
 use crate::graph::{Edges, Graph, Pins, revision, walk};
-use crate::model::{DESIGNS, OBLIGATIONS, questions};
+use crate::model::{DESIGNS, OBLIGATIONS, questions, same_test};
 use crate::store::Store;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -22,21 +22,16 @@ pub(crate) struct Adverse {
 /// A test may be revised to correct its method. With an unchanged procedure,
 /// replacing a failed command or its directly bound driver is a different check.
 fn repeats_procedure(store: &Store, failed: &str, later: &str) -> bool {
-    let before = text(&store.specs[failed], "test");
-    let after = text(&store.specs[later], "test");
-    let original = &store.specs[before];
-    let repeat = &store.specs[after];
-    if original["id"] != repeat["id"]
-        || original["mode"] != repeat["mode"]
-        || revision(after) < revision(before)
-    {
+    let before = &store.specs[failed];
+    let after = &store.specs[later];
+    if !same_test(&store.specs, before, after) {
         return false;
     }
     let a = &store.records[failed];
     let b = &store.records[later];
     a.get("execution").is_none()
         || (b.get("execution").is_some()
-            && (after != before
+            && (after["test"] != before["test"]
                 || (a["execution"]["argv"] == b["execution"]["argv"]
                     && a["hashes"] == b["hashes"])))
 }
@@ -107,11 +102,17 @@ pub(crate) fn adverse(
         }
         // A reviewed repeat must address every surviving subject and requirement.
         // Include its sources and procedure in the normal checks and the release.
-        let retest = reviewed
+        let same_id = reviewed
             .get(id(pin))
-            .filter(|new| {
-                let repeat = &store.specs[*new];
-                revision(new) > revision(pin)
+            .filter(|new| revision(new) > revision(pin))
+            .map(String::as_str);
+        let linked = names(selected, "evidence")
+            .filter(|p| names(&store.specs[*p], "retests").any(|old| old == pin));
+        let retest = linked
+            .chain(same_id)
+            .find(|&new| {
+                let repeat = &store.specs[new];
+                reviewed.get(id(new)).is_some_and(|latest| latest == new)
                     && repeat["outcome"] == "pass"
                     && repeats_procedure(store, pin, new)
                     && names(repeat, "subjects").all(|p| design.contains(p))
@@ -120,7 +121,7 @@ pub(crate) fn adverse(
                         .all(|s| names(repeat, "subjects").any(|p| p == s))
                     && targets.is_subset(&inputs[text(repeat, "test")])
             })
-            .cloned();
+            .map(String::from);
         findings.push(Adverse {
             pin: pin.clone(),
             targets,
@@ -219,7 +220,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         out.push(json!({
             "code":"conflicting-evidence", "pin":pin, "conflicts":conflicting,
             "test":test, "targets":targets, "subjects":subjects,
-            "message":format!("Repeat {test} in {mode} mode on the current subjects. Review the pass under result ID {id}. Revise the test for a changed command.")
+            "message":format!("Repeat {test} in {mode} mode on the current subjects. Review the pass under result ID {id} or select evidence that explicitly retests {pin}. Revise the test for a changed command.")
         }));
         review.extend(conflicting.into_iter().map(String::from));
     }

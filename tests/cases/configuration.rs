@@ -516,3 +516,56 @@ fn reusing_a_result_id_does_not_replace_a_failed_measurement_with_a_different_te
     let release = p.ok(&["release", "cold", "unit@1"]);
     assert_eq!(p.ok(&["verify", "cold"]), release);
 }
+
+#[test]
+fn an_explicit_repeat_can_separate_two_procedures_that_shared_one_result_id() {
+    let p = configured(json!({}));
+    p.git(&["init", "-q"]);
+    for test in ["reset", "wake"] {
+        p.save(
+            test,
+            "test",
+            test,
+            json!({"uses":["read@1"],"mode":"measurement",
+            "method":"Read the display","conditions":test}),
+        );
+    }
+    let report = |test: &str, outcome: &str| {
+        let path = format!("reports/{test}.txt");
+        p.write(&path, format!("{test} {outcome}"));
+        json!({"test":format!("{test}@1"),"outcome":outcome,"subjects":["firmware@1"],
+            "observed":outcome,"conditions":test,"sources":[path]})
+    };
+    let failed = p.save("bench", "evidence", "Display", report("reset", "fail"));
+    p.revise("bench", report("wake", "fail"));
+    p.revise("bench", report("wake", "pass"));
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+
+    let mut repeat = merge(
+        report("reset", "pass"),
+        json!({"id":"startup","kind":"evidence","title":"Startup"}),
+    );
+    for pin in ["bench@2", "bench@3", "reset@1", "absent@1"] {
+        repeat["retests"] = json!([pin]);
+        p.cli(&["save", "-"], Some(repeat.clone()), 2);
+    }
+    repeat["retests"] = json!(["bench@1"]);
+    let result = p.review(repeat);
+    assert_eq!(result["inputs"]["bench@1"], failed["digest"]);
+    assert_eq!(
+        p.ok(&["schema", "evidence"])["references"]["retests"],
+        json!(["evidence"])
+    );
+    // A cross-ID repeat must be selected by the configuration.
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    p.revise("unit", json!({"evidence":["run@1","startup@1"]}));
+    p.ok(CHECK);
+    p.commit("Separate the procedures");
+    let release = p.ok(&["release", "separate", "unit@2"]);
+    assert!(release["records"]["bench@3"].is_string());
+    assert!(release["records"]["startup@1"].is_string());
+    assert!(release["records"].get("bench@1").is_none());
+    p.write("reports/reset.txt", "Changed after review");
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    assert_eq!(p.ok(&["verify", "separate"]), release);
+}

@@ -25,6 +25,9 @@ pub struct Run {
     id: String,
     #[arg(long, value_name = "ID@REV")]
     base: Option<String>,
+    /// Link a non-passing result when using a new result ID. Repeat for more pins.
+    #[arg(long, value_name = "ID@REV")]
+    retest: Vec<String>,
     #[arg(long, value_name = "ID@REV")]
     test: String,
     /// Repeat for each tested revision.
@@ -187,6 +190,9 @@ impl Run {
         );
         let mut spec = json!({"id":self.id,"base":self.base,"kind":"evidence","title":test["title"],"test":self.test,
             "subjects":self.subject,"conditions":test["conditions"],"observed":"Pending execution","outcome":"inconclusive"});
+        if !self.retest.is_empty() {
+            spec["retests"] = json!(self.retest);
+        }
         let reviewer = self.reviewed_by.as_deref();
         store.save(spec.clone(), reviewer, None, None, true)?;
         let before = self.inputs(store)?;

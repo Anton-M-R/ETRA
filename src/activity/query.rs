@@ -90,6 +90,7 @@ fn detail(store: &Store, row: &Value) -> Option<Value> {
         "options",
         "uses",
         "evidence",
+        "retests",
         "test",
         "subjects",
     ] {

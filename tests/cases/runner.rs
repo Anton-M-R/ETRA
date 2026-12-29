@@ -380,3 +380,85 @@ fn replacing_a_direct_check_script_does_not_repeat_the_old_procedure() {
     );
     assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
 }
+
+#[test]
+fn a_linked_process_repeat_rechecks_the_current_subject_under_its_own_id() {
+    let p = line();
+    let run = |id: &str, subject: &str, refs: &[&str], code| {
+        p.cli(
+            &[
+                &[
+                    "run",
+                    "--test",
+                    "select@1",
+                    "--tool",
+                    "grep",
+                    "--subject",
+                    subject,
+                    "--id",
+                    id,
+                    "--reviewed-by",
+                    "tester",
+                ][..],
+                refs,
+                &["--", "grep", "-q", "return 1", "design/line.c"],
+            ]
+            .concat(),
+            None,
+            code,
+        )
+    };
+    p.write("design/line.c", "int line(void) {return 0;}");
+    p.revise("app", json!({}));
+    run("initial", "app@2", &[], 1);
+    p.write("design/line.c", "int line(void) {return 1;}");
+    p.revise("app", json!({}));
+    let findings = [
+        "activity",
+        "--operation",
+        "run",
+        "--findings",
+        "--pin",
+        "initial@1",
+    ];
+    p.ok(&[
+        "run",
+        "--test",
+        "select@1",
+        "--tool",
+        "grep",
+        "--subject",
+        "app@3",
+        "--id",
+        "partial",
+        "--retest",
+        "initial@1",
+        "--reviewed-by",
+        "tester",
+        "--",
+        "grep",
+        "return",
+        "design/line.c",
+    ]);
+    assert_eq!(p.ok(&findings)["findings"][0]["status"], "unknown");
+    p.save(
+        "target",
+        "configuration",
+        "Host",
+        json!({
+            "variant":"one","roots":["app@3"],"evidence":["partial@1"]
+        }),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    let repeat = run("corrected", "app@3", &["--retest", "initial@1"], 0);
+    assert_eq!(repeat["data"]["spec"]["retests"], json!(["initial@1"]));
+    p.revise("target", json!({"evidence":["corrected@1"]}));
+    p.ok(CHECK);
+    let status = p.ok(&findings);
+    assert_eq!(status["findings"][0]["status"], "resolved");
+    let event = p.ok(&["activity", "--operation", "run", "--pin", "corrected@1"]);
+    assert_eq!(
+        status["findings"][0]["compared_with"],
+        event["events"][0]["id"]
+    );
+}
