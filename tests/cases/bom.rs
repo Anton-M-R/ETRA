@@ -241,6 +241,7 @@ fn price_refresh_retains_the_original_basis_and_stock_identity() {
     assert_eq!(original["installed_cost"], json!({"EUR": "1.10"}));
     let priced = p.ok(&["bom", "kit", "--stock", "box", "--reprice"]);
     assert_eq!(priced["purchase_cost"], json!({"EUR": "0.56"}));
+    assert_eq!(priced["totals"][0]["item"], "screw@1");
     assert_eq!(priced["totals"][0]["price_basis"], "screw@2");
     p.save(
         "fresh",
@@ -263,6 +264,46 @@ fn price_refresh_retains_the_original_basis_and_stock_identity() {
     assert_eq!(restored["totals"][0]["price_basis"], "screw@1");
     p.review(merge(current, json!({"base": "screw@2", "sku": "S-NEW"})));
     assert!(codes(&p.fail(&["check", "--config", "kit"], 1)).contains("outdated"));
+}
+
+#[test]
+fn repricing_two_drawings_to_one_offer_rounds_packs_only_once() {
+    let p = fasteners();
+    p.revise("screw", json!({"unit_cost":"0.14","origin":"July quote"}));
+    p.save(
+        "mixed",
+        "bom",
+        "New frame with an existing panel",
+        json!({
+            "uses":["frame@1"],
+            "lines":[
+                {"slot":"panel","item":"pair@1"},
+                {"slot":"base","item":"screw@2","qty":[2,3],"role":"Anchor the frame"}
+            ]
+        }),
+    );
+    p.save(
+        "bin",
+        "stock",
+        "One spare",
+        json!({"origin":"Count","items":[{"item":"screw@1","qty":1}]}),
+    );
+    let original = p.ok(&["bom", "mixed"]);
+    assert_eq!(rows(&original["totals"]).len(), 2);
+    let combined = p.ok(&["bom", "mixed", "--reprice", "--stock", "bin"]);
+    assert_eq!(combined["lines"], original["lines"]);
+    assert_eq!(combined["purchase_cost"], json!({"EUR":"0.70"}));
+    let [order] = rows(&combined["totals"]) else {
+        panic!("Expected one order for the shared offer");
+    };
+    assert_eq!(order["item"], "screw@2");
+    assert_eq!(order["price_basis"], "screw@2");
+    assert_eq!(order["design_items"], json!(["screw@1", "screw@2"]));
+    assert_eq!(order["installed"], json!([5, 6]));
+    assert_eq!(order["on_hand"], 1);
+    assert_eq!(order["to_buy"], 5);
+    let no_stock = p.ok(&["bom", "mixed", "--reprice"]);
+    assert_eq!(no_stock["totals"][0]["to_buy"], json!([5, 10]));
 }
 
 #[test]

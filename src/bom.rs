@@ -202,7 +202,7 @@ fn money(costs: BTreeMap<&str, [Decimal; 2]>) -> Value {
         .collect()
 }
 
-/// Total each exact item. Stock serves every revision of the same physical part, but only once.
+/// Total each offer before rounding to packs. Each stock unit serves only one item.
 fn rollup<'a>(
     graph: &Graph,
     lines: impl IntoIterator<Item = &'a Line>,
@@ -210,8 +210,19 @@ fn rollup<'a>(
     reprice: bool,
 ) -> Result<Value> {
     let mut amounts: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
+    let mut originals: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
     for line in lines {
-        let amount = amounts.entry(&line.item).or_default();
+        let basis = if reprice {
+            let basis = graph.price_basis(&line.item);
+            originals
+                .entry(basis)
+                .or_default()
+                .insert(line.item.as_str());
+            basis
+        } else {
+            line.item.as_str()
+        };
+        let amount = amounts.entry(basis).or_default();
         for i in 0..2 {
             amount[i] = amount[i]
                 .checked_add(line.quantity[i])
@@ -232,14 +243,15 @@ fn rollup<'a>(
     }
     let (mut installed, mut purchase) = (BTreeMap::new(), BTreeMap::new());
     let (mut totals, mut unpriced, mut estimated) = (Vec::new(), Vec::new(), false);
-    for (item, amount) in amounts {
-        // A refreshed offer changes the price and the pack, never the designed item.
-        let basis = if reprice {
-            graph.price_basis(item)
-        } else {
-            item.to_owned()
+    for (basis, amount) in amounts {
+        // Keep the original item for a single revision. A consolidated
+        // order names the common offer and lists its contributing pins.
+        let contributors = originals.get(basis);
+        let item = match contributors {
+            Some(pins) if pins.len() == 1 => *pins.first().unwrap(),
+            _ => basis,
         };
-        let offer = graph.spec(&basis);
+        let offer = graph.spec(basis);
         let pack = offer["pack"].as_u64().unwrap_or(1);
         let (mut on_hand, mut need, mut order) = ([0u64; 2], amount, [0u64; 2]);
         let mut counted = false;
@@ -274,8 +286,11 @@ fn rollup<'a>(
         if stock.is_some() && !counted {
             total["stock_assumed"] = json!(true);
         }
-        if reprice {
+        if let Some(pins) = contributors {
             total["price_basis"] = json!(basis);
+            if pins.len() > 1 {
+                total["design_items"] = json!(pins);
+            }
         }
         if let Some(price) = offer.get("unit_cost") {
             let prices = cost(price)?;

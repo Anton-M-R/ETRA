@@ -254,12 +254,12 @@ impl<'a> Graph<'a> {
             .filter(|p| revision(p) > revision(pin))
             .map_or(pin, String::as_str)
     }
-    pub fn price_basis(&self, pin: &str) -> String {
+    pub fn price_basis<'b>(&'b self, pin: &'b str) -> &'b str {
         let newest = self.newest(pin);
         if self.same_part(pin, newest) && self.store.records[newest].get("retirement").is_none() {
-            newest.into()
+            newest
         } else {
-            pin.into()
+            pin
         }
     }
     pub fn latest<'b>(&'b self, pin: &'b str) -> &'b str {
