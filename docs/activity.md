@@ -27,6 +27,8 @@ The log records revision IDs, digests, changed relative paths, diagnostic codes 
 
 Use `engtrace activity --operation run --since 2h`. The rows include the result ID, exact test and subject pins, exit status if known and elapsed time. Filter with `--outcome fail` for completed failures. A missing tool gives `skipped`. The local outcome `timeout` distinguishes a deadline from a launch failure. Both give the CLI diagnostic `skipped` and create no evidence. A `stale` event means that the inputs did not qualify, even if the command returned zero. A `started` event has no recorded completion. It might still be running.
 
+Check the script path before a recorded run. If a shell starts and exits with an error, the CLI records a failure even if the script path was wrong. An exit code alone cannot distinguish a bad path from a failed check. [Revise the test and repeat it](records.md#record-evidence) to correct the command.
+
 To keep diagnostic text, add `--local-output` to `run` before the command separator `--`. The local event keeps the last 4096 bytes of stdout and stderr separately, including on failure or timeout. An event with `has_output` can be inspected with `engtrace activity --event ID --output`. Each stream includes a byte count and a truncation flag. The CLI replaces invalid UTF-8. Output is absent from ordinary lists. There is no secret detection or redaction.
 
 On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP during a run stop the check's process group. The CLI returns exit 2 with `interrupted` and saves no result. Set `--timeout SECONDS` below the deadline of an outer agent. SIGKILL and a power loss prevent cleanup. A program that starts a separate process group can escape cancellation. Check for unfinished files before you repeat the command.

@@ -17,7 +17,7 @@ The requirements come from the binary headers and imported symbols. Tests ran on
 
 ## Download and verify
 
-Choose a release that lists the matching archive and `SHA256SUMS`. These commands use curl, shasum and tar. They work in a new directory. Check for a successful version line before proceeding. The example uses v1.0.0.
+Choose a release that lists the matching archive and `SHA256SUMS`. These commands use curl, tar and either sha256sum or shasum. They work in a new directory. Check for a successful version line before proceeding. The example uses v1.0.0.
 
 ```sh
 version=1.0.0
@@ -29,7 +29,11 @@ work=$(mktemp -d)
   cd "$work"
   curl -fLsS -O "$url/$name.tar.gz"
   curl -fLsS -O "$url/SHA256SUMS"
-  shasum -a 256 "$name.tar.gz" | grep -Fx -f - SHA256SUMS
+  if command -v sha256sum >/dev/null; then
+    sha256sum "$name.tar.gz"
+  else
+    shasum -a 256 "$name.tar.gz"
+  fi | grep -Fx -f - SHA256SUMS
   tar -xzf "$name.tar.gz"
   "$name/engtrace" --version
 )
