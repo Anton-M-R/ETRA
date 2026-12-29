@@ -1,0 +1,12 @@
+{
+  "erc": {
+    "rule_severities": {
+      "footprint_link_issues": "ignore",
+      "lib_symbol_issues": "ignore"
+    }
+  },
+  "meta": {
+    "filename": "sense_divider.kicad_pro",
+    "version": 3
+  }
+}

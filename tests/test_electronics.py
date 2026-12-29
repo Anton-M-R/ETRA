@@ -1,0 +1,170 @@
+"""Position coverage, physical limits and exact board compatibility."""
+
+import json
+from pathlib import Path
+
+from test_cli import Project, save
+
+
+class Electronics(Project):
+    def setUp(self):
+        super().setUp()
+        self.init()
+        save(self, "sense", "need", "Read the input")
+        save(self, "scale", "function", "Attenuate the signal", uses=["sense@1"])
+        save(self, "divider", "proposal", "Use a ratio", uses=["scale@1"])
+        self.write("design/budget.py", "# Synthetic calculation")
+        save(
+            self,
+            "bounds",
+            "calculation",
+            "Limit ratio error",
+            uses=["scale@1"],
+            sources=["design/budget.py"],
+        )
+        self.write("design/input.kicad_sch", "synthetic input")
+        self.sch = {
+            "uses": ["divider@1"],
+            "sources": ["design/input.kicad_sch"],
+            "read": {"path": "design/input.xml", "format": "kicad"},
+        }
+
+    def test_native_reference_coverage_and_two_equal_values_with_different_roles(self):
+        xml = Path(__file__).parents[1] / "examples/kicad/sense_divider.xml"
+        self.write("design/input.xml", xml.read_text())
+        for ref in ["R1", "R2"]:
+            save(
+                self,
+                ref.lower(),
+                "position",
+                "Input leg" if ref == "R1" else "Return leg",
+                uses=["scale@1"],
+                ref=ref,
+                unit="ohm",
+                limits={"min": 9900, "max": 10100},
+                coupled=["R1" if ref == "R2" else "R2"],
+                critical=True,
+                basis="bounds@1",
+                conditions="At assembly",
+            )
+        self.sch["uses"].extend(["r1@1", "r2@1"])
+        save(self, "input", "schematic", "Reader", **self.sch)
+        report = self.run_cli("check", code=1)
+        self.assertEqual(
+            {d["ref"] for d in report["diagnostics"] if d["code"] == "untraced-position"},
+            {"J1", "TP1", "H1"},
+        )
+        why = self.run_cli("why", "input@1:R1")["data"]
+        self.assertEqual(why["position"]["pins"]["1"], "/VBAT")
+        self.assertEqual(why["position"]["value"], "10k")
+        self.assertEqual(why["position"]["tolerance"], "1%")
+        self.assertEqual(
+            {n["pin"] for n in why["nodes"]}, {"scale@1", "sense@1", "bounds@1", "r1@1"}
+        )
+        self.assertIn("r2@1", {n["pin"] for n in self.run_cli("impact", "r1")["data"]["nodes"]})
+        check = ["fit", "input:R1", "--nominal", "10000", "--unit", "ohm", "--tolerance"]
+        self.run_cli(*check, "1%")
+        self.assertIn("range", self.codes(self.run_cli(*check, "2%", code=1)))
+
+    def test_open_limit_and_missing_basis_are_not_proof(self):
+        self.write(
+            "design/positions.json",
+            json.dumps(
+                {
+                    "components": {
+                        "R9": {"value": "1k", "pins": {"1": "high", "2": "low"}, "fields": {}}
+                    }
+                }
+            ),
+        )
+        save(
+            self,
+            "r9",
+            "position",
+            "Input",
+            uses=["scale@1"],
+            ref="R9",
+            unit="ohm",
+            limits={"min": 950, "max": None},
+            tolerance=10,
+            critical=True,
+        )
+        save(
+            self,
+            "input",
+            "schematic",
+            "Reader",
+            uses=["divider@1", "r9@1"],
+            sources=["design/input.kicad_sch"],
+            read={"path": "design/positions.json"},
+        )
+        report = self.run_cli("check", code=1)
+        self.assertTrue({"open-limit", "no-basis"} <= self.codes(report))
+
+    def test_unrecognized_dnp_is_not_an_installed_part(self):
+        xml = Path(__file__).parents[1] / "examples/kicad/sense_divider.xml"
+        text = xml.read_text().replace('<comp ref="R1">', '<comp ref="R1"><property name="dnp"/>')
+        self.write("design/input.xml", text)
+        self.assertTrue(self.run_cli("kicad", "design/input.xml")["data"]["R1"]["dnp"])
+
+    def test_explicit_compatibility_only_changes_one_edge_for_one_configuration(self):
+        self.write(
+            "design/positions.json",
+            json.dumps({"components": {"R9": {"value": "1k", "pins": {"1": "high", "2": "low"}}}}),
+        )
+        save(self, "r9", "position", "Input", ref="R9", uses=["scale@1"])
+        save(
+            self,
+            "input",
+            "schematic",
+            "Reader",
+            uses=["divider@1", "r9@1"],
+            sources=["design/input.kicad_sch"],
+            read={"path": "design/positions.json"},
+        )
+        self.write("design/rev-a.kicad_pcb", "layout A")
+        save(
+            self,
+            "board",
+            "pcb",
+            "Reader board",
+            uses=["input@1"],
+            goal="Minimize area",
+            constraints=["Keep test access"],
+            sources=["design/rev-a.kicad_pcb"],
+        )
+        self.write("design/input.kicad_sch", "edited annotation")
+        self.run_cli(
+            "save", "-", "--reviewed-by", "designer", spec=self.run_cli("edit", "input")["data"]
+        )
+        save(self, "unit", "configuration", "Reader", roots=["board@1"], variant="standard")
+        old = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("outdated", self.codes(old))
+        save(
+            self,
+            "reuse",
+            "compatibility",
+            "Keep board",
+            board="board@1",
+            previous="input@1",
+            replacement="input@2",
+            reason="Only an annotation changed",
+            conditions="Existing stock",
+        )
+        self.assertIn("outdated", self.codes(self.run_cli("check", "--config", "unit", code=1)))
+        save(
+            self,
+            "unit",
+            "configuration",
+            "Reader",
+            base="unit@1",
+            roots=["board@1"],
+            variant="standard",
+            compatibility=["reuse@1"],
+        )
+        new = self.run_cli("check", "--config", "unit", code=1)
+        self.assertNotIn("outdated", self.codes(new))
+        self.assertNotIn("input@1", new["data"]["pins"])
+        self.assertIn("input@2", new["data"]["pins"])
+        self.assertEqual(self.run_cli("show", "board")["data"]["spec"]["uses"], ["input@1"])
+        self.assertIn("input@1", {n["pin"] for n in self.run_cli("why", "unit@1")["data"]["nodes"]})
