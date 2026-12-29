@@ -13,29 +13,19 @@ fn issue(code: &str, pin: &str, message: &str) -> Value {
 
 /// Include related reviewed obligations and contradictions even if the configuration omits them.
 fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out: &mut Vec<Value>) {
-    let reviewed = graph.reviewed.values().cloned().collect::<Pins>();
     let excluded = &selected["exclude"];
-    let clarified: BTreeSet<_> = graph
-        .clarifications(design)
-        .into_iter()
-        .map(|n| text(&n, "pin").to_owned())
-        .collect();
-    for pin in reviewed.difference(design) {
-        if OBLIGATIONS.contains(&text(graph.spec(pin), "kind"))
-            && !graph.inputs[pin].is_disjoint(design)
-            && !clarified.contains(pin)
-            && excluded.get(pin).is_none()
-        {
+    let missing = graph.missing_requirements(design);
+    for pin in &missing {
+        if excluded.get(pin).is_none() {
             out.push(issue(
                 "unallocated",
                 pin,
-                "Allocate this derived requirement or explain its exclusion",
+                "Allocate this requirement or explain its exclusion",
             ));
         }
     }
     for pin in excluded.as_object().into_iter().flat_map(|m| m.keys()) {
-        if !reviewed.contains(pin) || design.contains(pin) || graph.inputs[pin].is_disjoint(design)
-        {
+        if !missing.contains(pin) {
             out.push(issue(
                 "exclusion",
                 pin,
@@ -83,7 +73,12 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         }
     }
     let evidence: BTreeSet<_> = names(selected, "evidence").collect();
-    let candidates: BTreeSet<_> = graph.store.heads.values().chain(reviewed.iter()).collect();
+    let candidates: BTreeSet<_> = graph
+        .store
+        .heads
+        .values()
+        .chain(graph.reviewed.values())
+        .collect();
     for pin in candidates {
         let result = graph.spec(pin);
         if result["kind"] != "evidence"
@@ -93,28 +88,24 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         {
             continue;
         }
-        // Changing the procedure ID must not hide a failure for the same selected work.
-        let failed_test = text(result, "test");
-        let targets = &graph.inputs[failed_test];
+        // A bench measurement on the assembly can contradict a component calculation.
+        let targets = &graph.inputs[text(result, "test")];
+        if targets.is_disjoint(design) {
+            continue;
+        }
         let conflicting: Vec<_> = evidence
             .iter()
             .copied()
             .filter(|e| {
-                let claim = graph.spec(e);
-                let procedure = text(claim, "test");
-                failed_test == procedure
-                    || (!targets.is_disjoint(&graph.inputs[procedure])
-                        && names(claim, "subjects")
-                            .any(|s| names(result, "subjects").any(|other| other == s)))
+                names(graph.spec(text(graph.spec(e), "test")), "uses")
+                    .any(|target| targets.contains(target) && design.contains(target))
             })
             .collect();
-        if !conflicting.is_empty() {
-            out.push(
-                json!({"code":"conflicting-evidence","pin":pin,"conflicts":conflicting,
-                "message":"Resolve the non-passing result for this work"}),
-            );
-            review.extend(conflicting.into_iter().map(String::from));
-        }
+        out.push(
+            json!({"code":"conflicting-evidence","pin":pin,"conflicts":conflicting,
+            "message":"Resolve the non-passing result for this work"}),
+        );
+        review.extend(conflicting.into_iter().map(String::from));
     }
 }
 

@@ -80,7 +80,7 @@ For a title correction on a reviewed requirement with a complete acceptance chec
 
 ## Review the need
 
-A requirement can follow a parent need, a selected concept or an interface. Record where it came from. A reviewed requirement derived from the selected design needs an implementation. If it applies only to another variant, use the configuration's `exclude` map to link that exact requirement pin to an explanation.
+A reviewed `need` sets the scope of the whole project. A derived requirement can follow a parent need, a selected concept or an interface. Record where it came from. Each configuration must account for the reviewed project needs and the requirements derived from its design. If one applies only to another variant, use the configuration's `exclude` map to link that exact pin to an explanation. Inspect `review` for unallocated needs.
 
 For a selected decision, use `assessment` to record what fails `without` the design, whether `existing` work suffices and whether a `simpler` choice could remove the need. These fields are optional on requirements. The tool checks that the decision contains answers. The reviewer judges them. Use native role fields and shared explanations for routine details.
 

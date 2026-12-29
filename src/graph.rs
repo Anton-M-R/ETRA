@@ -434,12 +434,41 @@ impl<'a> Graph<'a> {
         }
         Ok(data)
     }
+    /// A need sets the project scope even when no implementation links back to it.
+    /// Derived obligations apply where their parent work is selected.
+    pub(crate) fn missing_requirements(&self, design: &Pins) -> Pins {
+        let mut missing: Pins = self
+            .reviewed
+            .values()
+            .filter(|pin| {
+                let kind = text(self.spec(pin), "kind");
+                !design.contains(*pin)
+                    && (kind == "need"
+                        || (model::OBLIGATIONS.contains(&kind)
+                            && !self.inputs[*pin].is_disjoint(design)))
+            })
+            .cloned()
+            .collect();
+        for note in self.clarifications(design) {
+            missing.remove(text(&note, "pin"));
+        }
+        missing
+    }
+
     pub fn review(&self) -> Result<Value> {
         let config = self
             .config
             .as_ref()
             .ok_or_else(|| Error::invalid("Expected a configuration"))?;
-        let pins = self.upstream(config);
+        let selection = self.spec(config);
+        let design = walk(&self.inputs, names(selection, "roots"));
+        let unallocated: Vec<_> = self
+            .missing_requirements(&design)
+            .iter()
+            .filter(|pin| selection["exclude"].get(*pin).is_none())
+            .map(|pin| self.node(pin))
+            .collect();
+        let pins = &self.active;
         let rows = |kinds: &[&str]| {
             pins.iter()
                 .filter(|p| kinds.contains(&text(self.spec(p), "kind")))
@@ -452,7 +481,8 @@ impl<'a> Graph<'a> {
             .map(|p| self.node(p))
             .collect();
         Ok(
-            json!({"questions":model::questions(),"clarifications":self.clarifications(&pins),"exclude":self.spec(config).get("exclude").unwrap_or(&json!({})),
+            json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),
+                  "unallocated":unallocated,
                   "objectives":objectives,"necessity_verified":false,"decisions":rows(&["decision","compatibility"]),
                   "requirements":rows(&["need","function","quality","constraint","assumption","preference"])}),
         )

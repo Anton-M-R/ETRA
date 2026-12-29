@@ -66,6 +66,27 @@ class Release(Project):
         self.assertIn("draft", self.codes(report))
         self.assertEqual(self.run_cli("releases")["data"], [])
 
+    def test_a_reviewed_project_need_must_be_accounted_for(self):
+        save(self, "splash", "need", "Tolerate water spray", reviewed=False)
+        self.run_cli("check", "--config", "unit")
+        save(self, "splash", "need", "Tolerate water spray", base="splash@1")
+        commit(self.root)
+        findings = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("unallocated", self.codes(findings))
+        self.run_cli("release", "incomplete", "unit@1", code=1)
+        save(
+            self,
+            "unit",
+            "configuration",
+            "Dial reader",
+            base="unit@1",
+            exclude={"splash@2": "Dry bench fixture only."},
+            **self.config,
+        )
+        commit(self.root)
+        self.run_cli("release", "dry", "unit@2")
+        self.assertEqual(self.run_cli("review", "unit")["data"]["unallocated"], [])
+
     def test_changed_release_manifest_and_unregistered_file_block_verification(self):
         commit(self.root)
         self.write("design/board.kicad_pcb", "not registered")

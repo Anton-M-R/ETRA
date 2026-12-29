@@ -38,7 +38,9 @@ An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digi
 
 A subsystem can derive a constraint from a proposal, interface or calculation. Give it its own `origin`. Continue through `uses` to the system need. Each selected need, function, quality and constraint requires a `criterion`, `conditions`, `origin` and `verification` method. List unresolved questions in `open` as an array of strings. Resolve them before release.
 
-A proposal stays an option after review. The design must use the chosen proposal. The configuration must name the decision. Rejected options may remain drafts. Answer `without`, `existing` and `simpler` in the selected decision's `assessment`. For a requirement, add these answers when they affect the design. A reviewed derived requirement that touches the selected work needs an implementation or an explicit explanation such as `"exclude":{"outdoor@2":"This indoor variant stays in a dry enclosure"}`. A new revision reopens that question.
+A proposal stays an option after review. The design must use the chosen proposal. The configuration must name the decision. Rejected options may remain drafts. Answer `without`, `existing` and `simpler` in the selected decision's `assessment`. For a requirement, add these answers when they affect the design.
+
+Each reviewed `need` applies across the project. Each reviewed derived requirement applies to selections that use its parent work. Implement it or give the configuration a reason to exclude it, such as `"exclude":{"outdoor@2":"This indoor variant stays in a dry enclosure"}`. A new revision reopens that question. Use separate registers for independent products. Keep exploratory needs in draft until review.
 
 ## Bind the controlling source
 
@@ -101,6 +103,8 @@ Update the BOM placements to `circuit@2`. Save a draft configuration with `"comp
 A `test` pins the obligations it checks in `uses`. Give the `method`, `conditions` and `mode`. The mode must match each claimed verification. Use `run` for `native`, `calculation` and `simulation`. Inspect the program first. Keep its source and test inputs under control. The record stores command arguments, tool description, input and output hashes and exit status. Save detailed reports separately when you need the actual readings.
 
 For `measurement` or `inspection`, use `save` to record `evidence`. Give the test pin, the exact `subjects`, the observed result in `observed`, `conditions` and an `outcome` of `pass`, `fail` or `inconclusive`. Link the report in `sources` and add `uncertainty` where relevant. Check the conditions and the report against the criterion during review. A passing trace check cannot establish what happened on the bench.
+
+A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Investigate the discrepancy. Record the resolution as a new revision of the failed result or revise the design and repeat the applicable tests.
 
 ## Distinguish the plan, purchase and build
 
