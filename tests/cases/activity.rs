@@ -334,3 +334,239 @@ fn missing_tool_timeout_and_changed_inputs_retain_distinct_attempts() {
     assert_eq!(event_output(&p, &rows[2])["stdout"]["tail"], "edit\n");
     assert!(!log_text(&p.logs()).contains("not-present"));
 }
+
+fn failed_check() -> Project {
+    let p = Project::new();
+    software(&p);
+    p.write(
+        "tools/probe.sh",
+        r#"if grep -q 'return 2' design/main.c; then exit 0; fi
+echo 'expected channel 2' >&2
+exit 3
+"#,
+    );
+    let mut cmd = p.command();
+    cmd.env("ENGTRACE_ACTOR", "builder").args(RUN).args([
+        "--local-output",
+        "--",
+        "sh",
+        "tools/probe.sh",
+    ]);
+    let fail = reply(&mut cmd, None, 1);
+    assert_eq!(fail["data"]["execution"]["exit"], 3);
+    p
+}
+
+fn status(p: &Project, operation: &str, code: &str) -> Value {
+    let result = p.ok(&["activity", "--findings", "--operation", operation]);
+    let matches: Vec<_> = result["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["code"] == code)
+        .collect();
+    assert_eq!(matches.len(), 1, "{result}");
+    matches[0].clone()
+}
+
+#[test]
+fn unchanged_test_can_resolve_a_failed_run_after_a_fix_but_a_skip_cannot() {
+    let p = failed_check();
+    let issue = status(&p, "run", "failed");
+    assert_eq!(issue["status"], "open");
+    assert_eq!(issue["pin"], "observed@1");
+    assert_eq!(issue["actor"], "builder");
+    p.fail(
+        &[RUN, &["--base", "observed@1", "--", "./not-present"]].concat(),
+        2,
+    );
+    assert_eq!(status(&p, "run", "failed")["status"], "open");
+    assert_eq!(status(&p, "run", "skipped")["status"], "unknown");
+    p.write("design/main.c", "int channel(void) {return 2;}\n");
+    p.revise("firmware", json!({}));
+    p.ok(&[
+        "--actor",
+        "fixer",
+        "run",
+        "--test",
+        "digits@1",
+        "--id",
+        "observed",
+        "--subject",
+        "firmware@2",
+        "--base",
+        "observed@1",
+        "--tool",
+        "sh",
+        "--",
+        "sh",
+        "tools/probe.sh",
+    ]);
+    let resolved = p.ok(&[
+        "activity",
+        "--findings",
+        "--status",
+        "resolved",
+        "--actor",
+        "builder",
+        "--pin",
+        "observed",
+    ]);
+    assert_eq!(resolved["findings"].as_array().unwrap().len(), 1);
+    let finding = &resolved["findings"][0];
+    assert_eq!(finding["event"], issue["event"]);
+    assert_eq!(finding["status"], "resolved");
+    let proof = p.ok(&[
+        "activity",
+        "--event",
+        finding["compared_with"].as_str().unwrap(),
+    ]);
+    assert_eq!(events(&proof)[0]["pin"], "observed@2");
+    assert_eq!(events(&proof)[0]["actor"], "fixer");
+    assert_eq!(events(&proof)[0]["outcome"], "pass");
+    assert_eq!(
+        p.ok(&["activity", "--findings", "--status", "open"])["findings"],
+        json!([])
+    );
+}
+
+#[test]
+fn a_new_harness_or_different_command_cannot_claim_a_fix() {
+    for different_command in [false, true] {
+        let p = failed_check();
+        let cmd = if different_command {
+            ["sh", "-c", "exit 0"].to_vec()
+        } else {
+            p.write("tools/probe.sh", "exit 0\n");
+            vec!["sh", "tools/probe.sh"]
+        };
+        p.ok(&[RUN, &["--base", "observed@1", "--"], &cmd].concat());
+        let finding = status(&p, "run", "failed");
+        assert_eq!(finding["status"], "unknown");
+        assert_eq!(finding["reason"], "definition-changed");
+    }
+}
+
+#[test]
+fn a_same_named_run_on_another_branch_cannot_resolve_a_failure() {
+    let p = failed_check();
+    p.git(&["init", "-q"]);
+    p.commit("Keep failed run on one branch");
+    p.write("design/main.c", "int channel(void) {return 2;}\n");
+    p.revise("firmware", json!({}));
+    p.ok(&[
+        "run",
+        "--test",
+        "digits@1",
+        "--id",
+        "observed",
+        "--subject",
+        "firmware@2",
+        "--base",
+        "observed@1",
+        "--tool",
+        "sh",
+        "--",
+        "sh",
+        "tools/probe.sh",
+    ]);
+    assert_eq!(status(&p, "run", "failed")["status"], "resolved");
+    fs::remove_file(p.root.join(".engtrace/records/observed/000000002.json")).unwrap();
+    let mut alternate = p.command();
+    alternate.env("ENGTRACE_LOG", "off").args([
+        "run",
+        "--test",
+        "digits@1",
+        "--id",
+        "observed",
+        "--subject",
+        "firmware@2",
+        "--base",
+        "observed@1",
+        "--tool",
+        "sh",
+        "--",
+        "sh",
+        "-c",
+        "exit 0",
+    ]);
+    reply(&mut alternate, None, 0);
+    let mut cmd = p.command();
+    cmd.env("ENGTRACE_LOG", "off")
+        .args(["activity", "--findings"]);
+    assert_eq!(reply(&mut cmd, None, 0)["data"]["recording"], "disabled");
+    let finding = status(&p, "run", "failed");
+    assert_eq!(finding["status"], "unknown");
+    assert_eq!(finding["reason"], "record-unavailable");
+}
+
+#[test]
+fn only_a_comparable_complete_check_resolves_a_file_finding() {
+    let p = Project::new();
+    let config = software(&p);
+    p.save("unit", "configuration", "Reader", config.clone());
+    p.save(
+        "other",
+        "configuration",
+        "Alternative configuration",
+        config,
+    );
+    let original = fs::read(p.root.join("design/main.c")).unwrap();
+    p.write("design/main.c", "changed");
+    p.fail(&["check", "--config", "unit"], 1);
+    assert_eq!(status(&p, "check", "changed")["status"], "open");
+    p.write("design/main.c", &original);
+    p.ok(&["check"]);
+    p.ok(&["check", "--config", "other"]);
+    p.fail(&["check", "--config", "missing"], 2);
+    assert_eq!(status(&p, "check", "changed")["status"], "open");
+    p.ok(&["check", "--config", "unit@1"]);
+    assert_eq!(status(&p, "check", "changed")["status"], "resolved");
+    let by_file = p.ok(&["activity", "--findings", "--file", "design/main.c"]);
+    assert_eq!(by_file["findings"].as_array().unwrap().len(), 1);
+    assert_eq!(by_file["findings"][0]["code"], "changed");
+}
+
+#[test]
+fn a_narrower_policy_cannot_resolve_a_gap() {
+    let p = Project::new();
+    p.init();
+    p.save("align", "need", "Read the dial", json!({}));
+    p.write("design/unowned.txt", "old input");
+    p.fail(&["check"], 1);
+    let policy = p.root.join(".engtrace/project.json");
+    fs::write(
+        &policy,
+        fs::read_to_string(&policy)
+            .unwrap()
+            .replace("design/**", "reduced/**"),
+    )
+    .unwrap();
+    p.ok(&["check"]);
+    let finding = status(&p, "check", "uncovered");
+    assert_eq!(finding["status"], "unknown");
+    assert_eq!(finding["reason"], "scope-changed");
+}
+
+#[test]
+fn moving_git_bases_and_changed_selections_are_distinct_checks() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    let config = software(&p);
+    p.save("unit", "configuration", "Reader", config);
+    let initial = p.commit("Capture initial selection");
+    p.write("design/orphan", "unclaimed");
+    let check = ["check", "--base", "HEAD", "--config", "unit"];
+    let result = p.fail(&check, 1);
+    assert_eq!(result["data"]["base"], initial);
+    fs::remove_file(p.root.join("design/orphan")).unwrap();
+    p.write("notes", "operator notes");
+    let second = p.commit("Add unrelated notes");
+    assert_eq!(p.ok(&check)["base"], second);
+    assert_ne!(status(&p, "check", "uncovered")["status"], "resolved");
+    p.revise("unit", json!({"title":"Other selection"}));
+    p.ok(&["check", "--base", &initial, "--config", "unit"]);
+    assert_ne!(status(&p, "check", "uncovered")["status"], "resolved");
+    p.ok(&["check", "--base", &initial, "--config", "unit@1"]);
+    assert_eq!(status(&p, "check", "uncovered")["status"], "resolved");
+}

@@ -53,6 +53,7 @@ fn globs(patterns: &Value, label: &str) -> Result<GlobSet> {
 pub struct Policy {
     include: GlobSet,
     ignore: GlobSet,
+    pub(crate) digest: String,
 }
 
 impl Policy {
@@ -66,6 +67,7 @@ impl Policy {
         ensure!(data["format"] == 1, "invalid", "Unsupported project format");
         string(&data["name"], "name")?;
         Ok(Self {
+            digest: digest(&crate::json::encode(data)),
             include: globs(&data["control"], "control")?,
             ignore: globs(data.get("ignore").unwrap_or(&json!([])), "ignore")?,
         })

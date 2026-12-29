@@ -241,6 +241,7 @@ pub fn history(
     incremental: bool,
 ) -> Result<()> {
     let tree = Tree::read(&store.root, base)?;
+    report["base"] = json!(tree.commit);
     let mut blobs = tree.blobs()?;
     for (name, entry) in &tree.entries {
         if name.starts_with(".engtrace/") && !blobs.matches(&store.root.join(name), Some(entry))? {
@@ -287,7 +288,6 @@ pub fn history(
         d["code"] != "uncovered" || !deferred.contains(d["path"].as_str().unwrap_or_default())
     });
     report["mode"] = json!("incremental");
-    report["base"] = json!(tree.commit);
     report["deferred"] = json!(deferred);
     Ok(())
 }

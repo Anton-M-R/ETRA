@@ -1,10 +1,12 @@
 //! Observe CLI activity outside the register. Never trust a log as engineering evidence.
 mod disk;
+mod findings;
 mod query;
 pub use query::Query;
 
 use crate::error::Result;
 use crate::fields::{names, text};
+use crate::json::{digest, encode};
 use crate::model::{identifier, split_pin};
 use crate::store::Store;
 use disk::Location;
@@ -65,7 +67,7 @@ impl Event {
             location,
             started,
             clock,
-            row: json!({"format":1,"operation":operation,"actor":actor,
+            row: json!({"format":1,"operation":operation,"actor":actor,"engine":env!("CARGO_PKG_VERSION"),
             "time":started.format(&Rfc3339).ok(),"diagnostics":[]}),
         }
     }
@@ -131,6 +133,26 @@ impl Event {
         }
         if let Some(release) = name.filter(|s| identifier(s).is_ok()) {
             self.row["release"] = json!(release);
+        }
+    }
+
+    pub fn checked(&mut self, store: &Store, report: &Value) {
+        if !matches!(self.location, Location::Local(_)) {
+            return;
+        }
+        let pins: Vec<_> = names(report, "pins")
+            .map(|pin| &store.records[pin]["digest"])
+            .collect();
+        self.row["scope"] = json!(digest(&encode(&json!([store.policy.digest, pins]))));
+        if let Some(base) = report.get("base") {
+            self.row["base_commit"] = base.clone();
+        }
+    }
+
+    pub fn verifying(&mut self, store: &Store, name: &str) {
+        if let Some(release) = store.releases.get(name) {
+            self.row["scope"] = release["digest"].clone();
+            self.row["configuration"] = release["configuration"].clone();
         }
     }
 
@@ -231,6 +253,7 @@ impl Event {
         };
         self.row["outcome"] = json!(outcome);
         self.row["duration_ms"] = json!(self.clock.elapsed().as_millis());
+        self.row["finished"] = json!(OffsetDateTime::now_utc().format(&Rfc3339).ok());
         self.row["diagnostic_count"] = json!(diagnostics.len());
         if diagnostics.len() > MAX_ITEMS {
             self.row["truncated"] = json!(true);
@@ -239,7 +262,7 @@ impl Event {
         let mut rows = Vec::new();
         for finding in diagnostics.iter().take(MAX_ITEMS) {
             let mut item = json!({"code":finding["code"]});
-            for key in ["path", "pin", "ref"] {
+            for key in ["path", "pin", "ref", "input", "current"] {
                 if let Some(value) = finding[key].as_str() {
                     if value.len() <= 384 {
                         item[key] = json!(value);

@@ -296,6 +296,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
                     *incremental,
                 )?;
             }
+            event.checked(&store,&report);
             return Ok((report, findings));
         }
         Action::Matrix { config } => {
@@ -303,10 +304,11 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         }
         Action::Release{name,config,base}=>{
             event.selection(Some(config),Some(name));
-            return engtrace::releases::release(&store,name,config,base.as_deref());
+            return engtrace::releases::release(&store,name,config,base.as_deref(),event);
         }
         Action::Verify{name}=>{
             event.selection(None,Some(name));
+            event.verifying(&store,name);
             return engtrace::releases::verify(&store,name);
         }
         Action::Releases=>Value::Array(store.releases.values().map(|r|json!({"name":r["name"],"configuration":r["configuration"],"commit":r["commit"]})).collect()),

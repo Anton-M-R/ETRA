@@ -33,6 +33,12 @@ pub struct Query {
     /// Read private stream tails for this one event, if explicitly captured.
     #[arg(long, requires = "event")]
     output: bool,
+    /// Compare findings to the latest completed check or run for each target.
+    #[arg(long, conflicts_with = "event")]
+    findings: bool,
+    /// Return findings that remain open, were resolved or cannot be compared.
+    #[arg(long, requires="findings",value_parser=["open","resolved","unknown"])]
+    status: Option<String>,
     /// Return the most recent matching entries in chronological order.
     #[arg(long,default_value_t=50,value_parser=clap::value_parser!(u32).range(1..=1000))]
     limit: u32,
@@ -112,12 +118,14 @@ impl Query {
         ]
         .iter()
         .all(|(key, s)| s.is_none_or(|v| row[*key] == v))
+            && self.status.as_deref().is_none_or(|s| row["status"] == s)
             && self.pin.as_deref().is_none_or(|pin| has_pin(row, pin))
             && self.file.as_deref().is_none_or(|path| {
-                items(row, "files")
-                    .iter()
-                    .chain(items(row, "diagnostics"))
-                    .any(|r| r["path"] == path)
+                row["path"] == path
+                    || items(row, "files")
+                        .iter()
+                        .chain(items(row, "diagnostics"))
+                        .any(|r| r["path"] == path)
             })
     }
 
@@ -131,6 +139,9 @@ impl Query {
         }
         let (status, mut rows, invalid) = Location::at(root).read();
         let retained = rows.len();
+        if self.findings {
+            rows = super::findings::list(&rows, Store::load(root).ok().as_ref());
+        }
         rows.retain(|row| self.matches(row, actor));
         let count = rows.len();
         rows.drain(..count.saturating_sub(self.limit as usize));
@@ -146,7 +157,7 @@ impl Query {
         for row in &mut rows {
             row.as_object_mut().unwrap().remove("output");
         }
-        data["events"] = Value::Array(rows);
+        data[if self.findings { "findings" } else { "events" }] = Value::Array(rows);
         Ok(data)
     }
 }

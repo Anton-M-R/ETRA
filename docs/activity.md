@@ -28,6 +28,24 @@ To keep diagnostic text, add `--local-output` to `run` before the command separa
 
 The versioned process record always includes the command arguments and tool label. Keep credentials out of both. The separate `--capture-stdout` option puts the first 4096 bytes of stdout in the versioned observation. Review it before committing. Local output never substitutes for the required evidence.
 
+## Find unresolved work
+
+```sh
+engtrace activity --findings --status open
+engtrace activity --findings --operation run --status resolved
+engtrace activity --findings --status unknown
+```
+
+Each row identifies a diagnostic and its original `event`. Follow `compared_with` to inspect the later attempt. The CLI compares all retained results before it filters by actor or time. One agent can therefore see that another agent completed the fix.
+
+- `open` means the finding still appears in the latest comparable failure or has no later completed attempt.
+- `resolved` requires a later comparable pass. It describes a recorded check. Run the check again to assess the current tree.
+- `unknown` covers incomplete attempts, changed scope, overlap, missing records and insufficient detail. A skipped check or a timeout cannot close an earlier failure.
+
+Runs match by result ID and exact configuration, if supplied. Repeat the same test pin with the same command, tool label, directly bound script contents and set of subject IDs. Subject revisions may change. The comparison reads both process records and checks their digests. Substituting a new procedure or losing either record makes the result uncertain.
+
+For `check` and `release`, the policy, exact selection, set of checked record digests and Git base must match. `--base` resolves to the actual commit on each check. Different selections and bases have independent histories. For `verify`, the release digest must match. A finding that disappears while another error still blocks a check has no confirmed resolution.
+
 ## Storage
 
 Events stay in `$XDG_STATE_HOME/engtrace/activity-v1/` or `$HOME/.local/state/engtrace/activity-v1/`. Set `ENGTRACE_LOG_DIR` to an absolute directory to override the state directory. Keep it outside project and Git trees. The subdirectory name in `data.project` is a hash of the canonical checkout path. A move, a clone or another worktree starts a separate history. Set `ENGTRACE_LOG=off` for sessions that must not record local activity.

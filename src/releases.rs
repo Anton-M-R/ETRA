@@ -118,6 +118,7 @@ pub fn release(
     name: &str,
     config: &str,
     base: Option<&str>,
+    event: &mut crate::activity::Event,
 ) -> Result<(Value, Vec<Value>)> {
     identifier(name)?;
     split_pin(config)?;
@@ -130,6 +131,7 @@ pub fn release(
     if let Some(base) = base {
         history(store, base, &mut report, &mut findings, false)?;
     }
+    event.checked(store, &report);
     if !findings.is_empty() {
         return Ok((Value::Null, findings));
     }
