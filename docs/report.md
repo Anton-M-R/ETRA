@@ -14,6 +14,8 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 **Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Expand a group of findings to inspect each affected revision. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection.
 
+[Review challenges](reasoning.md#leave-an-objection-for-the-next-reviewer) show objections and their status. Follow the question to its original target, the current revision, the proposed or reviewed answer and its supporting results. An open or reopened reviewed challenge holds a new release. Draft questions and prompts for engineering judgment can appear even when the trace check passes. Compare the stated test inputs and credited claims with the actual procedure.
+
 **Tested designs** lists the implementations reached through the subjects, including members of a tested assembly. A linked design can still lack a passing result for a particular requirement.
 
 Follow **Conflicting evidence** from a blocked pass to the result that contradicts it. Inspect the test and any rejected repeats even if the configuration omits them. A draft repeat stays outside the selection until the team selects it or it becomes an applicable reviewed repeat.

@@ -179,21 +179,57 @@ function roleFacts(key,r) {
 function recording(result) {
   return result.recording==="run" ? "Command run · exit "+result.exit : "Attestation · no recorded run";
 }
+function pinLinks(pins) {
+  const box=chunk(pins,p=>traceLink(p),6);
+  box.className="flex";
+  return box;
+}
+function reviewQuestion(row) {
+  return div("row",div("flex",traceLink(row.pin),badge(row.code)),row.question,
+    row.removed?.map(q=>small(q)),row.removed && mono("engtrace "+row.next.join(" ")));
+}
+function challengeStatus(row) {
+  const tone=row.blocking?"bad":row.status==="resolved"?"":"warn";
+  return badge(row.status,tone);
+}
+function objection(row) {
+  return div("row",div("flex",challengeStatus(row),traceLink(row.pin),small("on"),traceLink(row.selected||row.target)),
+    el("b","",row.title),row.reason && small(row.reason));
+}
 function detailsFor(n) {
   const fields={criterion:"Acceptance",conditions:"Conditions",verification:"Method",method:"Procedure",
     origin:"Origin",reason:"Rationale",goal:"Goal",constraints:"Constraints",reopen:"Revisit when",
     datum:"Datum",envelope:"Envelope",open:"Open questions",sku:"SKU"};
   const detail=el("dl","",Object.entries(fields).map(([k,title])=>note(title,n[k])));
+  if (n.kind==="challenge") {
+    const row=check.challenges.find(c=>c.pin===n.pin);
+    if (row) {
+      detail.append(note("Review status",challengeStatus(row)));
+      if(row.selected && row.selected!==n.target) detail.append(note("Current subject",traceLink(row.selected)));
+      const explanations={"target-changed":"The subject changed","support-unselected":"This result is outside the selection",
+        "support-uncredited":"This result has no current credit","support-unrelated":"This result does not cover the claim"};
+      for(const cause of row.causes) detail.append(note(explanations[cause.code] || cause.code,
+        div("flex",traceLink(cause.pin),small(cause.code))));
+    }
+    detail.append(note("Question about",traceLink(n.target)));
+    if(n.answer) detail.append(note(n.state==="draft"?"Proposed answer":"Answer",n.answer),
+      note("Supporting results",div("flex",n.support.map(p=>traceLink(p)))));
+    detail.append(note("History",mono("engtrace history "+n.pin)));
+  }
   const result=evidence.get(n.pin) || n.evidence;
   if (result) {
     detail.append(note("Recording",recording(result)),
       note("Test",div("flex",traceLink(result.test),badge(result.mode))),
       note("Procedure",result.method),
-      note("Subjects",div("flex",result.subjects.map(p=>traceLink(p)))));
+      note("Procedure conditions",result.test_conditions),
+      note("Subjects",pinLinks(result.subjects)),
+      note("Stated inputs",pinLinks(result.targets)));
+    if (result.credited_for) detail.append(note("Credited for",result.credited_for.length
+      ? pinLinks(result.credited_for) : small("No credit in the current matrix")));
     if (result.subject_designs) {
       const designs=result.subject_designs;
       detail.append(note("Tested designs",designs.length
-        ? chunk(designs,p=>traceLink(p),6)
+        ? pinLinks(designs)
         : small("No implementation linked to these subjects")));
     }
     if (review.evidence_details) {
@@ -207,15 +243,15 @@ function detailsFor(n) {
     }
   }
   if (n.parameters) {
-    detail.append(facts("Controlling dimensions",Object.entries(n.parameters).map(([key,v])=>
+    detail.append(facts(n.kind==="interface"?"Controlling dimensions":"Numeric limits",Object.entries(n.parameters).map(([key,v])=>
       div("pair",key,mono(v.value+(v.tolerance!=null?" ± "+v.tolerance:"")+" "+v.unit)))));
   }
   if (n.choice) {
     detail.append(note("Selected",traceLink(n.choice)),
       note("Other options",div("flex",n.options.filter(p=>p!==n.choice).map(p=>traceLink(p)))));
   }
-  if (n.assessment || (n.choice && review)) {
-    const questions=n.choice && review ? review.questions : n.assessment;
+  if (n.assessment || ((n.choice || n.critical) && review)) {
+    const questions=(n.choice || n.critical) && review ? review.questions : n.assessment;
     for (const field of Object.keys(questions)) {
       detail.append(note(review?.questions[field] || field,n.assessment?.[field] || badge("Unanswered","warn")));
     }
@@ -235,7 +271,7 @@ function detailsFor(n) {
 
 function finding(row,detail=false) {
   const b=div("finding",div("flex",badge(row.code,"bad"),!detail && row.pin && traceLink(row.pin),
-    row.current && traceLink(row.current),row.ref && traceLink(row.pin+":"+row.ref,row.ref),row.slot && mono(row.slot),
+    row.challenge && traceLink(row.challenge),row.current && traceLink(row.current),row.ref && traceLink(row.pin+":"+row.ref,row.ref),row.slot && mono(row.slot),
     row.variant && small("Variant "+row.variant)),
     row.path && mono(row.path),div("message",row.message));
   if (Array.isArray(row.limits)) b.append(...row.limits.map(t=>div("sub",t)));
@@ -308,7 +344,8 @@ function inspect(key,push=true,open=true) {
     div("trace-head",trail.length ? button("back",()=>inspect(trail.pop(),false),"‹ Back") : el("span","eyebrow","Trace details"),
       div("flex",badge(kind),close)),
     div("record",title,div("flex",mono(key),n && badge(n.state,n.state==="draft"?"warn":""),
-      r?.critical && badge("Critical","warn"),!active.has(owner) && badge("Outside selection","warn"),
+      (r?.critical||n?.critical) && badge("Critical","warn"),n?.joint && badge("Joint check"),
+      n?.kind==="challenge"?badge("Review record"):!active.has(owner) && badge("Outside selection","warn"),
       pending.has(owner) && badge("Needs review","warn"),
       n?.outcome && badge("Recorded "+n.outcome,n.outcome==="pass"?"":"bad"))));
   const upstream=selectedReasons(key);
@@ -329,6 +366,13 @@ function inspect(key,push=true,open=true) {
   const omitted=[...(review?.omissions||[]),...(review?.native_omissions||[])].find(x=>x.position===key);
   const positionsHere=kind==="schematic" ? [...positions].filter(([,v])=>v.schematic===key).map(([p])=>p) : locations.get(key)||[];
   function section(content) { if(content) trace.append(content); }
+  const concerns=check.challenges.filter(c=>c.pin!==key && (upstream.has(c.selected||c.target)
+    || c.support?.includes(key) || affected.has(c.selected||c.target)));
+  if(concerns.length) section(facts("Review challenges",chunk(concerns,objection,4)));
+  const prompts=check.prompts.filter(p=>p.pin===key || p.targets?.includes(key));
+  if(prompts.length) section(facts("Questions for review",chunk(prompts,reviewQuestion,4)));
+  const draft=check.pending_questions.find(q=>q.selected===key);
+  if(draft) section(facts("Draft questions",traceLink(draft.pin),draft.open.map(q=>div("sub",q))));
   if (omitted) section(div("hint",omission(omitted)));
   section(r ? roleFacts(key,r) : detailsFor(n));
   if(offer) section(div("metrics",note("Installed",amount(offer.installed)),note("Unit price",unitCost(offer))));
@@ -417,6 +461,9 @@ function showReview() {
   const link=x=>entry(x.pin);
   const path=p=>div("row",mono(p));
   if (blockers.length) root.append(blockerList(blockers));
+  list("Review challenges",check.challenges,objection,true);
+  list("Questions for review",check.prompts,reviewQuestion);
+  list("Draft questions",check.pending_questions,q=>div("row",div("flex",traceLink(q.pin),small("Draft after"),traceLink(q.selected)),q.open.map(t=>small(t))));
   list("Files without an owner",gaps,d=>path(d.path),!blockers.length);
   list("Affected records",check.needs_review,p=>entry(p));
   list("Deferred legacy files",check.deferred,path,true);

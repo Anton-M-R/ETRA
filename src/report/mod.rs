@@ -1,7 +1,7 @@
 //! A self-contained, read-only view of the same selection, checks and bill as the CLI.
 
 use crate::error::{Error, Result, ensure};
-use crate::fields::{items, names};
+use crate::fields::{items, names, text};
 use crate::graph::{Graph, Pins};
 use crate::json::digest;
 use crate::store::Store;
@@ -152,6 +152,14 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
         if let Some(excluded) = selection["exclude"].as_object() {
             pins.extend(excluded.keys().cloned());
         }
+    }
+    for row in items(check, "challenges") {
+        pins.insert(text(row, "pin").into());
+        pins.insert(text(row, "target").into());
+        pins.extend(names(row, "support").map(String::from));
+    }
+    for row in items(check, "pending_questions") {
+        pins.insert(text(row, "pin").into());
     }
     for row in diagnostics.iter().chain(items(check, "retests")) {
         for key in ["pin", "current", "failure", "test"] {

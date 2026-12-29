@@ -445,3 +445,47 @@ fn report_keeps_ranges_stock_pack_sizes_and_observed_quantities_separate() {
     assert!(payload(&out)["bill"].is_null());
     assert!(payload(&out)["bill_error"]["message"].is_string());
 }
+
+#[test]
+fn the_review_links_pending_questions_and_unselected_support_without_exposing_private_details() {
+    let p = bench();
+    let path = p.root.join("answer.html");
+    let args = ["report", "kit", "--output", path.to_str().unwrap()];
+    let review = p.ok(&["review", "kit"]);
+    let evidence = &review["evidence"][0];
+    let subject = evidence["subjects"][0].as_str().unwrap();
+    let pin = evidence["pin"].as_str().unwrap();
+    let mut result = p.edit(pin);
+    result.as_object_mut().unwrap().remove("base");
+    result["id"] = json!("separate-result");
+    result["observed"] = json!("PRIVATE_READING");
+    p.cli(
+        &["save", "-", "--reviewed-by", "PRIVATE_REVIEWER"],
+        Some(result),
+        0,
+    );
+    p.save(
+        "alignment",
+        "challenge",
+        "Does it fit?",
+        json!({
+            "target":subject,"answer":"The spare was within limits","support":["separate-result@1"]
+        }),
+    );
+    let mut pending = p.edit(subject);
+    pending["open"] = json!(["Check alignment"]);
+    let draft = p.cli(&["save", "-"], Some(pending), 0)["data"]["pin"].clone();
+    assert!(codes(&p.fail(&args, 1)).contains("challenge"));
+    let model = payload(&path);
+    let rows = model["related"].as_array().unwrap();
+    assert_eq!(model["check"]["challenges"], model["review"]["challenges"]);
+    assert_eq!(model["check"]["challenges"][0]["status"], "reopened");
+    assert_eq!(model["check"]["pending_questions"][0]["pin"], draft);
+    for pin in [json!("alignment@1"), draft, json!("separate-result@1")] {
+        assert!(rows.iter().any(|r| r["pin"] == pin), "{pin}");
+    }
+    assert!(!model.to_string().contains("PRIVATE_"));
+    p.fail(&[&args[..], &["--evidence-details"]].concat(), 1);
+    let full = payload(&path);
+    assert!(full["related"].to_string().contains("PRIVATE_READING"));
+}
