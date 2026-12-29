@@ -57,6 +57,21 @@ fn existing_unowned_files_are_reported_while_new_and_edited_files_block() {
 }
 
 #[test]
+fn a_pre_adoption_commit_cannot_protect_the_new_policy() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    p.write("design/input.txt", "legacy");
+    let before = p.commit("Before adoption");
+    p.init();
+    p.draft("read", "need", "Investigate the input", json!({}));
+    let first = p.fail(&["check", "--incremental", "--base", &before], 1);
+    assert!(codes(&first).contains("base-project"));
+    assert_eq!(first["data"]["deferred"], json!(["design/input.txt"]));
+    let adopted = p.commit("Review policy");
+    p.ok(&["check", "--incremental", "--base", &adopted]);
+}
+
+#[test]
 fn incremental_cannot_be_used_as_a_release_gate() {
     let (p, base) = legacy();
     p.fail(&["check", "--incremental"], 2);

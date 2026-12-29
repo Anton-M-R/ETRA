@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 6;
+const FORMAT: u64 = 7;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -89,6 +89,9 @@ fn manifest(
     }
     if format >= 5 {
         body["retests"] = report["retests"].clone();
+    }
+    if format >= 7 {
+        body["project_path"] = json!(tree.project_path);
     }
     Ok(seal(body))
 }
@@ -260,7 +263,11 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         .filter(|f| (1..=FORMAT).contains(f))
         .ok_or_else(|| Error::invalid("Unknown release format"))?;
     let reference = text(result, "commit");
-    let tree = Tree::read(&store.root, reference).map_err(|error| {
+    let original = (format >= 7).then(|| text(result, "project_path"));
+    let tree = Tree::read_at(&store.root, reference, original).map_err(|error| {
+        if error.code != "git" {
+            return error;
+        }
         Error::new(&error.code, format!(
             "Cannot read commit {reference} for release {name}. Fetch the branch or tag that retains it. Deepen a shallow clone. {error}"
         ))
@@ -269,6 +276,11 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         tree.commit == reference,
         "modified",
         "Expected an exact Git commit"
+    );
+    ensure!(
+        tree.entries.contains_key(POLICY),
+        "project-path",
+        "No project policy at this path in {reference}. For a release before format 7, verify from a checkout containing the manifest at its original location."
     );
     let (mut expected, findings) = rebuild(
         &tree,

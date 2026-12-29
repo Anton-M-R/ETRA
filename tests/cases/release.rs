@@ -79,6 +79,36 @@ fn require_committed_inputs_and_recover_exact_history() {
 }
 
 #[test]
+fn a_moved_project_reads_the_frozen_directory_and_rejects_an_unrelated_base() {
+    let mut p = Project::new();
+    p.git(&["init", "-q"]);
+    let repo = p.root.clone();
+    let old = "parts [A]:front/reader";
+    p.root = repo.join(old);
+    fs::create_dir_all(&p.root).unwrap();
+    reader(&p);
+    commit(&p);
+    let frozen = p.ok(&["release", "first", "reader@1"]);
+    let before = p.commit("Save first release");
+    p.root = repo;
+    p.git(&["mv", old, "display"]);
+    let after = p.commit("Move project");
+    p.root = p.root.join("display");
+    assert_eq!(p.ok(&["verify", "first"]), frozen);
+    assert_eq!(p.ok(&["bom", "--release", "first"]), frozen["bom"]);
+    assert_eq!(frozen["project_path"], old);
+    p.ok(&["check", "--config", "reader", "--base", &after]);
+    fs::remove_file(p.root.join(".engtrace/releases/first.json")).unwrap();
+    let wrong = p.fail(&["check", "--config", "reader", "--base", &before], 1);
+    assert!(codes(&wrong).contains("base-project"));
+    let right = p.fail(&["check", "--config", "reader", "--base", &after], 1);
+    assert!(codes(&right).contains("history"));
+    let release = p.fail(&["release", "second", "reader@1", "--base", &before], 1);
+    assert!(codes(&release).contains("base-project"));
+    assert!(p.ok(&["releases"]).as_array().unwrap().is_empty());
+}
+
+#[test]
 fn never_release_when_drafts_are_in_the_selected_design() {
     let (p, config) = unit("Dial reader");
     p.draft(

@@ -165,7 +165,8 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 6);
+    assert_eq!(current["format"], 7);
+    assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
     assert_eq!(&bill["native_omissions"], flags);
@@ -232,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 6);
+    assert_eq!(current["format"], 7);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -253,6 +254,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     forged.as_object_mut().unwrap().remove("digest");
     forged["name"] = json!("updated");
     forged["format"] = current["format"].clone();
+    forged["project_path"] = current["project_path"].clone();
     forged["retests"] = json!([]);
     forged["digest"] = super::release::seal(&forged).into();
     p.write(".engtrace/releases/updated.json", forged.to_string());

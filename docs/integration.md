@@ -13,14 +13,14 @@ engtrace init --name fixture \
 
 Use forward slashes and quote the patterns. A single `*` matches within a path component. A complete `**` can span directories. The inventory includes ignored and untracked files. Git metadata and the trace register are outside it. An explicit file link still applies if the path matches an ignore pattern. Do not bind symlinks, submodules, paths outside the project or the register itself. Keep generated caches outside coverage, and include authoritative generators and outputs.
 
-Choose the initial boundary with a reviewer. Commit the policy and the first records. A need alone gives no release coverage. When policy changes, review the actual file diff and update the accepted base in a separate trusted step.
+Choose the initial boundary with a reviewer. Commit the policy and the first records. A need alone gives no release coverage. To change the boundary, edit the `control` and `ignore` arrays in `.engtrace/project.json`. Inspect the gaps with `engtrace check`. Compare the policy diff with the native file inventory. Review the change and update the accepted base in a separate trusted step.
 
 Use a fixed path prefix when you know where the inputs live. For example, `hardware/**/*.kicad_sch` limits discovery to `hardware`. A leading `**` requires a project-wide search. Ignore a whole cache with `cache/**`. The pattern `cache/*` still allows matches in subdirectories. Discovery never follows a symlink. A link in the fixed path to a controlled directory or an unreadable directory in the search stops the check.
 
 ## Adopt part of a design
 
 1. Save a draft for the first change. Use `engtrace check` to list unowned files, missing inputs, orphan positions and affected records.
-2. Use `engtrace check --incremental --base "$BASE_SHA"` during adoption. Set the base to a trusted commit that contains the previous tree. Unowned files with unchanged bytes and no prior owner appear in `data.deferred`. The full gap list stays in `data.uncovered`.
+2. Use `engtrace check --incremental --base "$BASE_SHA"` during adoption. Choose a trusted commit with a policy at this project path. A commit before initialization reports `base-project`. Unowned files with unchanged bytes and no prior owner appear in `data.deferred`. The full gap list stays in `data.uncovered`.
 3. New, changed and deleted controlled files need attention. The first revision that binds a path ends its deferral, even if a later revision drops that path. Assign another owner or review a change to the coverage boundary. Ordinary findings on recorded work still fail the check.
 4. Switch to the full check when ready. Incremental mode cannot be combined with a configuration or a release. It never approves the deferred files.
 
@@ -59,6 +59,14 @@ The base comparison protects files that existed at that commit, including previo
 
 Keep the job definition, executable, base choice and branch rules under independent control. Require review of changes to the policy, evidence, engineering judgments and native checks. Do not run untrusted design scripts in a privileged job. Plain hashes detect edits and disagreements. They are not signatures. A writer who can replace history, invent reviews or change a required job can defeat these controls.
 
+## Move a project within a repository
+
+Move the whole directory in a separate commit. Include `.engtrace/` and all native inputs. A trusted base must contain the policy at the location the job checks. A missing policy gives `base-project`. Keep the repository path under independent review, especially when another project once used the destination.
+
+For a pure move, compare the old and new Git tree IDs from the repository root. For example, run `git rev-parse "$BEFORE:products/reader" "$AFTER:instruments/reader"`. Require identical IDs. Review the path change before setting the job's project directory and trusted base to the new location. Check later edits against that commit.
+
+New manifests record `project_path` relative to the repository root. After a move, `verify` and `bom --release` still read the original directory in the source commit. For a manifest from formats 1 through 6, use a separate clone at a commit that still contains the manifest at its old path.
+
 ## Freeze and recover
 
 Run `engtrace release NAME CONFIG@REV --base "$BASE_SHA"` after committing the configuration, its inputs, policy and controlled files. The CLI checks a separate reconstruction of HEAD before publishing the manifest. An unrelated uncommitted draft without new controlled files can stay outside the release. Commit the new file in `.engtrace/releases/`. Keep its source commit reachable. Use a new name for each baseline.
@@ -78,11 +86,13 @@ In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for mater
 
 An earlier version could miss a failed test after a change to the assembly or its part numbers. If the original manifest still reconstructs exactly, `verify` and `bom --release` return the historical data with `conflicting-evidence`, `ok: false` and exit 1. Treat the data as a record of what was released. Resolve the finding with a [reviewed repeat](records.md#record-evidence) before you issue a new release. The CLI withholds data if the reconstruction differs from the original.
 
-The CLI can reconstruct releases in formats 1 through 5 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
+The CLI can reconstruct releases in formats 1 through 6 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
 
 Format 5 added `retests`. The list pairs each resolved failure and its digest with the reviewed repeat. Earlier formats could omit an inferred repeat from the manifest. The CLI checks the repeat against the original commit before it reproduces the older record list. A missing or changed report outside that list leaves the failure open. You can still recover the original bill with exit 1. The CLI always requires the frozen inputs. Use a trusted Git base to protect the original manifest itself.
 
-New releases use format 6. The matrix follows shared interfaces through local requirements to both sides of a fit. For an older release that lacks this joint check, `verify` returns the exact historical matrix with a `fit` finding and exit 1. Check the listed subjects together before issuing another release.
+Since format 6, the matrix follows shared interfaces through local requirements to both sides of a fit. For an older release that lacks this joint check, `verify` returns the exact historical matrix with a `fit` finding and exit 1. Check the listed subjects together before issuing another release.
+
+New releases use format 7. They [pin the project directory](#move-a-project-within-a-repository) as well as the Git commit.
 
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 

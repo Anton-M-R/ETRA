@@ -53,12 +53,19 @@ pub struct Entry {
 
 pub struct Tree {
     pub commit: String,
+    pub project_path: String,
     pub entries: BTreeMap<String, Entry>,
     root: PathBuf,
 }
 
 impl Tree {
     pub fn read(root: &Path, reference: &str) -> Result<Self> {
+        Self::read_at(root, reference, None)
+    }
+
+    /// Use the same literal path in the Git tree for release and verification.
+    /// The original directory need not exist in the current checkout.
+    pub(crate) fn read_at(root: &Path, reference: &str, original: Option<&str>) -> Result<Self> {
         ensure!(
             !reference.trim().is_empty(),
             "git",
@@ -80,11 +87,45 @@ impl Tree {
             "git",
             "Expected one Git commit"
         );
-        let raw = git(root, &["ls-tree", "-r", "-z", &commit, "--", "."])?;
+        let project_path = match original {
+            Some(path) => path.to_owned(),
+            None => {
+                let prefix = git(root, &["rev-parse", "--show-prefix"])?;
+                utf8(&prefix)?.strip_suffix("/\n").unwrap_or(".").to_owned()
+            }
+        };
+        let prefix = if project_path == "." {
+            String::new()
+        } else {
+            ensure!(
+                !project_path.contains('\0')
+                    && project_path
+                        .split('/')
+                        .all(|c| !matches!(c, "" | "." | "..")),
+                "modified",
+                "Invalid project path in release"
+            );
+            format!("{project_path}/")
+        };
+        let path = if prefix.is_empty() { "." } else { &prefix };
+        let raw = git(
+            root,
+            &[
+                "--literal-pathspecs",
+                "ls-tree",
+                "--full-tree",
+                "-r",
+                "-z",
+                &commit,
+                "--",
+                path,
+            ],
+        )?;
         let mut entries = BTreeMap::new();
         for row in raw.split(|b| *b == 0).filter(|r| !r.is_empty()) {
             let bad = || Error::new("git", "Invalid ls-tree output");
             let (header, name) = utf8(row)?.split_once('\t').ok_or_else(bad)?;
+            let name = name.strip_prefix(&prefix).ok_or_else(bad)?;
             let mut columns = header.split_whitespace();
             let mode = columns.next().ok_or_else(bad)?;
             let kind = columns.next().ok_or_else(bad)?;
@@ -95,6 +136,7 @@ impl Tree {
         Ok(Self {
             root: root.into(),
             commit,
+            project_path,
             entries,
         })
     }
@@ -242,6 +284,10 @@ pub fn history(
 ) -> Result<()> {
     let tree = Tree::read(&store.root, base)?;
     report["base"] = json!(tree.commit);
+    if !tree.entries.contains_key(POLICY) {
+        diagnostics.push(json!({"code":"base-project","base":tree.commit,"path":POLICY,
+            "message":"The base has no project policy at this location. Review the initial register or directory move and choose a trusted commit that contains it."}));
+    }
     let mut blobs = tree.blobs()?;
     for (name, entry) in &tree.entries {
         if name.starts_with(".engtrace/") && !blobs.matches(&store.root.join(name), Some(entry))? {

@@ -70,6 +70,7 @@ fn a_new_register_and_partial_adoption_are_inspectable_without_a_selection() {
     p.write("design/old.c", "void f(void){}");
     let base = p.commit("Before adoption");
     p.init();
+    let adopted = p.commit("Set coverage");
     let dest = p.root.join("view.html");
     let args = ["report", "--output", dest.to_str().unwrap()];
     let report = p.fail(&args, 1);
@@ -78,7 +79,13 @@ fn a_new_register_and_partial_adoption_are_inspectable_without_a_selection() {
     assert_eq!(model["graph"]["nodes"], json!([]));
     assert!(model["configuration"].is_null() && model["bill"].is_null());
     p.draft("optics", "need", "Read a fiducial", json!({}));
-    p.ok(&[&args[..], &["--incremental", "--base", &base]].concat());
+    let missing = p.fail(
+        &[&args[..], &["--incremental", "--base", &base]].concat(),
+        1,
+    );
+    assert!(codes(&missing).contains("base-project"));
+    assert_eq!(payload(&dest)["diagnostics"], missing["diagnostics"]);
+    p.ok(&[&args[..], &["--incremental", "--base", &adopted]].concat());
     let data = payload(&dest);
     assert_eq!(data["check"]["mode"], "incremental");
     assert_eq!(data["check"]["deferred"], json!(["design/old.c"]));
