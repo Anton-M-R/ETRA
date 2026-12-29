@@ -334,7 +334,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
     }
 }
 
-/// Follow local datum or calculation records to the first implementations.
+/// Follow a shared interface through its derived limits to the first implementations.
 /// A whole assembly further downstream does not add another side to a fit.
 fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSet<&'a str> {
     let mut subjects = BTreeSet::new();
@@ -353,6 +353,11 @@ fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSe
                     subjects.insert(consumer.as_str());
                 }
                 "interface" | "calculation" => pending.push(consumer),
+                kind if !graph.legacy_fit
+                    && (OBLIGATIONS.contains(&kind) || matches!(kind, "proposal" | "position")) =>
+                {
+                    pending.push(consumer)
+                }
                 _ => (),
             }
         }

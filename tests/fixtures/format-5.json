@@ -1,0 +1,389 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "fit"
+    },
+    ".engtrace/records/hole-limit/000000001.json": {
+      "digest": "6f8c449f502acfddff8e9322c81b61ca5398462a85ffd92d8b18320a348ad999",
+      "hashes": {},
+      "inputs": {
+        "joint@1": "3c30c5ef5b2ea3b207ade346e974807b540b41f5147ef53f175a498f87548a66"
+      },
+      "pin": "hole-limit@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "criterion": "In drawing tolerance",
+        "id": "hole-limit",
+        "kind": "constraint",
+        "origin": "Fit calculation",
+        "title": "Limit the hole diameter",
+        "uses": [
+          "joint@1"
+        ],
+        "verification": "measurement"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/hole-ok/000000001.json": {
+      "digest": "3b4f5947caf571c847924459e3c6734d05a6e32fbaa44dc15a024cf839ab22aa",
+      "hashes": {
+        "hole.log": "2c2fc35495f4c2d157a404b82796488c012abeec5361534abbc9dddf3d305526"
+      },
+      "inputs": {
+        "hole-test@1": "ae9e550c619e4bc290a6b3039dc1d944e69efa142ce79e8082c9fa1e8a50f675",
+        "hole@1": "8ca19b6be73078ceeda2c3ae735057c4e4565bcda7ed341f535b952b6a905123"
+      },
+      "pin": "hole-ok@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "id": "hole-ok",
+        "kind": "evidence",
+        "observed": "In tolerance",
+        "outcome": "pass",
+        "sources": [
+          "hole.log"
+        ],
+        "subjects": [
+          "hole@1"
+        ],
+        "test": "hole-test@1",
+        "title": "hole report"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/hole-test/000000001.json": {
+      "digest": "ae9e550c619e4bc290a6b3039dc1d944e69efa142ce79e8082c9fa1e8a50f675",
+      "hashes": {},
+      "inputs": {
+        "hole-limit@1": "6f8c449f502acfddff8e9322c81b61ca5398462a85ffd92d8b18320a348ad999",
+        "join@1": "52e1a74ec7a6d7b33f81f2cbf0852bec05bec97e7fc7285bb3c3d17b2ee827d1",
+        "joint@1": "3c30c5ef5b2ea3b207ade346e974807b540b41f5147ef53f175a498f87548a66"
+      },
+      "pin": "hole-test@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "id": "hole-test",
+        "kind": "test",
+        "method": "Gauge",
+        "mode": "measurement",
+        "title": "Measure hole",
+        "uses": [
+          "hole-limit@1",
+          "joint@1",
+          "join@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/hole/000000001.json": {
+      "digest": "8ca19b6be73078ceeda2c3ae735057c4e4565bcda7ed341f535b952b6a905123",
+      "hashes": {
+        "design/hole.txt": "c46878619049a180133214137855d59b5b8c790db766480b41063fad4150e449"
+      },
+      "inputs": {
+        "hole-limit@1": "6f8c449f502acfddff8e9322c81b61ca5398462a85ffd92d8b18320a348ad999"
+      },
+      "pin": "hole@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "constraints": [
+          "Free sliding"
+        ],
+        "goal": "Close lid",
+        "id": "hole",
+        "kind": "mechanical",
+        "sources": [
+          "design/hole.txt"
+        ],
+        "title": "hole",
+        "uses": [
+          "hole-limit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/join/000000001.json": {
+      "digest": "52e1a74ec7a6d7b33f81f2cbf0852bec05bec97e7fc7285bb3c3d17b2ee827d1",
+      "hashes": {},
+      "inputs": {},
+      "pin": "join@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "criterion": "Close without interference",
+        "id": "join",
+        "kind": "need",
+        "origin": "Drawing",
+        "title": "Fit the lid",
+        "verification": "measurement"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/joint/000000001.json": {
+      "digest": "3c30c5ef5b2ea3b207ade346e974807b540b41f5147ef53f175a498f87548a66",
+      "hashes": {},
+      "inputs": {
+        "join@1": "52e1a74ec7a6d7b33f81f2cbf0852bec05bec97e7fc7285bb3c3d17b2ee827d1"
+      },
+      "pin": "joint@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "datum": "Pin axis",
+        "id": "joint",
+        "kind": "interface",
+        "parameters": {
+          "clearance": {
+            "unit": "mm",
+            "value": 0.2
+          }
+        },
+        "title": "Sliding fit",
+        "uses": [
+          "join@1"
+        ],
+        "verification": "measurement"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/pin-limit/000000001.json": {
+      "digest": "b3837e81b0df8e8b96a8aefcedbde31a56dc18f8949f1ab496677163454cc2f5",
+      "hashes": {},
+      "inputs": {
+        "joint@1": "3c30c5ef5b2ea3b207ade346e974807b540b41f5147ef53f175a498f87548a66"
+      },
+      "pin": "pin-limit@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "criterion": "In drawing tolerance",
+        "id": "pin-limit",
+        "kind": "constraint",
+        "origin": "Fit calculation",
+        "title": "Limit the pin diameter",
+        "uses": [
+          "joint@1"
+        ],
+        "verification": "measurement"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/pin-ok/000000001.json": {
+      "digest": "e271957fa235cfd8fde5d6f6565ca2f5a8f72b982219b9aa4e6e2c8e05747b5e",
+      "hashes": {
+        "pin.log": "2c2fc35495f4c2d157a404b82796488c012abeec5361534abbc9dddf3d305526"
+      },
+      "inputs": {
+        "pin-test@1": "9dd65b6271ef37e7eb1909cadb42e748b609591861edac5392f6926118e623dd",
+        "pin@1": "9ebd20135c78f63076bbe1f583ecbc8efdb540bfdab8a0b492acdb97fc3f9c56"
+      },
+      "pin": "pin-ok@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "id": "pin-ok",
+        "kind": "evidence",
+        "observed": "In tolerance",
+        "outcome": "pass",
+        "sources": [
+          "pin.log"
+        ],
+        "subjects": [
+          "pin@1"
+        ],
+        "test": "pin-test@1",
+        "title": "pin report"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/pin-test/000000001.json": {
+      "digest": "9dd65b6271ef37e7eb1909cadb42e748b609591861edac5392f6926118e623dd",
+      "hashes": {},
+      "inputs": {
+        "join@1": "52e1a74ec7a6d7b33f81f2cbf0852bec05bec97e7fc7285bb3c3d17b2ee827d1",
+        "joint@1": "3c30c5ef5b2ea3b207ade346e974807b540b41f5147ef53f175a498f87548a66",
+        "pin-limit@1": "b3837e81b0df8e8b96a8aefcedbde31a56dc18f8949f1ab496677163454cc2f5"
+      },
+      "pin": "pin-test@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "conditions": "Maximum material",
+        "id": "pin-test",
+        "kind": "test",
+        "method": "Gauge",
+        "mode": "measurement",
+        "title": "Measure pin",
+        "uses": [
+          "pin-limit@1",
+          "joint@1",
+          "join@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/pin/000000001.json": {
+      "digest": "9ebd20135c78f63076bbe1f583ecbc8efdb540bfdab8a0b492acdb97fc3f9c56",
+      "hashes": {
+        "design/pin.txt": "6ede9fbe1794f98840567476203498094b9a04d45435e8486efa919af58b7493"
+      },
+      "inputs": {
+        "pin-limit@1": "b3837e81b0df8e8b96a8aefcedbde31a56dc18f8949f1ab496677163454cc2f5"
+      },
+      "pin": "pin@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "constraints": [
+          "Free sliding"
+        ],
+        "goal": "Close lid",
+        "id": "pin",
+        "kind": "mechanical",
+        "sources": [
+          "design/pin.txt"
+        ],
+        "title": "pin",
+        "uses": [
+          "pin-limit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/unit/000000001.json": {
+      "digest": "78830c7a2e1d44ef853d45275707f9a19df7bceb39ca0c8036b593cc8549d296",
+      "hashes": {},
+      "inputs": {
+        "hole-ok@1": "3b4f5947caf571c847924459e3c6734d05a6e32fbaa44dc15a024cf839ab22aa",
+        "hole@1": "8ca19b6be73078ceeda2c3ae735057c4e4565bcda7ed341f535b952b6a905123",
+        "pin-ok@1": "e271957fa235cfd8fde5d6f6565ca2f5a8f72b982219b9aa4e6e2c8e05747b5e",
+        "pin@1": "9ebd20135c78f63076bbe1f583ecbc8efdb540bfdab8a0b492acdb97fc3f9c56"
+      },
+      "pin": "unit@1",
+      "previous": null,
+      "reviewer": "peer",
+      "spec": {
+        "evidence": [
+          "pin-ok@1",
+          "hole-ok@1"
+        ],
+        "id": "unit",
+        "kind": "configuration",
+        "roots": [
+          "pin@1",
+          "hole@1"
+        ],
+        "title": "Pin and hole",
+        "variant": "rigid"
+      },
+      "state": "reviewed"
+    },
+    "design/hole.txt": "drawing hole\n",
+    "design/pin.txt": "drawing pin\n",
+    "hole.log": "In tolerance\n",
+    "pin.log": "In tolerance\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "3883462c0ffc82fbab99392f0f241fd7eec1c1ac",
+    "configuration": "unit@1",
+    "digest": "9ed31d8f96c3713306f9e4e40a61c339fe7f7d12ce218ba03b0002c2dd153dfd",
+    "format": 5,
+    "matrix": [
+      {
+        "criterion": "In drawing tolerance",
+        "fit_subjects": [],
+        "passes": [
+          "hole-ok@1"
+        ],
+        "requirement": "hole-limit@1",
+        "title": "Limit the hole diameter",
+        "verification": "measurement"
+      },
+      {
+        "criterion": "Close without interference",
+        "fit_subjects": [],
+        "passes": [
+          "hole-ok@1",
+          "pin-ok@1"
+        ],
+        "requirement": "join@1",
+        "title": "Fit the lid",
+        "verification": "measurement"
+      },
+      {
+        "criterion": null,
+        "fit_subjects": [],
+        "passes": [
+          "hole-ok@1",
+          "pin-ok@1"
+        ],
+        "requirement": "joint@1",
+        "title": "Sliding fit",
+        "verification": "measurement"
+      },
+      {
+        "criterion": "In drawing tolerance",
+        "fit_subjects": [],
+        "passes": [
+          "pin-ok@1"
+        ],
+        "requirement": "pin-limit@1",
+        "title": "Limit the pin diameter",
+        "verification": "measurement"
+      }
+    ],
+    "name": "independent",
+    "native": {
+      "design/hole.txt": "e01b9800ec4cc82f9c1a3d96bdc8f735f91cfb8f",
+      "design/pin.txt": "6f0a6daa9466d883959bcc4653b1046d2c5f8e48",
+      "hole.log": "db15c7ff1d0eee06237c96f701e0af5d93517d19",
+      "pin.log": "db15c7ff1d0eee06237c96f701e0af5d93517d19"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "5d075664341cd53c56c1a4a19ca41d7ee9ba80f4",
+    "records": {
+      "hole-limit@1": "6f8c449f502acfddff8e9322c81b61ca5398462a85ffd92d8b18320a348ad999",
+      "hole-ok@1": "3b4f5947caf571c847924459e3c6734d05a6e32fbaa44dc15a024cf839ab22aa",
+      "hole-test@1": "ae9e550c619e4bc290a6b3039dc1d944e69efa142ce79e8082c9fa1e8a50f675",
+      "hole@1": "8ca19b6be73078ceeda2c3ae735057c4e4565bcda7ed341f535b952b6a905123",
+      "join@1": "52e1a74ec7a6d7b33f81f2cbf0852bec05bec97e7fc7285bb3c3d17b2ee827d1",
+      "joint@1": "3c30c5ef5b2ea3b207ade346e974807b540b41f5147ef53f175a498f87548a66",
+      "pin-limit@1": "b3837e81b0df8e8b96a8aefcedbde31a56dc18f8949f1ab496677163454cc2f5",
+      "pin-ok@1": "e271957fa235cfd8fde5d6f6565ca2f5a8f72b982219b9aa4e6e2c8e05747b5e",
+      "pin-test@1": "9dd65b6271ef37e7eb1909cadb42e748b609591861edac5392f6926118e623dd",
+      "pin@1": "9ebd20135c78f63076bbe1f583ecbc8efdb540bfdab8a0b492acdb97fc3f9c56",
+      "unit@1": "78830c7a2e1d44ef853d45275707f9a19df7bceb39ca0c8036b593cc8549d296"
+    },
+    "retests": [],
+    "reviews": {
+      "hole-limit@1": "peer",
+      "hole-ok@1": "peer",
+      "hole-test@1": "peer",
+      "hole@1": "peer",
+      "join@1": "peer",
+      "joint@1": "peer",
+      "pin-limit@1": "peer",
+      "pin-ok@1": "peer",
+      "pin-test@1": "peer",
+      "pin@1": "peer",
+      "unit@1": "peer"
+    }
+  }
+}

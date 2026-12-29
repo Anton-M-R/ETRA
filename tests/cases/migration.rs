@@ -157,7 +157,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     p.revise("kit", json!({"roots":["parts@2"]}));
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 5);
+    assert_eq!(current["format"], 6);
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
     assert_eq!(&bill["native_omissions"], flags);
@@ -224,7 +224,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 5);
+    assert_eq!(current["format"], 6);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -244,9 +244,61 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     let mut forged = release.clone();
     forged.as_object_mut().unwrap().remove("digest");
     forged["name"] = json!("updated");
-    forged["format"] = json!(5);
+    forged["format"] = current["format"].clone();
     forged["retests"] = json!([]);
     forged["digest"] = super::release::seal(&forged).into();
     p.write(".engtrace/releases/updated.json", forged.to_string());
     assert!(codes(&p.fail(&["verify", "updated"], 2)).contains("modified"));
+}
+
+#[test]
+fn separate_checks_of_derived_limits_do_not_establish_a_joint_fit() {
+    // At 23ddf9d each drawing had a local constraint derived from the joint.
+    // The writer credited two independent checks as proof of the fit.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-5.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/independent.json", release.to_string());
+    let sides = json!(["hole@1", "pin@1"]);
+    for cmd in [
+        &["check", "--config", "unit@1"][..],
+        &["release", "separate", "unit@1"],
+        &["verify", "independent"],
+    ] {
+        let reply = p.fail(cmd, 1);
+        assert_eq!(codes(&reply), BTreeSet::from(["fit"]));
+        assert_eq!(reply["diagnostics"][0]["pin"], "joint@1");
+        assert_eq!(reply["diagnostics"][0]["subjects"], sides);
+        if cmd[0] == "verify" {
+            assert_eq!(reply["data"], *release);
+        }
+    }
+
+    p.save("slide","test","Check the clearance together",json!({
+        "uses":["joint@1"],"mode":"measurement","method":"Fit gauge","conditions":"Maximum material"
+    }));
+    p.write("fit.log", "Minimum clearance 0.21 mm");
+    p.save(
+        "fit",
+        "evidence",
+        "Combined check",
+        json!({
+            "test":"slide@1","subjects":sides,"outcome":"pass","conditions":"Maximum material",
+            "observed":"Minimum clearance 0.21 mm","sources":["fit.log"]
+        }),
+    );
+    p.revise("unit", json!({"evidence":["hole-ok@1","pin-ok@1","fit@1"]}));
+    p.commit("Measure the assembled clearance");
+    let current = p.ok(&["release", "assembled", "unit@2"]);
+    let joint = current["matrix"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["requirement"] == "joint@1")
+        .unwrap();
+    assert_eq!(joint["fit_subjects"], sides);
+    assert_eq!(joint["passes"], json!(["fit@1"]));
+    assert_eq!(p.ok(&["verify", "assembled"]), current);
+    assert_eq!(p.fail(&["verify", "independent"], 1)["data"], *release);
 }

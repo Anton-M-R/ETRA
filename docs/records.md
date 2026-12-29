@@ -72,6 +72,8 @@ The `mechanical` records for the carrier and cover pin the same interface. Both 
 
 Check all sides of a shared interface together. This rule also applies to a pin map shared by a schematic and firmware. Pin the interface in the test's `uses`. Include each implementation in the same result's `subjects`. Inspect `fit_subjects` in the matrix for the required revisions.
 
+The check follows local interfaces, calculations, derived requirements, proposals and positions to the first implementations. For example, a pin and a hole can each have a diameter limit derived from the same sliding fit. Separate gauge reports can establish each diameter. The fit needs one result that checks both drawings together.
+
 ## Inspect an electronic position
 
 ```sh

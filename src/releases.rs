@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 5;
+const FORMAT: u64 = 6;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -113,13 +113,19 @@ fn rebuild(
     let paths = files(&archived, tree, &graph.active);
     tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
     let (mut report, mut findings) = check_graph(&graph, vec![])?;
-    let mut conflicts = Vec::new();
-    if findings.iter().any(|d| d["code"] == "conflicting-evidence") {
-        // An older writer could miss a contradiction. Keep it as a blocking
-        // finding, but reconstruct the original matrix for an exact comparison.
-        conflicts = findings
+    let mut new_findings = Vec::new();
+    let legacy_fit = format < 6
+        && graph
+            .active
+            .iter()
+            .any(|p| graph.spec(p)["kind"] == "interface");
+    if legacy_fit || findings.iter().any(|d| d["code"] == "conflicting-evidence") {
+        // Keep new findings blocking, but compare the exact historical matrix.
+        // Earlier writers missed shared interfaces behind local requirements.
+        graph.legacy_fit = legacy_fit;
+        new_findings = findings
             .into_iter()
-            .filter(|d| d["code"] == "conflicting-evidence")
+            .filter(|d| d["code"] == "conflicting-evidence" || (legacy_fit && d["code"] == "fit"))
             .collect();
         graph.adverse.retain(|a| a.retest.is_some());
         (report, findings) = check_graph(&graph, vec![])?;
@@ -133,7 +139,11 @@ fn rebuild(
         findings.retain(|d| d["code"] != "critical-omission");
     }
     if !findings.is_empty() {
-        findings.extend(conflicts);
+        for finding in new_findings {
+            if !findings.contains(&finding) {
+                findings.push(finding);
+            }
+        }
         return Ok((Value::Null, findings));
     }
     if format < 5
@@ -152,7 +162,7 @@ fn rebuild(
     }
     Ok((
         manifest(&archived, tree, name, config, &report, format)?,
-        conflicts,
+        new_findings,
     ))
 }
 
