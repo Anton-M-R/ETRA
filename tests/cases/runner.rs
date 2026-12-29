@@ -285,6 +285,7 @@ fn cancelling_a_run_stops_its_children_and_records_only_an_interruption() {
         assert!(Instant::now() < deadline, "check did not start");
         thread::sleep(Duration::from_millis(10));
     }
+    let active = p.ok(&["activity", "--operation", "run", "--findings"]);
     kill_process(Pid::from_raw(child.id() as i32).unwrap(), Signal::TERM).unwrap();
     let output = child.wait_with_output().unwrap();
     thread::sleep(Duration::from_millis(1100));
@@ -305,6 +306,9 @@ fn cancelling_a_run_stops_its_children_and_records_only_an_interruption() {
     let detail = p.ok(&["activity", "--event", id, "--output"]);
     assert_eq!(detail["output"]["stderr"]["tail"], "launched\n");
     let issues = p.ok(&["activity", "--operation", "run", "--findings"]);
+    assert_eq!(active["findings"][0]["status"], "unknown");
+    assert_eq!(active["findings"][0]["outcome"], "started");
+    assert_eq!(active["findings"][0]["event"], id);
     assert_eq!(issues["findings"][0]["status"], "unknown");
     assert_eq!(issues["findings"][0]["code"], "interrupted");
 }

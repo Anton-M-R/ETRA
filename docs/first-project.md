@@ -78,6 +78,7 @@ engtrace save - --reviewed-by Example <<'JSON'
 }
 JSON
 engtrace matrix kit
+engtrace check
 engtrace check --config kit@1
 ```
 
@@ -128,9 +129,12 @@ engtrace save - --reviewed-by Example <<'JSON'
 }
 JSON
 engtrace check --config kit@2 --base "$base"
+engtrace activity --findings --operation check
 git add firmware/levels.c .engtrace
 git commit -qm "Review the updated indicator and repeat the check"
 ```
+
+The initial coverage gaps now show `resolved` after a full working check. The failed check of `kit@1` shows `unknown` with `scope-changed`. Follow `compared_with` to the check of `kit@2`. A pass on the revised design cannot qualify the first one.
 
 ## Recover in another checkout
 

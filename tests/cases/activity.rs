@@ -333,6 +333,14 @@ fn missing_tool_timeout_and_changed_inputs_retain_distinct_attempts() {
     assert_eq!(rows[2]["exit"], 0);
     assert_eq!(event_output(&p, &rows[2])["stdout"]["tail"], "edit\n");
     assert!(!log_text(&p.logs()).contains("not-present"));
+    let findings = p.ok(&["activity", "--findings", "--operation", "run"]);
+    let attempts: BTreeSet<_> = findings["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["outcome"].as_str().unwrap())
+        .collect();
+    assert_eq!(attempts, BTreeSet::from(["skipped", "timeout", "stale"]));
 }
 
 fn failed_check() -> Project {
@@ -424,6 +432,9 @@ fn unchanged_test_can_resolve_a_failed_run_after_a_fix_but_a_skip_cannot() {
     assert_eq!(events(&proof)[0]["pin"], "observed@2");
     assert_eq!(events(&proof)[0]["actor"], "fixer");
     assert_eq!(events(&proof)[0]["outcome"], "pass");
+    let skipped = status(&p, "run", "skipped");
+    assert_eq!(skipped["status"], "unknown");
+    assert_eq!(skipped["compared_with"], finding["compared_with"]);
     assert_eq!(
         p.ok(&["activity", "--findings", "--status", "open"])["findings"],
         json!([])
@@ -563,10 +574,10 @@ fn moving_git_bases_and_changed_selections_are_distinct_checks() {
     p.write("notes", "operator notes");
     let second = p.commit("Add unrelated notes");
     assert_eq!(p.ok(&check)["base"], second);
-    assert_ne!(status(&p, "check", "uncovered")["status"], "resolved");
+    assert_eq!(status(&p, "check", "uncovered")["status"], "unknown");
     p.revise("unit", json!({"title":"Other selection"}));
     p.ok(&["check", "--base", &initial, "--config", "unit"]);
-    assert_ne!(status(&p, "check", "uncovered")["status"], "resolved");
+    assert_eq!(status(&p, "check", "uncovered")["reason"], "scope-changed");
     p.ok(&["check", "--base", &initial, "--config", "unit@1"]);
     assert_eq!(status(&p, "check", "uncovered")["status"], "resolved");
 }
@@ -722,4 +733,53 @@ fn binding_the_same_bytes_as_an_output_is_a_change_of_role() {
         events(&report)[1]["files"],
         json!([{"path":"design/frame.step","change":"rebound","role":"output"}])
     );
+}
+
+#[test]
+fn checking_a_new_configuration_revision_qualifies_the_old_findings() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    let config = software(&p);
+    p.save("unit", "configuration", "Reader", config);
+    let base = p.commit("Capture the inputs");
+    p.write("design/main.c", "int channel(void) {return 2;}\n");
+    p.fail(&["check", "--config", "unit"], 1);
+    p.revise("firmware", json!({}));
+    p.revise("run", json!({"subjects":["firmware@2"]}));
+    p.revise("unit", json!({"roots":["firmware@2"],"evidence":["run@2"]}));
+    p.ok(&["check", "--config", "unit@2", "--base", &base]);
+    let changes = status(&p, "check", "changed");
+    assert_eq!(changes["status"], "unknown");
+    assert_eq!(changes["reason"], "scope-changed");
+    assert_eq!(changes["configuration"], "unit@1");
+    let later = p.ok(&[
+        "activity",
+        "--event",
+        changes["compared_with"].as_str().unwrap(),
+    ]);
+    assert_eq!(events(&later)[0]["configuration"], "unit@2");
+    assert_eq!(
+        p.ok(&["activity", "--findings", "--status", "open"])["matched"],
+        0
+    );
+}
+
+#[test]
+fn unknown_filters_are_usage_errors_and_an_invalid_actor_is_visible_without_its_text() {
+    let p = Project::new();
+    p.init();
+    for args in [["--outcome", "failed"], ["--operation", "runs"]] {
+        assert!(codes(&p.fail(&["activity", args[0], args[1]], 2)).contains("usage"));
+    }
+    let mut cmd = p.command();
+    cmd.env("ENGTRACE_ACTOR", "Private display name")
+        .arg("check");
+    reply(&mut cmd, None, 1);
+    let rows = p.ok(&["activity", "--operation", "check"]);
+    assert_eq!(events(&rows)[0]["invalid_actor"], true);
+    assert!(events(&rows)[0]["actor"].is_null());
+    assert!(!log_text(&p.logs()).contains("Private display name"));
+    p.save("read", "need", "Read the indicator", json!({}));
+    p.ok(&["check"]);
+    assert_eq!(status(&p, "check", "empty")["status"], "resolved");
 }

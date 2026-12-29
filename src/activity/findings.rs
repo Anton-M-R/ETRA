@@ -16,6 +16,18 @@ fn target(row: &Value) -> [&str; 5] {
     .map(|k| text(row, k))
 }
 
+// A later revision answers a different question about the same configuration.
+// Link the check here and qualify its scope separately before crediting a pass.
+fn comparison_target(row: &Value) -> [&str; 5] {
+    let [operation, result, config, base, release] = target(row);
+    if matches!(operation, "check" | "release") {
+        let id = config.split_once('@').map_or(config, |(id, _)| id);
+        [operation, result, id, "", release]
+    } else {
+        [operation, result, config, base, release]
+    }
+}
+
 fn recorded<'a>(store: Option<&'a Store>, row: &Value) -> Option<&'a Value> {
     let record = store?.records.get(text(row, "pin"))?;
     (record["digest"] == row["digest"] && record["execution"].is_object()).then_some(record)
@@ -63,14 +75,18 @@ fn status(
             return ("unknown", reason);
         }
     } else {
-        // A newly bound file changes the set of checked records. Its coverage
-        // decision still uses the same policy, configuration and Git base.
-        let key = if issue["code"] == "uncovered" {
+        // Adding a record changes the checked set but can establish coverage.
+        let key = if matches!(text(issue, "code"), "uncovered" | "empty") {
             "coverage"
         } else {
             "scope"
         };
-        if !row[key].is_string() || row[key] != last[key] || row["mode"] != last["mode"] {
+        if !row[key].is_string()
+            || row[key] != last[key]
+            || row["mode"] != last["mode"]
+            || row["base_commit"] != last["base_commit"]
+            || row["configuration"] != last["configuration"]
+        {
             return ("unknown", "scope-changed");
         }
     }
@@ -101,13 +117,15 @@ pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> V
         ) {
             continue;
         }
-        let last = if matches!(text(row, "outcome"), "pass" | "fail" | "ok") {
-            *latest.entry(target(row)).or_insert(row)
-        } else {
-            row
-        };
+        let key = comparison_target(row);
+        if matches!(text(row, "outcome"), "pass" | "fail" | "ok") {
+            latest.entry(key).or_insert(row);
+        }
+        let last = latest.get(&key).copied().unwrap_or(row);
+        let unfinished = (row["outcome"] == "started").then(|| json!({"code":"unfinished"}));
         for issue in items(row, "diagnostics")
             .iter()
+            .chain(unfinished.as_ref())
             .rev()
             .filter(|v| v["code"].is_string())
         {
@@ -155,6 +173,7 @@ pub(super) fn group(rows: Vec<Value>) -> Vec<Value> {
             (
                 text(&item, "status").to_owned(),
                 text(&item, "code").to_owned(),
+                text(&item, "outcome").to_owned(),
             ),
             super::DIAGNOSTIC_KEYS.map(|k| text(&item, k).to_owned()),
         );

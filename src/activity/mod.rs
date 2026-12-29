@@ -70,16 +70,20 @@ impl Event {
         } else {
             Location::Off
         };
-        let configured = std::env::var("ENGTRACE_ACTOR").ok();
+        let configured = std::env::var_os("ENGTRACE_ACTOR");
         let actor = actor
-            .or(configured.as_deref())
+            .or_else(|| configured.as_ref()?.to_str())
             .and_then(|s| actor_label(s).ok());
+        let mut row = json!({"format":1,"operation":operation,"actor":actor,"engine":env!("CARGO_PKG_VERSION"),
+            "time":started.format(&Rfc3339).ok(),"diagnostics":[]});
+        if configured.is_some() && actor.is_none() {
+            row["invalid_actor"] = json!(true);
+        }
         Self {
             location,
             started,
             clock,
-            row: json!({"format":1,"operation":operation,"actor":actor,"engine":env!("CARGO_PKG_VERSION"),
-            "time":started.format(&Rfc3339).ok(),"diagnostics":[]}),
+            row,
         }
     }
 

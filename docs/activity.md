@@ -15,7 +15,7 @@ Use `--summary` for counts by actor, operation and outcome. It covers the full s
 
 Use relative times such as `30m` or an RFC 3339 timestamp such as `2026-01-15T12:00:00Z`. The start is inclusive. `--until` excludes its end time. Use `--event ID` to inspect one event. For an exact decision, `data.record` reads the rationale and assessment from the register. It lists configurations that reference the decision and their evidence pins. A missing record, a digest mismatch or an unreadable register gives `null`. The event remains visible.
 
-Use `ENGTRACE_ACTOR=layout` for a session, or add `--actor layout` to a command. Labels accept up to 64 ASCII letters, digits, dots, underscores or hyphens. The command line takes precedence. An unknown actor is `null`. A label is a caller's statement. It does not authenticate a person or grant review authority.
+Use `ENGTRACE_ACTOR=layout` for a session, or add `--actor layout` to a command. Labels accept up to 64 ASCII letters, digits, dots, underscores or hyphens. The command line takes precedence. An unknown actor is `null`. The flag `invalid_actor` marks an unusable environment label without storing its text. A label is a caller's statement. It does not authenticate a person or grant review authority.
 
 ## What appears
 
@@ -45,11 +45,11 @@ Each row identifies a diagnostic and its latest matching `event`. Follow `compar
 
 - `open` means the finding still appears in the latest comparable failure or has no later completed attempt.
 - `resolved` requires a later comparable pass. It describes a recorded check. Run the check again to assess the current tree.
-- `unknown` covers incomplete attempts, changed scope, overlap, missing records and insufficient detail. A skipped check or a timeout cannot close an earlier failure.
+- `unknown` covers incomplete attempts, changed scope, overlap, missing records and insufficient detail. An `unfinished` run may still be active. A skipped check or a timeout cannot close an earlier failure. If a later run completed, an incomplete attempt links to it and keeps its unknown status.
 
 Runs match by result ID and exact configuration, if supplied. Repeat the same test pin with the same command, tool label, directly bound script contents and set of subject IDs. Subject revisions may change. The comparison reads both process records and checks their digests. Substituting a new procedure or losing either record makes the result uncertain.
 
-For `check` and `release`, the policy, exact selection, set of checked record digests and Git base must match. An `uncovered` file can gain an owner, so that comparison permits a change to the set of checked records. `--base` resolves to the actual commit on each check. Different selections and bases have independent histories. For `verify`, the release digest must match. A finding that disappears while another error still blocks a check has no confirmed resolution.
+For `check` and `release`, the policy, exact selection, set of checked record digests and Git base must match. An `empty` register can gain records and an `uncovered` file can gain an owner. Those comparisons allow a change to the set of checked records. The CLI resolves `--base` to a commit on each check. A new revision of the same configuration or a different base gives `unknown` with `scope-changed` and a link to the new check. Other configuration IDs have independent histories. For `verify`, the release digest must match. A finding that disappears while another error still blocks a check has no confirmed resolution.
 
 ## Storage
 

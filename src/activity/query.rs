@@ -17,10 +17,10 @@ pub struct Query {
     #[arg(long,value_parser=when)]
     until: Option<OffsetDateTime>,
     /// Match a CLI operation, such as save, approve, run or check.
-    #[arg(long)]
+    #[arg(long,value_parser=["init","save","approve","retire","run","check","release","verify"])]
     operation: Option<String>,
     /// Match a recorded outcome.
-    #[arg(long)]
+    #[arg(long,value_parser=["ok","pass","fail","error","skipped","timeout","stale","started","interrupted"])]
     outcome: Option<String>,
     /// Match a record ID or an exact revision.
     #[arg(long)]
