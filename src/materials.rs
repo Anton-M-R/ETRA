@@ -1,14 +1,37 @@
 //! Purchased parts, quantities, dated estimates and physical observations.
 
 use crate::error::{Error, Result, ensure};
-use crate::fields::{array, fields, items, string, strings, text};
+use crate::fields::{Shape, array, items, string, strings, text};
 use crate::model::split_pin;
 use rust_decimal::Decimal;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
-#[rustfmt::skip]
-const LINE: &[&str] = &["item", "qty", "slot", "position", "positions", "variants", "role", "alternatives"];
+pub const LINE: Shape = Shape {
+    allowed: &[
+        "item",
+        "qty",
+        "slot",
+        "position",
+        "positions",
+        "variants",
+        "role",
+        "alternatives",
+    ],
+    required: &["item", "slot"],
+};
+pub const OMIT: Shape = Shape {
+    allowed: &["position", "reason"],
+    required: &["position", "reason"],
+};
+pub const STOCK_ITEM: Shape = Shape {
+    allowed: &["item", "qty", "lot", "note"],
+    required: &["item", "qty"],
+};
+pub const BUILD_ITEM: Shape = Shape {
+    allowed: &["item", "qty", "lot", "note", "path"],
+    required: &["item", "qty", "path"],
+};
 /// A new revision with only these fields changed is the same physical part.
 const OFFER: &[&str] = &["unit_cost", "currency", "pack", "origin"];
 
@@ -142,7 +165,7 @@ fn bom(spec: &Value) -> Result<()> {
         "lines must have at least one entry"
     );
     for row in lines {
-        fields(row, LINE, &["item", "slot"], "line")?;
+        LINE.check(row, "line")?;
         let item = string(&row["item"], "item")?;
         split_pin(item)?;
         let slot = string(&row["slot"], "slot")?;
@@ -188,12 +211,7 @@ fn bom(spec: &Value) -> Result<()> {
         .get("omit")
         .map_or(Ok(&[][..]), |list| array(list, "omit"))?
     {
-        fields(
-            entry,
-            &["position", "reason"],
-            &["position", "reason"],
-            "omission",
-        )?;
+        OMIT.check(entry, "omission")?;
         placement(&entry["position"])?;
         string(&entry["reason"], "reason")?;
     }
@@ -206,11 +224,10 @@ fn observation(spec: &Value, build: bool) -> Result<()> {
         "invalid",
         "Physical observations use items"
     );
-    let mut allowed = vec!["item", "qty", "lot", "note"];
+    let shape = if build { &BUILD_ITEM } else { &STOCK_ITEM };
     if build {
         string(&spec["serial"], "serial")?;
         split_pin(string(&spec["configuration"], "configuration")?)?;
-        allowed.push("path");
     }
     let mut paths = BTreeSet::new();
     let rows = array(&spec["items"], "items")?;
@@ -220,7 +237,7 @@ fn observation(spec: &Value, build: bool) -> Result<()> {
         "items must have at least one entry"
     );
     for entry in rows {
-        fields(entry, &allowed, &["item", "qty"], "observation")?;
+        shape.check(entry, "observation")?;
         split_pin(string(&entry["item"], "item")?)?;
         let counted = entry["qty"].as_u64().is_some_and(|count| count > 0);
         ensure!(counted, "invalid", "Invalid observed quantity");

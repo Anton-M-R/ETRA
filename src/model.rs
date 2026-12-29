@@ -1,7 +1,7 @@
 //! Record vocabulary. Only operative links take part in the selected design.
 
 use crate::error::{Error, Result, ensure};
-use crate::fields::{fields, items, names, object, string, strings, text};
+use crate::fields::{Shape, fields, items, names, object, string, strings, text};
 use crate::{electronics, materials, sources};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -185,26 +185,108 @@ fn keys(kind: &str) -> Result<(Vec<&'static str>, Vec<&'static str>)> {
     Ok((allowed, needed))
 }
 
+const PARAMETER: Shape = Shape {
+    allowed: &["value", "unit", "tolerance"],
+    required: &["value", "unit"],
+};
+const ASSESSMENT: Shape = Shape {
+    allowed: &["without", "existing", "simpler"],
+    required: &[],
+};
+const PHYSICAL: &[&str] = &["part", "pcb", "mechanical", "assembly"];
+const MATERIAL: &[&str] = &["part", "bom"];
+
+fn can_use(kind: &str) -> bool {
+    !NAMED.contains(&kind) && kind != "test"
+}
+
+fn field_type(name: &str) -> Value {
+    match name {
+        "read" | "parameters" | "components" | "limits" | "assessment" | "exclude" => {
+            json!("object")
+        }
+        "sources" | "outputs" | "uses" | "open" | "roles" | "coupled" | "constraints"
+        | "options" | "subjects" | "roots" | "decisions" | "evidence" | "compatibility"
+        | "variants" | "omit" | "lines" | "items" => json!("array"),
+        "critical" => json!("boolean"),
+        "pack" => json!("integer"),
+        "unit_cost" => json!(["string", "array"]),
+        "tolerance" => json!(["number", "string"]),
+        _ => json!("string"),
+    }
+}
+
 pub fn schema(kind: Option<&str>) -> Result<Value> {
-    if let Some(kind) = kind {
-        let (allowed, mut required) = keys(kind)?;
-        let optional: BTreeSet<_> = allowed.iter().filter(|k| !required.contains(k)).collect();
-        let relations: BTreeMap<_, _> = RELATIONS
-            .iter()
-            .filter(|(k, _)| allowed.contains(k))
-            .copied()
-            .collect();
-        required.sort_unstable();
-        Ok(json!({"kind":kind,"required":required,"optional":optional,"relations":relations}))
-    } else {
+    let Some(kind) = kind else {
         let mut kinds = json!({});
         for (kind, _, _) in KINDS {
             kinds[kind] = schema(Some(kind))?;
         }
-        Ok(json!({"kinds":kinds,"modes":MODES,"questions":questions(),
+        return Ok(json!({"kinds":kinds,"modes":MODES,"questions":questions(),
             "revision":"For an update include base with the exact current id@revision.",
-            "pins":"Every input is an existing id@revision. A new ID starts at revision 1."}))
+            "pins":"Every input is an existing id@revision. A new ID starts at revision 1.",
+            "relations":"Active links are design inputs. References preserve context without selecting it."}));
+    };
+    let (allowed, mut required) = keys(kind)?;
+    required.sort_unstable();
+    let optional: BTreeSet<_> = allowed.iter().filter(|k| !required.contains(k)).collect();
+    let mut relations = json!({});
+    let mut references = json!({});
+    let mut nested = json!({});
+    let mut types = json!({});
+    for key in &allowed {
+        types[key] = field_type(key);
+        if let Some((_, targets)) = RELATIONS.iter().find(|r| r.0 == *key) {
+            relations[key] = json!(targets);
+        }
+        let shape = match *key {
+            "read" => Some(sources::READ.describe()),
+            "roles" => Some(electronics::ROLE.describe()),
+            "components" => Some(electronics::COMPONENT.describe()),
+            "limits" => Some(electronics::LIMITS.describe()),
+            "assessment" => Some(ASSESSMENT.describe()),
+            "parameters" => Some(PARAMETER.describe()),
+            "lines" => Some(materials::LINE.describe()),
+            "omit" => Some(materials::OMIT.describe()),
+            "items" if kind == "build" => Some(materials::BUILD_ITEM.describe()),
+            "items" => Some(materials::STOCK_ITEM.describe()),
+            _ => None,
+        };
+        if let Some(description) = shape {
+            nested[key] = description;
+        }
     }
+    if allowed.contains(&"uses") {
+        relations["uses"] = json!(
+            KINDS
+                .iter()
+                .map(|r| r.0)
+                .filter(|k| can_use(k))
+                .collect::<Vec<_>>()
+        );
+    }
+    match kind {
+        "configuration" => references["exclude"] = json!(OBLIGATIONS),
+        "decision" => references["options"] = json!(["proposal"]),
+        "compatibility" => references["previous"] = json!(["schematic"]),
+        "schematic" => {
+            relations["roles[].basis"] = json!(["calculation"]);
+            nested["roles[].limits"] = electronics::LIMITS.describe();
+        }
+        "stock" | "build" => relations["items[].item"] = json!(PHYSICAL),
+        "bom" => {
+            relations["lines[].item"] = json!(MATERIAL);
+            for k in ["lines[].position", "lines[].positions", "omit[].position"] {
+                relations[k] = json!(["schematic"]);
+            }
+            references["lines[].alternatives"] = json!(MATERIAL);
+        }
+        _ => (),
+    }
+    Ok(
+        json!({"kind":kind,"required":required,"optional":optional,"types":types,"nested":nested,
+        "relations":relations,"references":references}),
+    )
 }
 
 pub fn links(spec: &Value, variant: Option<&str>) -> Vec<(String, String)> {
@@ -293,12 +375,7 @@ pub fn validate(spec: &Value) -> Result<()> {
         ensure!(!params.is_empty(), "invalid", "Empty parameter table");
         for (name, row) in params {
             ensure!(!name.trim().is_empty(), "invalid", "Empty parameter name");
-            fields(
-                row,
-                &["value", "unit", "tolerance"],
-                &["value", "unit"],
-                "parameter",
-            )?;
+            PARAMETER.check(row, "parameter")?;
             string(&row["unit"], "unit")?;
             ensure!(
                 row["value"].is_number()
@@ -311,12 +388,7 @@ pub fn validate(spec: &Value) -> Result<()> {
         }
     }
     if let Some(assessment) = spec.get("assessment") {
-        fields(
-            assessment,
-            &["without", "existing", "simpler"],
-            &[],
-            "assessment",
-        )?;
+        ASSESSMENT.check(assessment, "assessment")?;
         for (key, value) in object(assessment, "assessment")? {
             string(value, key)?;
         }
@@ -365,7 +437,7 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
             .ok_or_else(|| Error::new("unknown", format!("Missing {relation} input: {pin}")))?;
         let kind = text(input, "kind");
         let ok = if relation == "uses" {
-            !NAMED.contains(&kind) && kind != "test"
+            can_use(kind)
         } else {
             allowed.contains(&kind)
         };
@@ -375,8 +447,8 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
     };
     for (relation, pin) in links(spec, None) {
         let targets: &[&str] = match relation.as_str() {
-            "contains" => &["part", "bom"],
-            "observed" => &["part", "pcb", "mechanical", "assembly"],
+            "contains" => MATERIAL,
+            "observed" => PHYSICAL,
             "places" => &["schematic"],
             "uses" => &[],
             _ => RELATIONS

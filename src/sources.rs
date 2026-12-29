@@ -108,6 +108,11 @@ impl Policy {
     }
 }
 
+pub const READ: crate::fields::Shape = crate::fields::Shape {
+    allowed: &["format", "path", "pointer"],
+    required: &["path"],
+};
+
 pub fn files(spec: &Value) -> Result<BTreeSet<String>> {
     let mut out = BTreeSet::new();
     for key in ["sources", "outputs"] {
@@ -123,7 +128,7 @@ pub fn files(spec: &Value) -> Result<BTreeSet<String>> {
         }
     }
     if let Some(read) = spec.get("read") {
-        fields(read, &["format", "path", "pointer"], &["path"], "read")?;
+        READ.check(read, "read")?;
         let name = string(&read["path"], "read.path")?;
         relative(name)?;
         ensure!(

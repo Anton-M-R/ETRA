@@ -22,3 +22,24 @@ class Protocol(Project):
         self.assertIn('"lift@1" -> "move@1"', result.stdout)
         self.assertIn(json.dumps('Raise "plate"\nwithout impact')[1:-1], result.stdout)
         self.assertEqual(result.stderr, "")
+
+    def test_schema_distinguishes_operating_pins_and_history_before_initialization(self):
+        kinds = self.run_cli("schema")["data"]["kinds"]
+        self.assertIn("interface", kinds["mechanical"]["relations"]["uses"])
+        self.assertNotIn("evidence", kinds["software"]["relations"]["uses"])
+        self.assertEqual(kinds["decision"]["references"]["options"], ["proposal"])
+        self.assertEqual(kinds["compatibility"]["references"]["previous"], ["schematic"])
+        self.assertIn("constraint", kinds["configuration"]["references"]["exclude"])
+        self.assertEqual(kinds["configuration"]["relations"]["decisions"], ["decision"])
+        self.assertEqual(kinds["schematic"]["relations"]["roles[].basis"], ["calculation"])
+        self.assertIn("bom", kinds["bom"]["relations"]["lines[].item"])
+        self.assertIn("positions", kinds["bom"]["nested"]["lines"]["optional"])
+
+    def test_record_discovery_includes_relevant_nested_types(self):
+        schema = self.run_cli("schema", "schematic")["data"]
+        self.assertIn("refs", schema["nested"]["roles"]["required"])
+        self.assertIn("limits", schema["nested"]["roles"]["optional"])
+        self.assertIn("path", schema["nested"]["read"]["required"])
+        self.assertEqual(schema["types"]["roles"], "array")
+        self.assertEqual(schema["types"]["read"], "object")
+        self.assertIn("quality", self.run_cli("schema", "test")["data"]["relations"]["uses"])

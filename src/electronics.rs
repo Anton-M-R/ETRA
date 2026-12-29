@@ -1,11 +1,42 @@
 //! Native positions own nominal values and connections. Roles add function and limits.
 
 use crate::error::{Error, Result, ensure};
-use crate::fields::{array, fields, items, names, object, string, strings, text};
+use crate::fields::{Shape, array, items, names, object, string, strings, text};
 use crate::graph::Graph;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
+
+pub const LIMITS: Shape = Shape {
+    allowed: &["min", "max"],
+    required: &[],
+};
+pub const ROLE: Shape = Shape {
+    allowed: &[
+        "refs",
+        "title",
+        "unit",
+        "critical",
+        "limits",
+        "tolerance",
+        "basis",
+        "conditions",
+        "coupled",
+    ],
+    required: &["refs"],
+};
+pub const COMPONENT: Shape = Shape {
+    allowed: &[
+        "ref",
+        "pins",
+        "fields",
+        "footprint",
+        "value",
+        "dnp",
+        "exclude_from_bom",
+    ],
+    required: &["pins", "value"],
+};
 
 fn number(raw: &str, native: bool) -> Result<Decimal> {
     let bad = || Error::invalid(format!("Unsupported numeric value {raw:?}"));
@@ -99,7 +130,7 @@ fn validate_role(role: &Value, refs: &[&str], inline: bool) -> Result<()> {
     }
     if let Some(limits) = role.get("limits") {
         string(&role["unit"], "unit")?;
-        fields(limits, &["min", "max"], &[], "limits")?;
+        LIMITS.check(limits, "limits")?;
         let bounds = object(limits, "limits")?;
         ensure!(
             !bounds.is_empty(),
@@ -127,22 +158,7 @@ pub fn validate(spec: &Value) -> Result<()> {
     }
     if let Some(roles) = spec.get("roles") {
         for role in array(roles, "roles")? {
-            fields(
-                role,
-                &[
-                    "refs",
-                    "title",
-                    "unit",
-                    "critical",
-                    "limits",
-                    "tolerance",
-                    "basis",
-                    "conditions",
-                    "coupled",
-                ],
-                &["refs"],
-                "role",
-            )?;
+            ROLE.check(role, "role")?;
             validate_role(role, &strings(&role["refs"], "refs", true)?, true)?;
         }
     }
@@ -152,20 +168,7 @@ pub fn validate(spec: &Value) -> Result<()> {
     let components = object(components, "components")?;
     ensure!(!components.is_empty(), "invalid", "Empty component map");
     for (reference, c) in components {
-        fields(
-            c,
-            &[
-                "ref",
-                "pins",
-                "fields",
-                "footprint",
-                "value",
-                "dnp",
-                "exclude_from_bom",
-            ],
-            &["pins", "value"],
-            "component",
-        )?;
+        COMPONENT.check(c, "component")?;
         ensure!(
             !reference.trim().is_empty() && c.get("ref").is_none_or(|v| v == reference),
             "invalid",

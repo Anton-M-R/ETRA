@@ -62,3 +62,22 @@ pub fn items<'a>(v: &'a Value, key: &str) -> &'a [Value] {
 pub fn names<'a>(v: &'a Value, key: &str) -> impl Iterator<Item = &'a str> {
     items(v, key).iter().filter_map(Value::as_str)
 }
+
+/// Shared by the input validator and the CLI's description of nested objects.
+pub struct Shape {
+    pub allowed: &'static [&'static str],
+    pub required: &'static [&'static str],
+}
+impl Shape {
+    pub fn check(&self, value: &Value, label: &str) -> Result<()> {
+        fields(value, self.allowed, self.required, label)
+    }
+    pub fn describe(&self) -> Value {
+        let optional: BTreeSet<_> = self
+            .allowed
+            .iter()
+            .filter(|k| !self.required.contains(k))
+            .collect();
+        serde_json::json!({"required":self.required,"optional":optional})
+    }
+}
