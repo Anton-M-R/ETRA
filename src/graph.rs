@@ -355,6 +355,8 @@ impl<'a> Graph<'a> {
             "choice",
             "options",
             "assessment",
+            "critical",
+            "joint",
             "goal",
             "constraints",
             "reopen",

@@ -49,6 +49,8 @@ For drafts that did not change during review, use `approve PIN... --reviewed-by 
 
 ## Follow an engineering need
 
+For a [critical quantitative limit or a shared budget](reasoning.md#require-stronger-checks), set `critical` or `joint` on the requirement. Inspect the result's `targets` and `credited_for` in `review`. Use the same records to challenge the reason for the requirement.
+
 | Kind | What belongs here |
 | --- | --- |
 | `need` | The system outcome and its source. |

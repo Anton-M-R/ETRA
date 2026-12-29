@@ -110,3 +110,41 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
     }
     out
 }
+
+/// A consequential decision or critical limit needs explicit engineering judgment.
+/// Check its structure without scoring the quality of the answers.
+pub(crate) fn assessment(g: &Graph, pin: &str, out: &mut Vec<Value>) {
+    let claim = g.spec(pin);
+    let mut missing = crate::model::questions();
+    missing
+        .as_object_mut()
+        .unwrap()
+        .retain(|key, _| claim["assessment"].get(key).is_none());
+    if missing != json!({}) {
+        out.push(json!({"code":"judgment","pin":pin,"questions":missing,
+            "message":"Record the engineering judgment behind the choice"}));
+    }
+    if claim["critical"] != true {
+        return;
+    }
+    if claim.get("reopen").is_none() {
+        out.push(json!({"code":"reopen","pin":pin,
+            "message":"State when to revisit the critical limit"}));
+    }
+    let linked = || names(claim, "uses").filter(|p| g.spec(p)["kind"] == "interface");
+    if claim.get("parameters").is_none() && !linked().any(|p| g.spec(p).get("parameters").is_some())
+    {
+        out.push(json!({"code":"critical-limit","pin":pin,
+            "message":"Supply numeric parameters with units here or on a directly linked interface"}));
+    }
+    let has_basis = |p: &str| {
+        let s = g.spec(p);
+        s.get("read").is_some()
+            || !items(s, "sources").is_empty()
+            || names(s, "uses").any(|input| g.spec(input)["kind"] == "calculation")
+    };
+    if !has_basis(pin) && !linked().any(has_basis) {
+        out.push(json!({"code":"critical-basis","pin":pin,
+            "message":"Bind the source or pin a calculation for this limit here or on the controlling interface"}));
+    }
+}

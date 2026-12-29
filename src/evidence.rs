@@ -2,7 +2,7 @@
 
 use crate::fields::{items, names, text};
 use crate::graph::{Edges, Graph, Pins, revision, walk};
-use crate::model::{DESIGNS, OBLIGATIONS, questions, same_test};
+use crate::model::{DESIGNS, OBLIGATIONS, same_test};
 use crate::store::Store;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -313,19 +313,10 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
             ));
         }
     }
-    let questions = questions();
     let mut chosen = BTreeSet::new();
     for pin in names(selected, "decisions") {
         let choice = graph.spec(pin);
-        let mut missing = json!({});
-        for (k, v) in questions.as_object().unwrap() {
-            if choice["assessment"].get(k).is_none() {
-                missing[k] = v.clone();
-            }
-        }
-        if missing != json!({}) {
-            out.push(json!({"code":"judgment","pin":pin,"questions":missing,"message":"Record the engineering judgment behind the choice"}));
-        }
+        crate::reasoning::assessment(graph, pin, out);
         let proposal = text(choice, "choice");
         chosen.insert(proposal);
         if names(choice, "options").any(|option| option != proposal && design.contains(option)) {
@@ -400,6 +391,7 @@ fn implementations<'a>(
 ) -> BTreeSet<&'a str> {
     let mut subjects = BTreeSet::new();
     let interface = graph.spec(pin)["kind"] == "interface";
+    let joint = interface || graph.spec(pin)["joint"] == true;
     let legacy_fit = graph.historical_format.is_some_and(|f| f < 6);
     let mut pending = vec![pin];
     let mut seen = BTreeSet::new();
@@ -417,7 +409,7 @@ fn implementations<'a>(
                 "proposal" | "position" if !interface || !legacy_fit => pending.push(consumer),
                 // A derived obligation has its own acceptance check. Its
                 // consumers still have to participate in a shared fit.
-                kind if interface && !legacy_fit && OBLIGATIONS.contains(&kind) => {
+                kind if joint && !legacy_fit && OBLIGATIONS.contains(&kind) => {
                     pending.push(consumer)
                 }
                 _ => (),
@@ -508,7 +500,7 @@ fn verification_matrix(
     let legacy = graph.historical_format.is_some_and(|f| f < 8);
     for pin in design
         .iter()
-        .filter(|p| graph.spec(p)["kind"] == "interface")
+        .filter(|p| graph.spec(p)["kind"] == "interface" || graph.spec(p)["joint"] == true)
     {
         let sides = implementations(graph, design, pin, |_| false);
         if sides.len() > 1 {
@@ -698,7 +690,14 @@ pub fn evaluate(
             continue;
         }
         if row["fit_subjects"] != json!([]) {
-            out.push(json!({"code":"fit","pin":pin,"subjects":row["fit_subjects"],"message":"Check all sides of the interface together"}));
+            let message = if graph.spec(pin)["joint"] == true {
+                "Check this limit on the combined design. Name every listed subject in one result"
+            } else {
+                "Check all sides of the interface together"
+            };
+            out.push(
+                json!({"code":"fit","pin":pin,"subjects":row["fit_subjects"],"message":message}),
+            );
         } else if items(row, "rejected")
             .iter()
             .any(|r| r["reason"] == "no-implementation")

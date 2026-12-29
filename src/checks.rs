@@ -153,6 +153,9 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
             out.push(json!({"code":"open","pin":pin,"limits":limits,"message":"Resolve open limits before release"}));
         }
         if OBLIGATIONS.contains(&kind) {
+            if spec["critical"] == true {
+                crate::reasoning::assessment(graph, pin, out);
+            }
             for k in ACCEPTANCE_FIELDS {
                 if spec.get(k).is_none() {
                     out.push(json!({"code":"incomplete","pin":pin,"field":k,"message":format!("Missing {k}")}));

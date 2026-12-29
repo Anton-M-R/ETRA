@@ -29,3 +29,14 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
 
 These questions do not change the exit status. `necessity_verified` and `physical_verification` stay false. A script that prints success can exit zero. A reason can sound convincing and be wrong. Trace checks cannot determine either fact from a link.
+
+## Require stronger checks
+
+`need`, `function`, `quality` and `constraint` take two independent flags. Choose them when defining the claim. Inspect `schema quality` for the fields and `when_selected` for the conditional rules. A draft can leave the details open.
+
+- Set `critical: true` for a consequential quantitative limit. At selection, supply all three `assessment` answers and a `reopen` condition. Give the numeric `parameters` with units and bind the basis through `sources`, `read` or a calculation in `uses`. A directly linked `interface` can supply the values and the basis. Point `read` at a JSON object such as `{"parameters":{"load":{"value":15,"unit":"N"}}}`. Keep the numbers with their owner. State the comparison and operating conditions in the criterion and conditions. Check that the bound data actually supports the limit.
+- Set `joint: true` when a limit applies to a combination. With multiple implementations, the matrix lists `fit_subjects`. A single passing result must name all those subjects and address the exact requirement. This follows the branches through derived requirements. A shared `interface` already requires a joint fit. For independent per-item limits, separate results can suffice.
+
+For example, one branch raises the mass of an arm to 52 g. Another raises the mass of the base to 55 g. Each change passes with the original partner. The combined unit exceeds a 100 g limit. Set `joint` on the common requirement. Bind the limit, both part revisions and the actual check. Repeat the check on the merged inputs. The gate can reject separate results and stale inputs. Only the procedure or reviewer can determine whether the mass meets the limit.
+
+The flags apply to the selected record. Review any change that removes one. The tool cannot infer an engineering consequence from cost, a name or the number of consumers.

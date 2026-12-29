@@ -40,11 +40,19 @@ const COMMON: &[&str] = &[
     "open",
     "read",
 ];
+const REQUIREMENT: &[&str] = &[
+    "verification",
+    "assessment",
+    "critical",
+    "joint",
+    "reopen",
+    "parameters",
+];
 const KINDS: &[(&str, &[&str], &[&str])] = &[
-    ("need", &["verification", "assessment"], &[]),
-    ("function", &["verification", "assessment"], &[]),
-    ("quality", &["verification", "assessment"], &[]),
-    ("constraint", &["verification", "assessment"], &[]),
+    ("need", REQUIREMENT, &[]),
+    ("function", REQUIREMENT, &[]),
+    ("quality", REQUIREMENT, &[]),
+    ("constraint", REQUIREMENT, &[]),
     ("preference", &[], &[]),
     ("assumption", &[], &[]),
     (
@@ -219,7 +227,7 @@ fn field_type(name: &str) -> Value {
         "sources" | "outputs" | "uses" | "open" | "roles" | "coupled" | "constraints"
         | "options" | "subjects" | "retests" | "roots" | "decisions" | "evidence"
         | "compatibility" | "variants" | "omit" | "lines" | "items" => json!("array"),
-        "critical" => json!("boolean"),
+        "critical" | "joint" => json!("boolean"),
         "pack" => json!("integer"),
         "unit_cost" => json!(["string", "array"]),
         "tolerance" => json!(["number", "string"]),
@@ -327,6 +335,12 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
     if kind == "test" {
         schema["run_modes"] = json!(RUN_MODES);
     }
+    if OBLIGATIONS.contains(&kind) {
+        schema["when_selected"] = json!({
+            "critical":"Require assessment, reopen, numeric parameters and a bound source or calculation. A directly linked interface can supply the parameters and source.",
+            "joint":"With multiple implementations, require a single passing result naming all sides."
+        });
+    }
     Ok(schema)
 }
 
@@ -358,6 +372,11 @@ pub fn validate(spec: &Value) -> Result<()> {
     let (allowed, required) = keys(kind)?;
     fields(spec, &allowed, &required, "record")?;
     let id = identifier(string(&spec["id"], "id")?)?;
+    for key in ["critical", "joint"] {
+        if let Some(v) = spec.get(key) {
+            ensure!(v.is_boolean(), "invalid", "{key} must be boolean");
+        }
+    }
     for key in [
         "title",
         "reason",

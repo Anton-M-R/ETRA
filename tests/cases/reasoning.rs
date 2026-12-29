@@ -244,3 +244,111 @@ fn identify_qualities_without_a_control_or_calculation_and_single_option_choices
     assert!(has_prompt(&work, "quality-basis", "flat@1"));
     assert!(has_prompt(&work, "single-option", "choose@2"));
 }
+
+#[test]
+fn a_common_limit_requires_one_current_result_with_both_subjects() {
+    let p = two_modules(json!({"joint":true}));
+    let args = ["check", "--config", "kit"];
+    let broken = p.fail(&args, 1);
+    assert!(codes(&broken).contains("fit"));
+    let row = &broken["data"]["matrix"][0];
+    assert_eq!(row["fit_subjects"], json!(["arm@1", "base@1"]));
+    assert_eq!(row["passes"], json!([]));
+    assert_eq!(row["rejected"][1]["reason"], "missing-side");
+    assert_eq!(p.ok(&["review", "kit"])["requirements"][0]["joint"], true);
+    p.write("design/arm.txt", "Mass 42 g");
+    p.revise("arm", json!({}));
+    p.write("design/combined.txt", "Installed mass 97 g");
+    p.save(
+        "weigh-unit",
+        "evidence",
+        "Weigh the assembled unit",
+        json!({
+            "test":"weigh@1","subjects":["arm@2","base@1"],"outcome":"pass",
+            "observed":"97 g","conditions":"Ready for use","sources":["design/combined.txt"]
+        }),
+    );
+    p.revise(
+        "kit",
+        json!({"roots":["arm@2","base@1"],"evidence":["weigh-unit@1"]}),
+    );
+    assert_eq!(p.ok(&args)["matrix"][0]["passes"], json!(["weigh-unit@1"]));
+    p.write("design/base.txt", "Mass 61 g");
+    let later = p.fail(&args, 1);
+    assert!(codes(&later).is_superset(&BTreeSet::from(["changed", "stale", "fit"])));
+}
+
+#[test]
+fn a_critical_limit_needs_an_assessment_a_quantity_and_a_bound_basis_at_selection() {
+    let p = two_modules(json!({"critical":true}));
+    p.ok(&["check"]);
+    let bad = p.fail(&["check", "--config", "kit"], 1);
+    assert!(codes(&bad).is_superset(&BTreeSet::from([
+        "judgment",
+        "critical-limit",
+        "critical-basis",
+        "reopen"
+    ])));
+    let fields = p.ok(&["schema", "quality"]);
+    assert_eq!(fields["types"]["critical"], "boolean");
+    assert_eq!(fields["types"]["joint"], "boolean");
+    assert_eq!(fields["types"]["parameters"], "object");
+    let spec = json!({"id":"motion","kind":"quality","title":"Hold still","joint":"yes"});
+    assert!(codes(&p.cli(&["save", "-"], Some(spec), 2)).contains("invalid"));
+
+    let p = bridge();
+    p.write(
+        "design/focus.json",
+        r#"{"parameters":{"load":{"value":15,"unit":"N"},"drift":{"value":30,"unit":"um"}}}"#,
+    );
+    p.save(
+        "focus",
+        "interface",
+        "Focus allocation",
+        json!({
+            "uses":["read@1"],"read":{"path":"design/focus.json"}
+        }),
+    );
+    p.save("drift","quality","Limit focus change",json!({
+        "critical":true,"uses":["focus@1"],"verification":"measurement",
+        "conditions":"During exposure at the specified clamp load","origin":"Focus allocation",
+        "criterion":"Displacement must stay within the drift allocation",
+        "reopen":"Recheck if the clamp or optics change",
+        "assessment":{"without":"Loss of contrast","existing":"Stamp inspection cannot establish focus",
+                      "simpler":"A passive guide would need the same check"}
+    }));
+    p.revise("bridge", json!({"uses":["face@1","drift@1"]}));
+    p.revise("list",json!({"uses":["bridge@2"],"lines":[{"item":"rail@1","slot":"cross","role":"Hold the camera","design":"bridge@2"}]}));
+    p.revise("stamp", json!({"subjects":["bridge@2"]}));
+    p.save(
+        "measure",
+        "test",
+        "Measure drift",
+        json!({
+            "mode":"measurement","conditions":"During exposure at the specified clamp load",
+            "uses":["drift@1"],"method":"Measure maximum displacement"
+        }),
+    );
+    p.write("design/reading.txt", "Maximum 26 um at 15 N");
+    p.save("motion","evidence","Measure drift under load",json!({
+        "test":"measure@1","subjects":["bridge@2"],"observed":"26 um",
+        "conditions":"During exposure at the specified clamp load","outcome":"pass","sources":["design/reading.txt"]
+    }));
+    p.revise(
+        "job",
+        json!({"roots":["list@2"],"evidence":["stamp@2","motion@1"]}),
+    );
+    let context = p.ok(&["context", "drift", "--config", "job"]);
+    assert_eq!(context["target"]["critical"], true);
+    assert_eq!(context["interfaces"][0]["parameters"]["load"]["value"], 15);
+    p.write(
+        "design/focus.json",
+        r#"{"parameters":{"load":{"value":25,"unit":"N"},"drift":{"value":30,"unit":"um"}}}"#,
+    );
+    let stale = p.fail(&["check", "--config", "job"], 1);
+    assert!(
+        strings(&stale["data"]["needs_review"]).is_superset(&BTreeSet::from([
+            "focus@1", "drift@1", "bridge@2", "motion@1"
+        ]))
+    );
+}
