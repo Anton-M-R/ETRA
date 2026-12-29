@@ -66,6 +66,8 @@ For native checks on the reader, add `--native` when you create it. Install buil
 
 ## Start in an existing project
 
+For an agent-assisted project, adapt the [optional instructions for AGENTS.md](docs/agent-guidance.md). The CLI leaves your instructions and Git hooks alone.
+
 Select the paths that matter. Run from the project root or use `engtrace --root PATH`.
 
 ```sh
