@@ -202,6 +202,12 @@ impl<'a> Graph<'a> {
     pub fn spec(&self, pin: &str) -> &Value {
         &self.store.specs[pin]
     }
+
+    pub(crate) fn export_reviews(&self, pins: &Pins) -> Vec<&Value> {
+        pins.iter()
+            .filter_map(|p| self.store.records[p].get("export_review"))
+            .collect()
+    }
     pub fn upstream(&self, pin: &str) -> Pins {
         walk(&self.inputs, [pin])
     }
@@ -500,7 +506,7 @@ impl<'a> Graph<'a> {
             .collect();
         Ok(
             json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),
-                  "unallocated":unallocated,
+                  "unallocated":unallocated, "export_reviews":self.export_reviews(pins),
                   "objectives":objectives,"necessity_verified":false,"decisions":rows(&["decision","compatibility"]),
                   "requirements":rows(&["need","function","quality","constraint","assumption","preference"])}),
         )

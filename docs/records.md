@@ -75,6 +75,8 @@ engtrace fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 2% |
 
 A `schematic` uses an exact circuit proposal. Bind its editable sources and import the [KiCad netlist](../examples/kicad/README.md) with `"read":{"format":"kicad","path":"electrical/sense_divider.xml"}`. A generator can instead supply a JSON `components` map keyed by reference. Each component has a string `value` and a `pins` map from pin number to net name. An empty map can describe a mechanical hole. Preserve the reference, field values and pin map even when the purchasing item is shared.
 
+If a bound `.kicad_sch` changes and the XML bytes stay the same, `save` and `show` return an `export_review` note. Inspect `export_reviews` in `check` and `review`. This is a reminder to compare a fresh export. An annotation edit can leave the circuit unchanged. A different XML file alone cannot prove that the export is current either. The [native reader check](../examples/reader/checks/divider.py) invokes KiCad and compares components and nets. Select that type of evidence when the export must match the editable source.
+
 Use the native `Role` field for routine positions. Add a group to `roles` to share the limits of several positions. The two divider resistors inherit distinct functions and manufacturing tolerances from the netlist.
 
 ```json

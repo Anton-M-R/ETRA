@@ -34,6 +34,47 @@ fn schematic(p: &Project) -> Value {
            "read":{"path":"design/input.xml","format":"kicad"}})
 }
 
+#[test]
+fn unchanged_export_after_a_schematic_edit_calls_for_a_native_comparison() {
+    let p = divider();
+    p.save("input", "schematic", "Reader", schematic(&p));
+    p.revise("input", json!({"title":"Sense input"}));
+    assert!(p.ok(&["show", "input"]).get("export_review").is_none());
+    p.write("design/input.kicad_sch", "new component value");
+    let edit = p.edit("input");
+    let preview = p.cli(&["save", "-", "--dry-run"], Some(edit.clone()), 0);
+    let next = p.review(edit);
+    let note = &next["export_review"];
+    assert_eq!(note["code"], "unchanged-export");
+    assert_eq!(note["pin"], "input@3");
+    assert_eq!(note["path"], "design/input.xml");
+    assert_eq!(note["sources"], json!(["design/input.kicad_sch"]));
+    assert_eq!(preview["data"]["export_review"], *note);
+    assert_eq!(p.ok(&["show", "input"])["export_review"], *note);
+    assert_eq!(
+        p.fail(&["check"], 1)["data"]["export_reviews"],
+        json!([note])
+    );
+    let file = fs::read_to_string(p.root.join(".engtrace/records/input/000000003.json")).unwrap();
+    assert!(!file.contains("export_review"));
+    let relabel = p.revise("input", json!({"title":"Probe"}));
+    assert_eq!(relabel["export_review"]["code"], "unchanged-export");
+    p.write(
+        "design/input.xml",
+        EXPORT.replacen("<value>10k</value>", "<value>22k</value>", 1),
+    );
+    let new = p.revise("input", json!({}));
+    assert!(new.get("export_review").is_none());
+    assert_eq!(p.fail(&["check"], 1)["data"]["export_reviews"], json!([]));
+    p.save(
+        "prior",
+        "configuration",
+        "Prior circuit",
+        json!({"variant":"standard","roots":["input@3"]}),
+    );
+    assert_eq!(p.ok(&["review", "prior"])["export_reviews"], json!([note]));
+}
+
 fn single_position(p: &Project, fields: Value) {
     let positions =
         json!({"components":{"R9":{"value":"1k","pins":{"1":"high","2":"low"},"fields":{}}}});

@@ -254,6 +254,51 @@ fn native_scope() {
             .unwrap()
             .contains("allowed footprint library warnings")
     );
+    let path = p.root.join("electrical/sense_divider.kicad_sch");
+    let schematic = fs::read_to_string(&path).unwrap();
+    let (front, r1) = schematic
+        .split_once(r#"(property "Reference" "R1""#)
+        .unwrap();
+    fs::write(
+        &path,
+        format!(
+            r#"{front}(property "Reference" "R1"{}"#,
+            r1.replacen("10k", "22k", 1)
+        ),
+    )
+    .unwrap();
+    let changed = p.revise("circuit", json!({}));
+    let mismatch = p.fail(
+        &[
+            "run",
+            "--test",
+            "rules@1",
+            "--subject",
+            "circuit@2",
+            "--id",
+            "compare",
+            "--local-output",
+            "--tool",
+            "KiCad 10",
+            "--",
+            "python3",
+            "-B",
+            "checks/divider.py",
+            "--kicad",
+        ],
+        1,
+    );
+    assert_eq!(mismatch["data"]["spec"]["outcome"], "fail");
+    let row = p.ok(&["activity", "--operation", "run", "--pin", "compare"]);
+    let id = row["events"][0]["id"].as_str().unwrap();
+    let detail = p.ok(&["activity", "--event", id, "--output"]);
+    assert!(
+        detail["output"]["stderr"]["tail"]
+            .as_str()
+            .unwrap()
+            .contains("The components differ")
+    );
+    assert_eq!(changed["export_review"]["code"], "unchanged-export");
 }
 
 #[test]

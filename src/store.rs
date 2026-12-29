@@ -167,6 +167,35 @@ fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()
 }
 
 impl Store {
+    // A changed sheet can give the same XML after re-export. Keep the question
+    // visible across title edits without changing the sealed record or its hash.
+    fn export_review(&self, record: &Value) -> Option<Value> {
+        let spec = &record["spec"];
+        if spec["kind"] != "schematic" || spec["read"]["format"] != "kicad" {
+            return None;
+        }
+        let path = text(&spec["read"], "path");
+        let previous = &self.records[self.heads.get(text(spec, "id"))?];
+        let base = previous["export_review"]["base"]
+            .as_str()
+            .map_or(previous, |p| &self.records[p]);
+        if base["spec"]["read"]["format"] != "kicad"
+            || record["hashes"][path] != base["hashes"][path]
+        {
+            return None;
+        }
+        let old = base["hashes"].as_object()?;
+        let new = record["hashes"].as_object()?;
+        let changed: BTreeSet<_> = old
+            .keys()
+            .chain(new.keys())
+            .filter(|s| s.ends_with(".kicad_sch") && old.get(*s) != new.get(*s))
+            .collect();
+        (!changed.is_empty()).then(|| json!({"code":"unchanged-export","pin":record["pin"],
+            "base":base["pin"],"path":path,"sources":changed,
+            "message":"The schematic changed but the netlist bytes did not. Compare a fresh KiCad export."}))
+    }
+
     pub fn load(root: &Path) -> Result<Self> {
         let folder = root.join(".engtrace");
         let project = folder.join("project.json");
@@ -262,9 +291,15 @@ impl Store {
                 "draft" if data["reviewer"].is_null() => (),
                 _ => return Err(Error::invalid(format!("Invalid state for {pin}"))),
             }
+            let note = store.export_review(&data);
             store.heads.insert(id.into(), pin.into());
             store.specs.insert(pin.into(), spec);
-            store.records.insert(pin.into(), data);
+            let pin = pin.to_owned();
+            let mut data = data;
+            if let Some(note) = note {
+                data["export_review"] = note;
+            }
+            store.records.insert(pin, data);
         }
         for (pin, spec) in &store.specs {
             let record = &store.records[pin];
@@ -493,9 +528,12 @@ impl Store {
             record["clarification"] = json!({"base":previous,"reason":reason});
             validate_clarification(&record, previous.map(|p| &self.records[p]))?;
         }
-        let record = seal(record);
+        let mut record = seal(record);
         if !dry_run {
             self.publish_record(&record)?;
+        }
+        if let Some(note) = self.export_review(&record) {
+            record["export_review"] = note;
         }
         Ok(record)
     }
