@@ -7,7 +7,7 @@ jobs:
   rust:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: cargo fmt --check
@@ -24,7 +24,7 @@ jobs:
             python: "3.12"
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - run: cargo install --locked --path . --root "$RUNNER_TEMP/trace"
@@ -34,10 +34,12 @@ jobs:
           export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
           "$ENGTRACE_BIN" --version
           cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" --test cli
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: ${{ matrix.python }}
       - name: Exercise the optional example generator
+        shell: bash
         run: |
           export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
-          cargo test --locked --release --test cli generated_projects -- --ignored
+          cargo test --locked --release --test cli generated_projects -- --ignored | tee "$RUNNER_TEMP/generated.log"
+          grep -Eq '^test result: ok\. [1-9]' "$RUNNER_TEMP/generated.log"

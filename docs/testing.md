@@ -8,7 +8,7 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
-The standard suite needs no Python. The CLI tests start the actual executable in disposable projects. They check the exit code, the JSON reply and stderr. The standalone case restricts PATH to Git and the executable. It creates a project, commits the inputs, follows an upstream reason and verifies a release.
+The standard suite needs no Python. The CLI tests start the actual executable from outside each disposable project. They check the exit code, the JSON reply and stderr. Fixture commands ignore the caller's Git settings and worktree variables. The standalone case restricts PATH to Git and the executable. It creates a project, commits the inputs, follows an upstream reason and verifies a release.
 
 ## Check a separate installation
 
@@ -34,7 +34,7 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 | `reviews`, `runner` | Exact draft approvals, retirement, changed inputs, nonzero exits, unavailable tools and timeouts |
 | `standalone`, `variants`, `examples` | Independent installations, two compiled implementations, shared interfaces, unallocated needs and missing physical designs |
 
-The [historical fixture](../tests/fixtures/python-v1.json) contains synthetic files and a released bill from the first writer. The test reconstructs the original Git commit. It checks every record digest, appends the expected revision and verifies the old release after a source edit.
+The [format 1 fixture](../tests/fixtures/python-v1.json) contains synthetic files and a released bill from the first writer. The test reconstructs the original Git commit. It checks every record digest, appends the expected revision and verifies the old release after a source edit. The [format 2 fixture](../tests/fixtures/format-2.json) has a fabricated spacer without a design link in the bill. Its original release still verifies. A new release must include that link or explain the omission.
 
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 

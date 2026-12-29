@@ -1,0 +1,263 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "Gauge"
+    },
+    ".engtrace/records/block/000000001.json": {
+      "digest": "854b2dde566d34bb57502a8be1b280c26a781412ff6ad30377ebd9b5dd81f08e",
+      "hashes": {},
+      "inputs": {},
+      "pin": "block@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "currency": "EUR",
+        "id": "block",
+        "kind": "part",
+        "origin": "Planning example",
+        "sku": "SPACER",
+        "title": "Cut block",
+        "unit_cost": "0.50"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/gap/000000001.json": {
+      "digest": "d048cba219622208f11a57e3d46c5459be79fef3e59e4605e5b2fe9ade4bdcf7",
+      "hashes": {},
+      "inputs": {},
+      "pin": "gap@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "conditions": "Drawing review",
+        "criterion": "Length is 12 mm",
+        "id": "gap",
+        "kind": "need",
+        "origin": "Exercise",
+        "title": "Fill the gap",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "83fcaf07b49d9867ed9dd226e777e6b888d6166d807ac7ef9a1d806ce0677c9a",
+      "hashes": {},
+      "inputs": {
+        "parts@1": "f50150ada9126013569b0e6c35c225e1747f9afb5af4e7fcdcbbcf7b76f6a2b9",
+        "read@1": "944e2078e8b715ccfea999bf3559e304aa1d7106f782000efe724271e6065b78"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "evidence": [
+          "read@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "parts@1"
+        ],
+        "title": "Example",
+        "variant": "standard"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/length/000000001.json": {
+      "digest": "e5997906364bfda9e1a4337c288053a005326a422fb6079763c9afad807583b5",
+      "hashes": {},
+      "inputs": {
+        "gap@1": "d048cba219622208f11a57e3d46c5459be79fef3e59e4605e5b2fe9ade4bdcf7"
+      },
+      "pin": "length@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "conditions": "Drawing review",
+        "id": "length",
+        "kind": "test",
+        "method": "Read the drawing",
+        "mode": "inspection",
+        "title": "Inspect the dimension",
+        "uses": [
+          "gap@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/parts/000000001.json": {
+      "digest": "f50150ada9126013569b0e6c35c225e1747f9afb5af4e7fcdcbbcf7b76f6a2b9",
+      "hashes": {},
+      "inputs": {
+        "block@1": "854b2dde566d34bb57502a8be1b280c26a781412ff6ad30377ebd9b5dd81f08e",
+        "spacer@1": "8bf1184ca9da59bb2cbcfebbdd9d035c0ae9e5c346b60df579a19816b184a143"
+      },
+      "pin": "parts@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "id": "parts",
+        "kind": "bom",
+        "lines": [
+          {
+            "item": "block@1",
+            "role": "Fill the gap",
+            "slot": "end"
+          }
+        ],
+        "title": "Gauge kit",
+        "uses": [
+          "spacer@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/read/000000001.json": {
+      "digest": "944e2078e8b715ccfea999bf3559e304aa1d7106f782000efe724271e6065b78",
+      "hashes": {
+        "design/report.txt": "402fff06e398751e6e388f328072f834591188598bc046c4e1b17341e27899dd"
+      },
+      "inputs": {
+        "length@1": "e5997906364bfda9e1a4337c288053a005326a422fb6079763c9afad807583b5",
+        "spacer@1": "8bf1184ca9da59bb2cbcfebbdd9d035c0ae9e5c346b60df579a19816b184a143"
+      },
+      "pin": "read@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "conditions": "Drawing review",
+        "id": "read",
+        "kind": "evidence",
+        "observed": "12 mm",
+        "outcome": "pass",
+        "sources": [
+          "design/report.txt"
+        ],
+        "subjects": [
+          "spacer@1"
+        ],
+        "test": "length@1",
+        "title": "Reported length"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/spacer/000000001.json": {
+      "digest": "8bf1184ca9da59bb2cbcfebbdd9d035c0ae9e5c346b60df579a19816b184a143",
+      "hashes": {
+        "design/block.txt": "19bdcbcbb8d94b10f3e1a53d6af7f563286c7802dbdf581a69797ef87ea197c3"
+      },
+      "inputs": {
+        "gap@1": "d048cba219622208f11a57e3d46c5459be79fef3e59e4605e5b2fe9ade4bdcf7"
+      },
+      "pin": "spacer@1",
+      "previous": null,
+      "reviewer": "Builder",
+      "spec": {
+        "constraints": [
+          "Keep the base flat"
+        ],
+        "goal": "Use one block",
+        "id": "spacer",
+        "kind": "mechanical",
+        "sources": [
+          "design/block.txt"
+        ],
+        "title": "Spacer",
+        "uses": [
+          "gap@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/block.txt": "Length = 12 mm\n",
+    "design/report.txt": "Drawing specifies 12 mm.\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": {
+      "bom": "parts@1",
+      "configuration": "kit@1",
+      "estimated": false,
+      "installed_cost": {
+        "EUR": "0.50"
+      },
+      "lines": [
+        {
+          "item": "block@1",
+          "origin": "Planning example",
+          "path": "end",
+          "quantity": 1,
+          "role": "Fill the gap",
+          "sku": "SPACER",
+          "source": "parts@1"
+        }
+      ],
+      "omissions": [],
+      "purchase_cost": {
+        "EUR": "0.50"
+      },
+      "stock": null,
+      "totals": [
+        {
+          "currency": "EUR",
+          "installed": 1,
+          "item": "block@1",
+          "on_hand": null,
+          "origin": "Planning example",
+          "pack": 1,
+          "sku": "SPACER",
+          "to_buy": 1,
+          "unit_cost": "0.50"
+        }
+      ],
+      "unpriced": [],
+      "variant": "standard"
+    },
+    "commit": "7e6c079b96a9db1f1fb354762b95fafc65880893",
+    "configuration": "kit@1",
+    "digest": "9d71e4f4450bb576f2fd0ea5e6ed6cf78bddf8b5fdebba6ece515c4915e1dc63",
+    "format": 2,
+    "matrix": [
+      {
+        "criterion": "Length is 12 mm",
+        "fit_subjects": [],
+        "passes": [
+          "read@1"
+        ],
+        "requirement": "gap@1",
+        "title": "Fill the gap",
+        "verification": "inspection"
+      }
+    ],
+    "name": "gauge",
+    "native": {
+      "design/block.txt": "c460d6091de9dde04d7150d592b31ad9b1cc550f",
+      "design/report.txt": "4f0a49ad80a47aa8b4c67d1531010947ca1d613d"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "e549161f44553fdb4e97c7f90d9d636ee2d5e26b",
+    "records": {
+      "block@1": "854b2dde566d34bb57502a8be1b280c26a781412ff6ad30377ebd9b5dd81f08e",
+      "gap@1": "d048cba219622208f11a57e3d46c5459be79fef3e59e4605e5b2fe9ade4bdcf7",
+      "kit@1": "83fcaf07b49d9867ed9dd226e777e6b888d6166d807ac7ef9a1d806ce0677c9a",
+      "length@1": "e5997906364bfda9e1a4337c288053a005326a422fb6079763c9afad807583b5",
+      "parts@1": "f50150ada9126013569b0e6c35c225e1747f9afb5af4e7fcdcbbcf7b76f6a2b9",
+      "read@1": "944e2078e8b715ccfea999bf3559e304aa1d7106f782000efe724271e6065b78",
+      "spacer@1": "8bf1184ca9da59bb2cbcfebbdd9d035c0ae9e5c346b60df579a19816b184a143"
+    },
+    "reviews": {
+      "block@1": "Builder",
+      "gap@1": "Builder",
+      "kit@1": "Builder",
+      "length@1": "Builder",
+      "parts@1": "Builder",
+      "read@1": "Builder",
+      "spacer@1": "Builder"
+    }
+  }
+}

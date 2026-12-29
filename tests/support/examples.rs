@@ -30,7 +30,7 @@ pub fn host() -> Project {
         r#"set -eu
 out=$(mktemp -d)
 trap 'rm -f "$out/host" && rmdir "$out"' EXIT
-cc -std=c17 -Wall -Werror -Ifirmware firmware/levels.c checks/host.c -o "$out/host"
+cc -std=c17 -Wall -Wextra -Werror -Ifirmware firmware/levels.c checks/host.c -o "$out/host"
 "$out/host"
 "#,
     );
@@ -244,7 +244,7 @@ pub fn generated(profile: &str, native: bool) -> Project {
     if native {
         cmd.arg("--native");
     }
-    let output = cmd.output().unwrap();
+    let output = run_with_timeout(&mut cmd, None, 90);
     assert!(
         output.status.success(),
         "{cmd:?}\n{}\n{}",

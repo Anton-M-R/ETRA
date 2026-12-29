@@ -11,7 +11,6 @@ fn create_inspect_release_and_verify_with_no_python_in_path() {
         .unwrap();
     symlink(git, tools.path().join("git")).unwrap();
     symlink(binary(), tools.path().join("engtrace")).unwrap();
-    assert!(!Path::new(tools.path()).join("python3").exists());
     p.path = Some(tools.path().to_owned());
     p.git(&["init", "-q"]);
     let config = software(&p);

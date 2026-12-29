@@ -10,7 +10,7 @@ pub use std::{
 };
 use std::{
     io::{Read, Write},
-    process::{Command, Stdio},
+    process::{Command, Output, Stdio},
     time::Duration,
 };
 use tempfile::TempDir;
@@ -162,7 +162,7 @@ impl Project {
 }
 
 // Read both pipes while waiting. A large graph can exceed the pipe capacity.
-pub fn reply(command: &mut Command, spec: Option<Value>, code: i32) -> Value {
+fn run_with_timeout(command: &mut Command, spec: Option<Value>, seconds: u64) -> Output {
     let mut child = command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -183,15 +183,28 @@ pub fn reply(command: &mut Command, spec: Option<Value>, code: i32) -> Value {
                 .write_all(&serde_json::to_vec(&value).unwrap())
                 .unwrap();
         }
-        match child.wait_timeout(Duration::from_secs(30)).unwrap() {
+        match child.wait_timeout(Duration::from_secs(seconds)).unwrap() {
             Some(status) => status,
             None => {
                 let _ = child.kill();
                 child.wait().unwrap();
-                panic!("CLI stalled: {command:?}")
+                panic!("Process exceeded {seconds} seconds: {command:?}")
             }
         }
     });
+    Output {
+        status,
+        stdout: out,
+        stderr: err,
+    }
+}
+
+pub fn reply(command: &mut Command, spec: Option<Value>, code: i32) -> Value {
+    let Output {
+        status,
+        stdout: out,
+        stderr: err,
+    } = run_with_timeout(command, spec, 30);
     assert_eq!(
         status.code(),
         Some(code),

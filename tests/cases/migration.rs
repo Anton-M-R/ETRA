@@ -1,10 +1,10 @@
-//! Reopen a format-1 project and Git release written by the original Python CLI.
+//! Reopen the original Python and early Rust releases in clean Git repositories.
 
 use crate::support::*;
 
 const FIXTURE: &str = include_str!("../fixtures/python-v1.json");
 
-/// Write a float as Python `repr` does. Both sides use the shortest digits that round-trip.
+/// The original timing record spells its delay as `2e-06`. The Git tree needs those exact bytes.
 fn python_float(number: f64) -> String {
     let text = format!("{number:?}");
     match text.split_once('e') {
@@ -109,4 +109,19 @@ fn existing_revision_hashes_and_released_bom_survive() {
     let report = p.fail(&["check", "--config", "kit"], 1);
     assert!(codes(&report).contains("changed"));
     assert_eq!(p.ok(&["verify", "original"]), *release);
+}
+
+#[test]
+fn format_two_can_rebuild_its_unbound_bill_but_cannot_issue_it_again() {
+    // Produced by the earlier Rust writer at 5cc942c, before design links.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-2.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/gauge.json", release.to_string());
+    assert_eq!(p.ok(&["verify", "gauge"]), *release);
+    assert_eq!(p.ok(&["bom", "--release", "gauge"]), release["bom"]);
+    let blocked = p.fail(&["release", "new", "kit@1"], 1);
+    assert_eq!(codes(&blocked), BTreeSet::from(["missing-material"]));
+    assert_eq!(blocked["diagnostics"][0]["pin"], "spacer@1");
 }
