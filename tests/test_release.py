@@ -214,6 +214,7 @@ class BoardRelease(Project):
         self.config, self.lines = reader(self)
 
     def test_compatibility_and_reproducible_released_bom(self):
+        self.run_cli("check")
         self.run_cli("check", "--config", "reader")
         commit(self.root)
         release = self.run_cli("release", "first", "reader@1")["data"]
@@ -267,3 +268,123 @@ class BoardRelease(Project):
             "compatibility-evidence",
             self.codes(self.run_cli("check", "--config", "reader", code=1)),
         )
+
+    def test_duplicate_position_across_parent_and_child_bom(self):
+        save(
+            self,
+            "top",
+            "bom",
+            "Parent",
+            uses=["board@1"],
+            lines=[{"slot": "sub", "item": "parts@1"}, self.lines[0]],
+        )
+        save(
+            self,
+            "reader",
+            "configuration",
+            "Reader",
+            base="reader@1",
+            **(self.config | {"roots": ["top@1"]}),
+        )
+        self.assertIn(
+            "duplicate-position", self.codes(self.run_cli("check", "--config", "reader", code=1))
+        )
+
+    def test_grouped_positions_keep_individual_roles_and_unselected_parts_out_of_the_baseline(self):
+        save(self, "other", "part", "Unscreened part", sku="UNSCREENED", reviewed=False)
+        save(
+            self,
+            "parts",
+            "bom",
+            "Reader parts",
+            base="parts@1",
+            uses=["board@1"],
+            lines=[
+                {
+                    "item": "res@1",
+                    "positions": ["circuit@2:R1", "circuit@2:R2"],
+                    "slot": "network",
+                    "alternatives": ["other@1"],
+                }
+            ],
+        )
+        save(
+            self,
+            "reader",
+            "configuration",
+            "Reader",
+            base="reader@1",
+            **(self.config | {"roots": ["parts@2"]}),
+        )
+        estimate = self.run_cli("bom", "reader")["data"]
+        self.assertEqual(estimate["totals"][0]["installed"], 2)
+        self.assertEqual(estimate["lines"][0]["alternatives"], ["other@1"])
+        commit(self.root)
+        released = self.run_cli("release", "group", "reader@2")["data"]
+        self.assertNotIn("other@1", json.dumps(released))
+        self.assertEqual([r["role"] for r in released["bom"]["lines"]], ["Bias high", "Bias low"])
+
+    def test_a_bom_inside_an_assembly_cannot_bypass_the_root_check(self):
+        save(self, "inside", "assembly", "Box", uses=["parts@1"])
+        save(
+            self,
+            "reader",
+            "configuration",
+            "Reader",
+            base="reader@1",
+            **(self.config | {"roots": ["inside@1"]}),
+        )
+        self.assertIn("bom-root", self.codes(self.run_cli("check", "--config", "reader", code=1)))
+
+
+class ArchiveSafety(Project):
+    def setUp(self):
+        super().setUp()
+        git(self.root, "init", "-q")
+        self.config = software(self)
+        save(self, "unit", "configuration", "Reader", **self.config)
+
+    def test_unrelated_uncommitted_draft_is_outside_the_release(self):
+        commit(self.root)
+        save(self, "new", "proposal", "Another idea", uses=["read@1"], reviewed=False)
+        release = self.run_cli("release", "starter", "unit@1")["data"]
+        self.assertNotIn("new@1", release["records"])
+        self.assertEqual(self.run_cli("verify", "starter")["data"], release)
+
+    def test_eol_normalization_explains_why_clean_git_is_insufficient(self):
+        self.write(".gitattributes", "design/main.c text eol=lf\n")
+        self.write("design/main.c", "int channel(void) {return 1;}\r\n")
+        self.run_cli(
+            "save", "-", "--reviewed-by", "tester", spec=self.run_cli("edit", "firmware")["data"]
+        )
+        self.run_cli(
+            "save",
+            "-",
+            "--reviewed-by",
+            "tester",
+            spec=dict(self.run_cli("edit", "run")["data"], subjects=["firmware@2"]),
+        )
+        save(
+            self,
+            "unit",
+            "configuration",
+            "Reader",
+            base="unit@1",
+            **(self.config | {"roots": ["firmware@2"], "evidence": ["run@2"]}),
+        )
+        commit(self.root)
+        self.assertEqual(git(self.root, "status", "--porcelain"), "")
+        result = self.run_cli("release", "normalized", "unit@2", code=1)
+        self.assertIn("git-bytes", self.codes(result))
+
+    def test_repeat_verification_rejects_resealed_manifest(self):
+        import hashlib
+
+        commit(self.root)
+        record = self.run_cli("release", "starter", "unit@1")["data"]
+        record["matrix"] = []
+        del record["digest"]
+        raw = json.dumps(record, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+        record["digest"] = hashlib.sha256(raw.encode()).hexdigest()
+        self.write(".engtrace/releases/starter.json", json.dumps(record))
+        self.assertIn("modified", self.codes(self.run_cli("verify", "starter", code=2)))

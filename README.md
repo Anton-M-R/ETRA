@@ -1,19 +1,28 @@
 # Engineering Trace
 
-Engineering Trace is a local CLI for engineers and agents who share a design in Git. Ask why a position exists, what a source change affects, and which evidence supports a particular configuration. The CLI uses Python 3.11 or later. It has no runtime package dependencies or server.
+Engineering Trace is a local Rust CLI for engineers and agents who share a design in Git. Trace a resistor to its function and design decision. Find both sides of a mechanical fit after a dimension changes. Check which evidence still applies to one exact configuration.
 
-A reviewed proposal is still an option. A configuration names the selected decisions, designs and evidence. A release records the exact source commit. A later checkout can reconstruct the trace and the installed bill of materials (BOM) from that commit.
+Each revision is a JSON file in `.engtrace/`. Commit these files with the design. The CLI rebuilds its index in memory on each command. It needs no server, database setup or Python runtime. A reviewed proposal remains an option until a configuration selects it. A release freezes one configuration at a specific Git commit.
 
-## Try it in a new directory
+## Install
 
-Run these commands from a clone of this repository. The example creates synthetic data in a new directory. It does not initialize Git or change an existing project.
+Use a current stable Rust toolchain and Git. From a clone of this repository, run the following commands.
 
 ```sh
-python3 -m venv .venv
-. .venv/bin/activate
-python -m pip install .
+cargo install --locked --path .
+engtrace --version
+engtrace schema
+```
+
+Cargo installs the executable in its bin directory. Put that directory on your PATH. You can also build with `cargo build --release --locked` and copy `target/release/engtrace` to a directory on your PATH. Keep Git available for checks against a base commit, releases and verification.
+
+## Try a complete project
+
+The optional example generator uses Python 3.11 or later. Run it from this repository. It creates a new directory, copies synthetic inputs and calls the installed CLI. It leaves Git setup to you.
+
+```sh
 work=$(mktemp -d)
-python examples/create.py reader "$work/reader"
+python3 examples/create.py reader "$work/reader"
 cd "$work/reader"
 engtrace why circuit:R1 --config kit
 engtrace impact mechanical/interface.json --config kit
@@ -21,20 +30,36 @@ engtrace review kit
 engtrace matrix kit
 engtrace bom kit
 engtrace check --config kit@1
+engtrace graph --config kit --dot > "$work/kit.dot"
 ```
 
-R1 and R2 have the same nominal value. The netlist gives them different roles and pin connections. The two positions share a calculation and a permissible range. The BOM keeps both paths even when the purchase view groups them by part.
+R1 and R2 have the same nominal value. The KiCad netlist gives them different roles and pin connections. The positions share a calculation and a working range. The BOM keeps each path when it totals the order quantity.
 
-Edit the pitch in `mechanical/interface.json`. Run the check again. Both sides of the fit and the old evidence need review. The electrical design has no dependency on that dimension.
-
-For a separate firmware project, run `python examples/create.py firmware DESTINATION` from the clone. The example uses a host C compiler to check all 4,096 input codes. Add `--native` to cross-compile a Cortex-M0 object with Clang. On the reader example, `--native` adds [KiCad 10](examples/kicad/README.md) and build123d checks. Install build123d in the active environment and put `kicad-cli` on the path first. The reader uses synthetic pad geometry. Its native check allows missing footprint library warnings.
-
-## Use it in an existing project
-
-Choose the source paths you intend to control. Run from the project root or use `engtrace --root PATH` before the command.
+Use a Git identity that can commit in this disposable project.
 
 ```sh
-engtrace init --name fixture --control 'hardware/**' --control 'mechanical/**'
+git init -q
+git add .
+git commit -qm "Record bench inputs"
+engtrace release bench kit@1
+git add .engtrace/releases/bench.json
+git commit -qm "Freeze the bench configuration"
+engtrace verify bench
+engtrace bom --release bench
+```
+
+Edit the pitch in `mechanical/interface.json`. Run `engtrace check --config kit` again. The fit and both mechanical designs need review. The electrical design has no dependency on that dimension. The old release still verifies from Git.
+
+For a separate firmware project, run `python3 examples/create.py firmware DESTINATION` from the clone. The example uses a host C compiler to check all 4,096 input codes. Add `--native` to compile a Cortex-M0 object with Clang. It does not flash a device.
+
+For native checks on the reader, add `--native` when you create it. Install build123d in the active Python environment and put [KiCad 10](examples/kicad/README.md) on your PATH. The checks compare a new export, run scoped ERC, DRC and schematic parity checks, and compare STEP solids with their generator. The board uses synthetic pad geometry. The example allows missing footprint library warnings. It is not a fabrication design.
+
+## Start in an existing project
+
+Select the paths that matter. Run from the project root or use `engtrace --root PATH`.
+
+```sh
+engtrace init --name fixture --control 'hardware/**' --control 'mechanical/**' --ignore '**/.DS_Store'
 engtrace check
 engtrace schema need
 engtrace save - <<'JSON'
@@ -43,31 +68,36 @@ JSON
 engtrace edit align
 ```
 
-Initialization leaves existing work unregistered. A check reports empty coverage, missing sources and unowned controlled files. Start with one affected path. Use `save FILE` for JSON or `save -` for standard input. Add `--dry-run` to validate without writing. The default state is draft. Use `--reviewed-by NAME` only after review.
+Initialization leaves existing work unregistered. The first check reports empty coverage and unowned files. Start with one affected path. Use `save FILE` for JSON or `save -` for standard input. Add `--dry-run` to validate without writing. Use `--reviewed-by NAME` only after review. The default is a draft.
 
-For an update, use the `data` object from `edit`. Keep its `base` field. A competing writer cannot overwrite the revision. Pin each input as `id@revision`. Use `history ID` and `diff ID@1 ID@2` to inspect changes. Commit `.engtrace/` with the native files. The index is rebuilt on every read.
+For an update, use the `data` object from `edit`. Keep its `base` field. A competing writer cannot overwrite that revision. Pin each input as `id@revision`. Use `history ID` and `diff ID@1 ID@2` to inspect changes. Commit `.engtrace/` with the native files.
 
 ## Review the need
 
-A requirement can follow a parent need, a selected concept or an interface. Record the source of the obligation. A reviewed requirement derived from the selected design needs an implementation. If it applies only to another variant, use the configuration's `exclude` map to link that exact requirement pin to an explanation.
+A requirement can follow a parent need, a selected concept or an interface. Record where it came from. A reviewed requirement derived from the selected design needs an implementation. If it applies only to another variant, use the configuration's `exclude` map to link that exact requirement pin to an explanation.
 
-For a selected decision, use `assessment` to record what fails `without` the design, whether `existing` work suffices and whether a `simpler` choice could remove the need. The same fields are available on requirements. The tool checks that the decision contains answers. The reviewer judges them. Use native role fields and shared explanations for routine details.
+For a selected decision, use `assessment` to record what fails `without` the design, whether `existing` work suffices and whether a `simpler` choice could remove the need. These fields are optional on requirements. The tool checks that the decision contains answers. The reviewer judges them. Use native role fields and shared explanations for routine details.
 
-## Check and release
+## Automate the checks
 
-- `engtrace check` reports working changes and coverage. Drafts are allowed.
-- `engtrace check --config kit@1 --base BASE_COMMIT` checks a selection and compares existing records and policy with a trusted Git commit. Use a protected integration job with a trusted installation of the tool.
-- `engtrace release first kit@1` writes a baseline after checking the selection and its committed inputs. Commit the new file in `.engtrace/releases/`.
-- `engtrace verify first` rebuilds the baseline from Git. `engtrace bom --release first` returns the frozen BOM. Keep the source commit reachable. A shallow clone may need more history.
+| Command | Scope |
+| --- | --- |
+| `engtrace check` | Check working revisions and discover unowned controlled files. Drafts are allowed. |
+| `engtrace check --incremental --base COMMIT` | Defer only unchanged legacy gaps during adoption. Report them in `deferred`. |
+| `engtrace check --config kit@1 --base COMMIT` | Check a selected configuration and protect prior records and policy against a trusted Git commit. |
+| `engtrace release first kit@1` | Check the selection and its committed inputs. Write a new manifest for you to commit. |
+| `engtrace verify first` | Rebuild the manifest from its source commit. A shallow clone may need more history. |
 
-Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means the request succeeded. Exit 1 indicates findings. Exit 2 indicates bad input or an operation that could not complete. Use `engtrace --help` for the command list and `engtrace schema` for record fields.
+Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means the request succeeded. Exit 1 indicates findings. Exit 2 indicates bad input or an operation that could not complete. Help, version and successful `graph --dot` output are plain text. Use `engtrace --help` for commands and `engtrace schema` for record fields.
 
 ## Limits
 
-A trace check can detect inconsistencies in recorded work. It cannot prove that a requirement is necessary, that an engineer named in a record approved it, or that hardware works. Inspect the rationale, conditions, assumptions and actual results. Git permissions and independent review protect the policy and the history. Files outside declared coverage and dependencies that nobody recorded can escape detection.
+A trace check finds inconsistencies in recorded work. It cannot prove that a requirement is necessary, that a named reviewer approved it or that hardware works. Inspect the rationale, assumptions, conditions and actual results. Git permissions and independent review protect the policy and history. Use a protected integration job with a trusted installation of the tool. Files outside declared coverage and dependencies that nobody recorded can escape detection.
 
-Read commands do not execute project code. Only `run` launches a command supplied by the caller. Inspect it first. Command arguments are recorded. Keep secrets out of them. Release inputs must match regular Git blobs byte for byte. Filtered assets such as Git LFS objects need a different storage arrangement.
+Read commands do not execute project code. Only `run` launches a command supplied by the caller. Inspect it first. Its exit status is only as meaningful as the command. The register keeps its arguments. Keep secrets out of them. Release inputs must match regular Git blobs byte for byte. Git LFS pointers and filters that change the bytes are unsupported.
 
-Run `python -m unittest discover -s tests -v` from this clone to exercise the CLI. The optional native integration test uses KiCad and build123d when both are available.
+## Development
+
+Run `cargo fmt --check`, `cargo clippy --locked --all-targets -- -D warnings`, `cargo test --locked` and `cargo build --locked`. Run `python3 -m unittest discover -s tests -v` for CLI acceptance tests. Set `ENGTRACE_BIN` to an absolute path to test another installation. The native integration test uses KiCad and build123d when both are available.
 
 No project license has been selected.

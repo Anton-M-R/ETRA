@@ -3,7 +3,6 @@
 import json
 import os
 import subprocess
-import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -14,12 +13,9 @@ class Project(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        command = (
-            [os.environ["ENGTRACE_BIN"]]
-            if "ENGTRACE_BIN" in os.environ
-            else [sys.executable, "-m", "engtrace"]
-        )
-        self.command = [*command, "--root", str(self.root)]
+        local = Path(__file__).resolve().parents[1] / "target/debug/engtrace"
+        binary = os.environ.get("ENGTRACE_BIN", str(local))
+        self.command = [binary, "--root", str(self.root)]
 
     def run_cli(self, *args, spec=None, code=0):
         proc = subprocess.run(

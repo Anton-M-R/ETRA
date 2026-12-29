@@ -1,6 +1,6 @@
 # KiCad netlist sample
 
-This directory holds a synthetic KiCad 10 project and its netlist export. The tests for `engtrace.kicad.positions` read the export.
+This directory holds a synthetic KiCad 10 project and its netlist export. The tests for `engtrace kicad` read the export.
 
 | File | Content |
 | --- | --- |
@@ -49,4 +49,4 @@ The UUIDs in the schematic are synthetic. Keep them when you edit the file by ha
 
 ## Limits
 
-The docstring of `engtrace/kicad.py` lists the limits of the reader. This sample has one sheet, one unit for each symbol and no design variants.
+The [netlist reader](../../src/kicad.rs) lists its limits. This sample has one sheet, one unit for each symbol and no design variants.

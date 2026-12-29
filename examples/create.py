@@ -31,13 +31,9 @@ class Example:
         )
 
     def cli(self, *args, data=None):
-        command = (
-            [os.environ["ENGTRACE_BIN"]]
-            if "ENGTRACE_BIN" in os.environ
-            else [sys.executable, "-m", "engtrace"]
-        )
+        binary = os.environ.get("ENGTRACE_BIN", "engtrace")
         result = subprocess.run(
-            [*command, "--root", self.path, *args],
+            [binary, "--root", self.path, *args],
             env=self.env,
             input=json.dumps(data) if data else None,
             text=True,

@@ -1,6 +1,7 @@
 """Use the documented setup through the public CLI."""
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import sys
@@ -17,7 +18,10 @@ class Examples(Project):
         self.root /= profile
         self.command[-1] = str(self.root)
         subprocess.run(
-            [sys.executable, str(CREATE), profile, str(self.root), *flags], check=True, timeout=90
+            [sys.executable, str(CREATE), profile, str(self.root), *flags],
+            check=True,
+            timeout=90,
+            env=dict(os.environ, ENGTRACE_BIN=self.command[0]),
         )
         git(self.root, "init", "-q")
         commit(self.root)

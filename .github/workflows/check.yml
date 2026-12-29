@@ -4,23 +4,6 @@ permissions:
   contents: read
 
 jobs:
-  cli:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python: ["3.11", "3.12"]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: ${{ matrix.python }}
-      # Keep the original release contract live during the Rust port.
-      - run: PYTHONPATH=tests python -m unittest -v test_examples test_migration test_release
-      - run: python -m pip install .
-      - run: cd "$RUNNER_TEMP" && engtrace --help
-
   rust:
     runs-on: ubuntu-latest
     steps:
@@ -30,7 +13,27 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
-      - run: cargo build --locked
-      - run: |
-          export PYTHONPATH=tests ENGTRACE_BIN="$PWD/target/debug/engtrace"
-          python3 -m unittest -v test_cli test_bom test_configuration test_electronics test_kicad test_parallel test_purpose test_adoption test_protocol test_sources test_runner
+
+  installed:
+    strategy:
+      matrix:
+        include:
+          - os: ubuntu-latest
+            python: "3.11"
+          - os: macos-latest
+            python: "3.12"
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: cargo install --locked --path . --root "$RUNNER_TEMP/trace"
+      - name: Test the installed CLI outside the checkout
+        run: |
+          cd "$RUNNER_TEMP"
+          export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
+          "$ENGTRACE_BIN" --version
+          python -m unittest discover -s "$GITHUB_WORKSPACE/tests" -v

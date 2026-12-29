@@ -105,9 +105,25 @@ enum Action {
     },
     /// Match requirements to passing evidence in a configuration.
     Matrix { config: String },
+    /// Freeze a reviewed configuration at HEAD. Commit the new manifest afterwards.
+    Release {
+        name: String,
+        #[arg(value_name = "ID@REV")]
+        config: String,
+        #[arg(long)]
+        base: Option<String>,
+    },
+    /// Compare a release to its source commit without running project commands.
+    Verify { name: String },
+    /// List saved release manifests.
+    Releases,
     /// Expand a BOM or configuration. Keep stock and actual installations separate.
     Bom {
-        key: String,
+        #[arg(required_unless_present = "release")]
+        key: Option<String>,
+        /// Rebuild the frozen BOM from a release commit.
+        #[arg(long,conflicts_with_all=["key","variant","stock","built","reprice"])]
+        release: Option<String>,
         #[arg(long)]
         variant: Option<String>,
         #[arg(long)]
@@ -231,20 +247,16 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
         Action::Matrix { config } => {
             engtrace::checks::check(&store, Some(config))?.0["matrix"].take()
         }
-        Action::Bom {
-            key,
-            variant,
-            stock,
-            built,
-            reprice,
-        } => engtrace::bill(
-            &store,
-            key,
-            variant.as_deref(),
-            stock.as_deref(),
-            built.as_deref(),
-            *reprice,
-        )?,
+        Action::Release{name,config,base}=>return engtrace::releases::release(&store,name,config,base.as_deref()),
+        Action::Verify{name}=>return engtrace::releases::verify(&store,name),
+        Action::Releases=>Value::Array(store.releases.values().map(|r|json!({"name":r["name"],"configuration":r["configuration"],"commit":r["commit"]})).collect()),
+        Action::Bom{release:Some(name),..}=>{
+            let (mut baseline,diagnostics)=engtrace::releases::verify(&store,name)?;
+            if !diagnostics.is_empty(){return Ok((Value::Null,diagnostics));}
+            if baseline["bom"].is_null(){return Err(Error::invalid("This configuration has no BOM"));}
+            baseline["bom"].take()
+        }
+        Action::Bom{key,variant,stock,built,reprice,..}=>engtrace::bill(&store,key.as_deref().ok_or_else(||Error::invalid("Select a BOM or configuration"))?,variant.as_deref(),stock.as_deref(),built.as_deref(),*reprice)?,
         Action::Fit {
             key,
             nominal,

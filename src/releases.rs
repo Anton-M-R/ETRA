@@ -1,0 +1,192 @@
+//! Rebuild a baseline from the Git object database, including the selected BOM.
+
+use crate::checks::check;
+use crate::error::{Error, Result, ensure};
+use crate::fields::{items, names, text};
+use crate::graph::{Graph, Pins};
+use crate::json::seal;
+use crate::model::{identifier, split_pin};
+use crate::repository::{POLICY, Tree, history};
+use crate::store::{Store, file_for};
+use serde_json::{Value, json};
+use std::collections::BTreeSet;
+
+const FORMAT: u64 = 2;
+
+fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
+    let mut files: BTreeSet<_> = tree
+        .entries
+        .keys()
+        .filter(|p| store.policy.controls(p))
+        .cloned()
+        .collect();
+    for pin in pins {
+        files.extend(
+            store.records[pin]["hashes"]
+                .as_object()
+                .unwrap()
+                .keys()
+                .cloned(),
+        );
+    }
+    files
+}
+
+fn manifest(
+    store: &Store,
+    tree: &Tree,
+    name: &str,
+    config: &str,
+    report: &Value,
+    format: u64,
+) -> Result<Value> {
+    let mut records = json!({});
+    let mut reviews = json!({});
+    let mut native = json!({});
+    let mut has_bom = false;
+    for pin in names(report, "pins") {
+        let record = &store.records[pin];
+        records[pin] = record["digest"].clone();
+        reviews[pin] = record["reviewer"].clone();
+        for path in record["hashes"].as_object().unwrap().keys() {
+            native[path] = json!(tree.entries[path].oid);
+        }
+        has_bom |= store.specs[pin]["kind"] == "bom";
+    }
+    let mut bom = if has_bom {
+        crate::bill(store, config, None, None, None, false)?
+    } else {
+        Value::Null
+    };
+    if format == FORMAT
+        && let Some(lines) = bom.get_mut("lines").and_then(Value::as_array_mut)
+    {
+        for line in lines {
+            line.as_object_mut().unwrap().remove("alternatives");
+        }
+    }
+    let mut body = json!({"name":name,"format":format,"configuration":config,"commit":tree.commit,
+        "policy":tree.entries[POLICY].oid,"records":records,"reviews":reviews,"native":native,
+        "matrix":report["matrix"],"physical_verification":false,"bom":bom});
+    if format == FORMAT {
+        body["necessity_verified"] = json!(false);
+        body["assumptions"] = report["assumptions"].clone();
+    }
+    Ok(seal(body))
+}
+
+fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value, Vec<Value>)> {
+    let temp = tempfile::tempdir()?;
+    let mut blobs = tree.blobs()?;
+    tree.restore(&mut blobs, temp.path(), tree.register())?;
+    let mut archived = Store::load(temp.path())?;
+    let pins = Graph::new(&archived, Some(config))?.active();
+    let paths = files(&archived, tree, &pins);
+    tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
+    if format == 1 {
+        // Early records predate input fingerprints. Only an immutable source commit
+        // can supply their context. They cannot pass the current release gate.
+        archived.unbound.clear();
+    }
+    let (report, findings) = check(&archived, Some(config))?;
+    if !findings.is_empty() {
+        return Ok((Value::Null, findings));
+    }
+    Ok((
+        manifest(&archived, tree, name, config, &report, format)?,
+        Vec::new(),
+    ))
+}
+
+pub fn release(
+    store: &Store,
+    name: &str,
+    config: &str,
+    base: Option<&str>,
+) -> Result<(Value, Vec<Value>)> {
+    identifier(name)?;
+    split_pin(config)?;
+    ensure!(
+        !store.releases.contains_key(name),
+        "conflict",
+        "Release already exists: {name}"
+    );
+    let (mut report, mut findings) = check(store, Some(config))?;
+    if let Some(base) = base {
+        history(store, base, &mut report, &mut findings, false)?;
+    }
+    if !findings.is_empty() {
+        return Ok((Value::Null, findings));
+    }
+
+    let tree = Tree::read(&store.root, "HEAD")?;
+    let pins = names(&report, "pins").map(String::from).collect::<Pins>();
+    let mut paths = files(store, &tree, &pins);
+    paths.extend(tree.register().map(String::from));
+    paths.insert(POLICY.into());
+    for pin in &pins {
+        paths.insert(file_for(pin)?);
+    }
+    paths.extend(store.policy.inventory(&store.root)?);
+    let mut blobs = tree.blobs()?;
+    for path in paths {
+        if !blobs.matches(&store.root.join(&path), tree.entries.get(&path))? {
+            findings.push(tree.mismatch(&path));
+        }
+    }
+    if !findings.is_empty() {
+        return Ok((Value::Null, findings));
+    }
+    let expected = manifest(store, &tree, name, config, &report, FORMAT)?;
+    let (archived, findings) = rebuild(&tree, name, config, FORMAT)?;
+    if !findings.is_empty() {
+        return Ok((Value::Null, findings));
+    }
+    ensure!(
+        expected == archived,
+        "modified",
+        "Working selection differs from the commit"
+    );
+    store.publish_release(name, &archived)?;
+    Ok((archived, findings))
+}
+
+pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
+    let result = store
+        .releases
+        .get(name)
+        .ok_or_else(|| Error::new("unknown", format!("Unknown release: {name}")))?;
+    let format = result["format"]
+        .as_u64()
+        .filter(|f| matches!(*f, 1 | FORMAT))
+        .ok_or_else(|| Error::invalid("Unknown release format"))?;
+    let reference = text(result, "commit");
+    let tree = Tree::read(&store.root, reference)?;
+    ensure!(
+        tree.commit == reference,
+        "modified",
+        "Expected an exact Git commit"
+    );
+    let (mut expected, findings) = rebuild(&tree, name, text(result, "configuration"), format)?;
+    if !findings.is_empty() {
+        return Ok((Value::Null, findings));
+    }
+    if format == 1
+        && items(result, "matrix")
+            .iter()
+            .all(|row| row.get("fit_subjects").is_none())
+    {
+        // The first format-1 matrix omitted the subject list. Keep the same checks.
+        for row in expected["matrix"].as_array_mut().unwrap() {
+            row.as_object_mut().unwrap().remove("fit_subjects");
+        }
+        expected.as_object_mut().unwrap().remove("digest");
+        expected = seal(expected);
+    }
+    ensure!(
+        &expected == result,
+        "modified",
+        "The release differs from its source commit"
+    );
+    Ok((expected, findings))
+}
