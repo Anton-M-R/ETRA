@@ -200,6 +200,14 @@ impl Store {
         }
         for (pin, spec) in &store.specs {
             let expected = store.pinned(spec)?;
+            if let Some(execution) = store.records[pin].get("execution") {
+                ensure!(
+                    spec["kind"] == "evidence",
+                    "invalid",
+                    "Only evidence can record a process"
+                );
+                crate::runner::validate(execution, spec, &store.specs[text(spec, "test")])?;
+            }
             if let Some(inputs) = store.records[pin].get("inputs") {
                 ensure!(
                     inputs == &expected,

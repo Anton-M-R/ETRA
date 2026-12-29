@@ -95,3 +95,93 @@ class NativeChecks(Project):
         )
         self.run_cli("show", "pending", code=2)
         self.assertEqual(self.run_cli("list", "--kind", "software")["data"][0]["pin"], "app@1")
+
+    def test_timeout_and_measurement_mode_never_save_a_pass(self):
+        expired = self.run_cli(
+            *self.args,
+            "--timeout",
+            "1",
+            "--",
+            sys.executable,
+            "-c",
+            "import time; time.sleep(10)",
+            code=2,
+        )
+        self.assertIn("skipped", self.codes(expired))
+        self.run_cli("show", "observed", code=2)
+        test = self.run_cli("edit", "select")["data"]
+        self.run_cli("save", "-", "--reviewed-by", "operator", spec=dict(test, mode="measurement"))
+        args = ["select@2" if word == "select@1" else word for word in self.args]
+        self.run_cli(*args, "--", sys.executable, "-c", "print('not a measurement')", code=2)
+        self.run_cli("show", "observed", code=2)
+
+    def test_process_evidence_cannot_be_substituted_for_a_different_input_set(self):
+        code = "import sys; sys.stdout.buffer.write(b'x' * 1000000); print('done',file=sys.stderr)"
+        result = self.run_cli(*self.args, "--", sys.executable, "-c", code)["data"]
+        self.assertEqual(set(result["execution"]["inputs"]), {"select@1", "app@1", "line@1"})
+        save(
+            self,
+            "target",
+            "configuration",
+            "Host",
+            variant="one",
+            roots=["app@1"],
+            evidence=["observed@1"],
+        )
+        self.run_cli("check", "--config", "target")
+        self.run_cli(
+            "save", "-", "--reviewed-by", "operator", spec=self.run_cli("edit", "observed")["data"]
+        )
+        save(
+            self,
+            "target",
+            "configuration",
+            "Host",
+            variant="one",
+            roots=["app@1"],
+            evidence=["observed@2"],
+            base="target@1",
+        )
+        self.assertIn("no-source", self.codes(self.run_cli("check", "--config", "target", code=1)))
+
+    def test_explicit_configuration_can_run_against_a_reused_board(self):
+        from test_release import reader
+
+        self.root /= "board"
+        self.root.mkdir()
+        self.command[-1] = str(self.root)
+        config, _ = reader(self)
+        args = [
+            "run",
+            "--test",
+            "sweep@1",
+            "--subject",
+            "board@1",
+            "--subject",
+            "circuit@2",
+            "--id",
+            "new-run",
+            "--tool",
+            "Synthetic runner",
+            "--reviewed-by",
+            "operator",
+        ]
+        command = ["--", sys.executable, "-c", "print('checked')"]
+        self.assertIn("stale", self.codes(self.run_cli(*args, *command, code=2)))
+        result = self.run_cli(*args, "--config", "reader@1", *command)["data"]
+        self.assertIn("circuit@2", result["execution"]["inputs"])
+        self.assertNotIn("circuit@1", result["execution"]["inputs"])
+        save(
+            self,
+            "reader",
+            "configuration",
+            "Reader",
+            base="reader@1",
+            **(config | {"evidence": ["new-run@1"]}),
+        )
+        self.run_cli("check", "--config", "reader")
+
+    def test_process_cannot_run_after_validation_of_a_bad_result_request(self):
+        script = "from pathlib import Path; Path('bad').touch()"
+        self.run_cli(*self.args, "--base", "observed@1", "--", sys.executable, "-c", script, code=2)
+        self.assertFalse((self.root / "bad").exists())

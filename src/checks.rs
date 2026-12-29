@@ -42,7 +42,7 @@ fn purposes(graph: &Graph, active: &Pins, out: &mut Vec<Value>) {
 }
 
 /// A selected JSON object may be unchanged when another object in the same file changes.
-fn sources_current(
+pub(crate) fn sources_current(
     graph: &Graph,
     active: &Pins,
     other_edits: &mut Vec<Value>,

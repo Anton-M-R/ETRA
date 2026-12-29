@@ -90,6 +90,8 @@ enum Action {
     },
     /// Read decision questions, objectives and assumptions for a configuration.
     Review { config: String },
+    /// Record an explicit check. Run the program after -- in the project directory.
+    Run(engtrace::runner::Run),
     /// Inspect source coverage and review needs. Select a configuration for a release check.
     Check {
         #[arg(long)]
@@ -208,6 +210,7 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
             Graph::new(&store, config.as_deref())?.query("graph", key.as_deref())?
         }
         Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
+        Action::Run(run) => return run.execute(&store),
         Action::Check {
             config,
             base,
