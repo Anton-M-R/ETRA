@@ -85,11 +85,14 @@ Run `engtrace release NAME CONFIG@REV --base "$BASE_SHA"` after committing the c
 
 Create the release on a commit you will retain. If the team squash-merges a branch, release from the resulting commit or keep a protected tag on the original input commit. Otherwise branch deletion and garbage collection can remove the only copy of the inputs needed for verification.
 
+`verify` and `bom --release` check whether the source is reachable from HEAD, a local or remote-tracking branch, or a tag. A local check cannot prove the remote has that history. Publish the reference with the manifest, protect both and verify from a clean clone.
+
 | Symptom | Recovery |
 | --- | --- |
 | `changed`, `missing` or `stale` | Restore the intended bytes from a trusted copy, or save a revision, review affected consumers and repeat the applicable checks. |
 | `history`, `modified` or `pin-content` | Preserve local changes on a separate branch. Compare with a known good commit. Restore the exact previous files before appending corrected revisions. Do not hand-edit a digest. |
 | `git-bytes` or `uncommitted` | Compare the actual bytes with the Git blob. Review line endings, clean filters and LFS. A clean status alone is insufficient. V1 requires ordinary Git blobs for release inputs. |
+| `unretained-commit` | Git can still read the source, but a clone may lose it. The CLI returns the original data with exit 1. Review the commit in `diagnostics[].commit`. Give it a durable reference such as `git tag bench-inputs COMMIT`. Publish that tag with the release. |
 | A source commit is missing | Fetch the branch or tag that retains the named commit. For a shallow clone of that branch, use `git fetch --deepen=50 origin` or `git fetch --unshallow origin`. Then repeat `verify`. A manifest contains references. Keep the original data in Git. |
 | A check tool is missing or times out | `run` returns `skipped` and creates no result. Install the tool or correct the explicit command and rerun it. |
 | A process reports failure | `run` stores a failed result and exits 1. Repeat with the same result ID and `--base RESULT@REV`. Review the failure instead of deleting it. |

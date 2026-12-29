@@ -59,6 +59,27 @@ pub struct Tree {
 }
 
 impl Tree {
+    /// A rewritten commit can still be readable until Git prunes it. Count
+    /// detached HEAD for CI, but do not rely on reflogs or the stash.
+    pub(crate) fn retained(&self) -> Result<bool> {
+        Ok(git(
+            &self.root,
+            &[
+                "rev-list",
+                "-1",
+                &self.commit,
+                "--not",
+                "--ignore-missing", // HEAD can be unborn on an orphan branch.
+                "HEAD",
+                "--branches",
+                "--tags",
+                "--remotes",
+                "--",
+            ],
+        )?
+        .is_empty())
+    }
+
     pub fn read(root: &Path, reference: &str) -> Result<Self> {
         Self::read_at(root, reference, None)
     }

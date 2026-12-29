@@ -282,7 +282,7 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         "project-path",
         "No project policy at this path in {reference}. For a release before format 7, verify from a checkout containing the manifest at its original location."
     );
-    let (mut expected, findings) = rebuild(
+    let (mut expected, mut findings) = rebuild(
         &tree,
         name,
         text(result, "configuration"),
@@ -309,5 +309,11 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         "modified",
         "The release differs from its source commit"
     );
+    if !tree.retained()? {
+        findings.push(json!({
+            "code":"unretained-commit", "commit":reference,
+            "message":format!("No branch, tag or HEAD retains {reference}. Create and publish a branch or tag for this commit before Git removes it.")
+        }));
+    }
     Ok((expected, findings))
 }

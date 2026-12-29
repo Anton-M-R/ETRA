@@ -551,6 +551,35 @@ fn compatibility_review_shows_the_native_changes_beside_the_claim() {
 }
 
 #[test]
+fn amending_away_the_source_commit_requires_a_retained_reference() {
+    let (p, _, _) = board();
+    let source = commit(&p);
+    let frozen = p.ok(&["release", "board", "reader@1"]);
+    p.git(&["add", ".engtrace/releases"]);
+    p.git(&[
+        "commit",
+        "--amend",
+        "-qm",
+        "Combine the design and manifest",
+    ]);
+    let check = p.fail(&["verify", "board"], 1);
+    assert_eq!(codes(&check), BTreeSet::from(["unretained-commit"]));
+    assert_eq!(check["diagnostics"][0]["commit"], source);
+    assert_eq!(check["data"], frozen);
+    let bill = p.fail(&["bom", "--release", "board"], 1);
+    assert_eq!(bill["data"], frozen["bom"]);
+    assert_eq!(codes(&bill), codes(&check));
+    p.git(&["tag", "board-inputs", &source]);
+    assert_eq!(p.ok(&["verify", "board"]), frozen);
+    let copy = Project::new();
+    copy.git(&["clone", "-q", "--no-local", p.root.to_str().unwrap(), "."]);
+    assert_eq!(copy.ok(&["verify", "board"]), frozen);
+    // A worktree starting an orphan branch can still read the tagged inputs.
+    copy.git(&["symbolic-ref", "HEAD", "refs/heads/fresh"]);
+    assert_eq!(copy.ok(&["verify", "board"]), frozen);
+}
+
+#[test]
 fn identify_the_missing_release_commit_and_recover_a_shallow_clone() {
     let (p, _) = unit("Short history");
     let source = commit(&p);
