@@ -400,3 +400,30 @@ fn an_assembly_test_must_not_qualify_an_unrelated_implementation() {
         .collect();
     assert_eq!(untested, ["timer@1"]);
 }
+
+#[test]
+fn a_draft_pass_cannot_clear_a_failed_repeat_until_review() {
+    let p = configured(json!({}));
+    p.git(&["init", "-q"]);
+    p.write("design/recheck.log", "3/8 correct");
+    p.draft(
+        "repeat",
+        "evidence",
+        "Recheck",
+        json!({"test":"digits@1","subjects":["firmware@1"],
+        "observed":"3/8","conditions":"Host","outcome":"fail","sources":["design/recheck.log"]}),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+    p.write("design/recheck.log", "8/8 correct on repeat");
+    let draft = merge(p.edit("repeat"), json!({"outcome":"pass","observed":"8/8"}));
+    p.cli(&["save", "-"], Some(draft), 0);
+    p.commit("Add an unreviewed repeat");
+    let rejected = p.fail(&["release", "early", "unit@1"], 1);
+    assert!(codes(&rejected).contains("conflicting-evidence"));
+    assert_eq!(p.ok(&["matrix", "unit"])[0]["passes"], json!([]));
+    p.ok(&["approve", "repeat@2", "--reviewed-by", "tester"]);
+    p.commit("Review the resolution");
+    p.ok(CHECK);
+    let release = p.ok(&["release", "settled", "unit@1"]);
+    assert_eq!(p.ok(&["verify", "settled"]), release);
+}

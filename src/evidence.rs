@@ -73,17 +73,13 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         }
     }
     let evidence: BTreeSet<_> = names(selected, "evidence").collect();
-    let candidates: BTreeSet<_> = graph
-        .store
-        .heads
-        .values()
-        .chain(graph.reviewed.values())
-        .collect();
-    for pin in candidates {
-        let result = graph.spec(pin);
+    // A passing draft must not hide an earlier failed attempt. Only a
+    // reviewed revision can supersede a result on this exact design.
+    for (pin, result) in &graph.store.specs {
         if result["kind"] != "evidence"
             || evidence.contains(pin.as_str())
             || result["outcome"] == "pass"
+            || graph.latest(pin) != pin
             || !names(result, "subjects").all(|s| design.contains(s))
         {
             continue;

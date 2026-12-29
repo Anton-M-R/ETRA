@@ -116,7 +116,7 @@ For a short report, use `--capture-stdout` before `--`. The observation includes
 
 For `measurement` or `inspection`, use `save` to record `evidence`. Give the test pin, the exact `subjects`, the observed result in `observed`, `conditions` and an `outcome` of `pass`, `fail` or `inconclusive`. Link the report in `sources` and add `uncertainty` where relevant. Check the conditions and the report against the criterion during review. A passing trace check cannot establish what happened on the bench.
 
-A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Investigate the discrepancy. Record the resolution as a new revision of the failed result or revise the design and repeat the applicable tests.
+A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Investigate the discrepancy. Record and review a new revision of the failed result or revise the design and repeat the applicable tests. A passing draft does not clear a prior failure. The [activity log](activity.md) can show a successful rerun before a reviewer accepts it.
 
 ## Distinguish the plan, purchase and build
 
