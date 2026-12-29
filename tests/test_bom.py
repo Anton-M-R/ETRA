@@ -309,6 +309,13 @@ class Bill(Project):
         )
         self.run_cli("bom", "batch", code=2)
 
+    def test_routine_fasteners_share_a_justification_without_losing_usage(self):
+        why = self.run_cli("why", "screw", "--config", "kit")["data"]
+        self.assertEqual(
+            {(p["slot"], p["per_assembly"], p["role"]) for p in why["placements"]},
+            {("base", 4, "Anchor the frame"), ("edge", 3, "Hold one panel")},
+        )
+
 
 class Placement(Project):
     def gate(self, config, *refs):
@@ -334,3 +341,19 @@ class Placement(Project):
         codes = self.gate(config, "R1", "R2")
         self.assertFalse({"missing-line", "unknown-position", "excluded-position"} & codes)
         self.assertIn("excluded-position", self.gate(config, "R1", "R2", "H1"))
+
+    def test_find_the_roles_of_a_purchased_item_and_the_owner_of_a_position(self):
+        reader(self)
+        why = self.run_cli("why", "res", "--config", "reader")["data"]
+        self.assertIn("select@1", {row["pin"] for row in why["nodes"]})
+        self.assertEqual(
+            {row["position"]: row["role"] for row in why["placements"]},
+            {"circuit@2:R1": "Bias high", "circuit@2:R2": "Bias low"},
+        )
+        self.assertEqual(why["placements"][0]["pins"]["1"], "high")
+        single = self.run_cli("why", "circuit:R2", "--config", "reader")["data"]
+        self.assertEqual(len(single["placements"]), 1)
+        self.assertEqual(single["placements"][0]["item"], "res@1")
+        self.assertEqual(single["placements"][0]["source"], "parts@1")
+        circuit = next(row for row in single["nodes"] if row["pin"] == "circuit@2")
+        self.assertEqual(circuit["read"]["path"], "design/positions.json")

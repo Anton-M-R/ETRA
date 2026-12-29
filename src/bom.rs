@@ -399,3 +399,37 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
     }
     found
 }
+
+/// Explain each distinct use at its owning BOM. A parent quantity is applied only by bill().
+pub fn placements(graph: &Graph, selected: &BTreeSet<String>, key: &str) -> Value {
+    let variant = graph
+        .config
+        .as_ref()
+        .map(|p| text(graph.spec(p), "variant"));
+    let mut found = Vec::new();
+    for pin in selected.iter().filter(|p| graph.spec(p)["kind"] == "bom") {
+        for line in active(graph.spec(pin), variant) {
+            let item = text(line, "item");
+            let mut entry = json!({"source":pin,"slot":line["slot"],"item":item,"role":line["role"],
+                "per_assembly":line.get("qty").unwrap_or(&json!(1))});
+            if positions(line).next().is_none() {
+                if item == key {
+                    found.push(entry);
+                }
+                continue;
+            }
+            for location in positions(line).filter(|p| item == key || *p == key) {
+                entry["position"] = json!(location);
+                if let Ok(role) = position(graph, location) {
+                    entry["role"] = role["title"].clone();
+                    entry["pins"] = role["pins"].clone();
+                } else {
+                    entry["role"] = Value::Null;
+                    entry["pins"] = Value::Null;
+                }
+                found.push(entry.clone());
+            }
+        }
+    }
+    Value::Array(found)
+}

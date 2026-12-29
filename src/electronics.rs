@@ -284,7 +284,10 @@ pub fn position(graph: &Graph, key: &str) -> Result<Value> {
         .ok_or_else(|| Error::invalid("Expected schematic[@revision]:reference"))?;
     let pin = graph.resolve(owner)?;
     let spec = graph.spec(&pin);
-    let roles = role_map(spec, &graph.store.specs)?;
+    let roles = graph
+        .roles
+        .get(pin.as_str())
+        .ok_or_else(|| Error::invalid(format!("Not a schematic: {pin}")))?;
     let role = roles
         .get(reference)
         .ok_or_else(|| Error::new("unknown", format!("No role for {reference} in {pin}")))?;
@@ -403,7 +406,7 @@ pub fn check(graph: &Graph, active: &BTreeSet<String>, selected: bool) -> Result
         {
             result.push(json!({"code":"concept","pin":pin,"message":"Pin the circuit proposal"}));
         }
-        let roles = role_map(spec, &graph.store.specs)?;
+        let roles = &graph.roles[pin.as_str()];
         if spec.get("components").is_none()
             || (selected
                 && graph.store.records[pin]["snapshot"]
@@ -420,7 +423,7 @@ pub fn check(graph: &Graph, active: &BTreeSet<String>, selected: bool) -> Result
                 result.push(json!({"code":"untraced-position","pin":pin,"ref":name,"message":format!("No role for {name}")}));
             }
         }
-        for (&reference, entry) in &roles {
+        for (&reference, entry) in roles {
             let owner = entry.pin.unwrap_or(pin);
             owned.insert(owner);
             let native = &spec["components"][reference];

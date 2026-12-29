@@ -1,6 +1,6 @@
 //! Rebuild a dependency index in memory. All graph keys are exact revision pins.
 
-use crate::electronics::{position, role_map};
+use crate::electronics::{Role, position, role_map};
 use crate::error::{Error, Result, ensure};
 use crate::fields::{names, text};
 use crate::materials;
@@ -33,6 +33,7 @@ pub struct Graph<'a> {
     pub consumers: Edges,
     pub reviewed: BTreeMap<String, String>,
     pub order: Vec<String>,
+    pub(crate) roles: BTreeMap<&'a str, BTreeMap<&'a str, Role<'a>>>,
     relations: BTreeMap<String, Vec<(String, String)>>,
 }
 
@@ -87,9 +88,13 @@ impl<'a> Graph<'a> {
         let variant = config.as_ref().map(|p| text(&store.specs[p], "variant"));
         let mut inputs = Edges::new();
         let mut consumers = Edges::new();
+        let mut roles = BTreeMap::new();
         let mut relations = BTreeMap::new();
         let mut reviewed = BTreeMap::<String, String>::new();
         for (pin, spec) in &store.specs {
+            if spec["kind"] == "schematic" {
+                roles.insert(pin.as_str(), role_map(spec, &store.specs)?);
+            }
             let mut rows = links(spec, variant);
             if let Some(claim) = substitutions.get(pin.as_str()) {
                 for (rel, target) in &mut rows {
@@ -148,6 +153,7 @@ impl<'a> Graph<'a> {
             reviewed,
             order,
             relations,
+            roles,
         })
     }
 
@@ -233,6 +239,11 @@ impl<'a> Graph<'a> {
             "datum",
             "parameters",
             "envelope",
+            "read",
+            "sources",
+            "outputs",
+            "sku",
+            "method",
         ] {
             if let Some(v) = spec.get(key) {
                 row[key] = v.clone();
@@ -240,15 +251,14 @@ impl<'a> Graph<'a> {
         }
         row
     }
-    fn peers(&self, pins: &Pins) -> Result<Pins> {
+    fn peers(&self, pins: &Pins) -> Pins {
         let mut related = Pins::new();
         for pin in pins.iter().filter(|p| self.spec(p)["kind"] == "position") {
             for owner in self.consumers[pin]
                 .iter()
                 .filter(|p| self.spec(p)["kind"] == "schematic")
             {
-                let circuit = self.spec(owner);
-                for (reference, entry) in role_map(circuit, &self.store.specs)? {
+                for (&reference, entry) in &self.roles[owner.as_str()] {
                     let other = entry.pin.unwrap_or(owner);
                     if names(self.spec(pin), "coupled").any(|r| r == reference)
                         || names(self.spec(other), "coupled")
@@ -259,7 +269,7 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        Ok(related)
+        related
     }
     fn impact(&self, key: &str, active: &Pins) -> Result<Pins> {
         let seeds = if self.store.records.contains_key(key) {
@@ -284,7 +294,7 @@ impl<'a> Graph<'a> {
         );
         let mut affected = walk(&self.consumers, seeds.iter().map(String::as_str));
         affected.retain(|p| active.contains(p));
-        let peers = self.peers(&affected)?;
+        let peers = self.peers(&affected);
         affected.extend(
             walk(&self.consumers, peers.iter().map(String::as_str))
                 .intersection(active)
@@ -298,7 +308,16 @@ impl<'a> Graph<'a> {
             && key.contains(':')
         {
             let role = position(self, key)?;
-            let mut data = self.query(command, Some(text(&role, "pin")))?;
+            let pin = if command == "why" && self.config.is_some() {
+                text(&role, "schematic")
+            } else {
+                text(&role, "pin")
+            };
+            let mut data = self.query(command, Some(pin))?;
+            if command == "why" {
+                let location = format!("{}:{}", text(&role, "schematic"), text(&role, "ref"));
+                data["placements"] = crate::bom::placements(self, &self.active(), &location);
+            }
             data["position"] = role;
             return Ok(data);
         }
@@ -310,6 +329,7 @@ impl<'a> Graph<'a> {
             return Self::new(self.store, Some(key))?.query(command, Some(key));
         }
         let active = self.active();
+        let mut placements = None;
         let mut pins = if command == "impact" {
             self.impact(
                 key.ok_or_else(|| Error::invalid("Expected a query"))?,
@@ -319,6 +339,7 @@ impl<'a> Graph<'a> {
             let seed = self.resolve(key)?;
             let mut found = self.upstream(&seed);
             if command == "why" && self.spec(&seed)["kind"] == "part" {
+                placements = Some(crate::bom::placements(self, &active, &seed));
                 for parent in self.consumers[&seed]
                     .intersection(&active)
                     .filter(|p| self.spec(p)["kind"] == "bom")
@@ -360,7 +381,11 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        Ok(json!({"nodes":nodes,"edges":edges}))
+        let mut data = json!({"nodes":nodes,"edges":edges});
+        if let Some(lines) = placements {
+            data["placements"] = lines;
+        }
+        Ok(data)
     }
     pub fn review(&self) -> Result<Value> {
         let config = self
