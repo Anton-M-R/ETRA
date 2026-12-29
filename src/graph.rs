@@ -58,12 +58,13 @@ impl<'a> Graph<'a> {
     }
 
     /// The working view follows a board reuse decision only if reviewed selections agree.
-    pub fn working(store: &'a Store) -> Result<Self> {
+    pub fn working(store: &'a Store, findings: &mut Vec<Value>) -> Result<Self> {
         let mut substitutions = BTreeMap::new();
         let mut conflicts = Pins::new();
-        for config in store.heads.values().filter(|p| {
+        let configs = store.heads.values().filter(|p| {
             store.specs[*p]["kind"] == "configuration" && store.records[*p]["state"] == "reviewed"
-        }) {
+        });
+        for config in configs.clone() {
             for pin in names(&store.specs[config], "compatibility") {
                 if store.records[pin]["state"] != "reviewed" {
                     continue;
@@ -78,6 +79,25 @@ impl<'a> Graph<'a> {
             }
         }
         substitutions.retain(|board, _| !conflicts.contains(*board));
+        // A shared board can have a reuse decision for one variant only. Keep the
+        // accepted pairing current and flag each selection that lacks a decision.
+        for config in configs {
+            let approved: BTreeSet<_> = names(&store.specs[config], "compatibility")
+                .filter(|p| store.records[*p]["state"] == "reviewed")
+                .map(|p| text(&store.specs[p], "board"))
+                .collect();
+            if substitutions.keys().all(|board| approved.contains(board)) {
+                continue;
+            }
+            let selected = Self::new(store, Some(config))?;
+            for (&board, claim) in &substitutions {
+                if !approved.contains(board) && selected.active.contains(board) {
+                    findings.push(json!({"code":"outdated","pin":config,"board":board,
+                        "input":claim["previous"],"current":claim["replacement"],
+                        "message":format!("Review the schematic used by {board} for {config}")}));
+                }
+            }
+        }
         Self::index(store, None, substitutions)
     }
 

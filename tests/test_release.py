@@ -269,6 +269,32 @@ class BoardRelease(Project):
             self.codes(self.run_cli("check", "--config", "reader", code=1)),
         )
 
+    def test_working_check_does_not_apply_reuse_to_a_second_unreviewed_pair(self):
+        save(self, "mount", "assembly", "Mount the board", uses=["board@1"])
+        save(
+            self,
+            "field",
+            "configuration",
+            "Separate field unit",
+            variant="field",
+            roots=["mount@1"],
+        )
+        self.assertIn("outdated", self.codes(self.run_cli("check", "--config", "field", code=1)))
+        self.run_cli("check", "--config", "reader")
+        report = self.run_cli("check", code=1)
+        self.assertIn("field@1", report["data"]["needs_review"])
+        self.assertNotIn("reader@1", report["data"]["needs_review"])
+        self.assertIn("outdated", self.codes(report))
+        revised = self.run_cli("edit", "field")["data"]
+        self.run_cli(
+            "save",
+            "-",
+            "--reviewed-by",
+            "designer",
+            spec=dict(revised, compatibility=["reuse@1"]),
+        )
+        self.run_cli("check")
+
     def test_duplicate_position_across_parent_and_child_bom(self):
         save(
             self,

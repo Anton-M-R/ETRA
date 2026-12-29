@@ -165,10 +165,11 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
 }
 
 pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)> {
+    let mut out = Vec::new();
     let graph = if config.is_some() {
         Graph::new(store, config)?
     } else {
-        Graph::working(store)?
+        Graph::working(store, &mut out)?
     };
     let heads = store.heads.values().cloned().collect::<Pins>();
     let active = if config.is_none() {
@@ -198,10 +199,10 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
         .difference(&owned)
         .cloned()
         .collect();
-    let mut out: Vec<Value> = gaps
-        .iter()
-        .map(|name| json!({"code":"uncovered","path":name,"message":"No owner"}))
-        .collect();
+    out.extend(
+        gaps.iter()
+            .map(|name| json!({"code":"uncovered","path":name,"message":"No owner"})),
+    );
     if heads.is_empty() {
         out.push(json!({"code":"empty","message":"No records"}));
     }
