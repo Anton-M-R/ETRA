@@ -253,3 +253,58 @@ fn process_cannot_run_after_validation_of_a_bad_result_request() {
     );
     assert!(!p.root.join("bad").exists());
 }
+
+#[test]
+fn cancelling_a_run_stops_its_children_and_records_only_an_interruption() {
+    use rustix::process::{Pid, Signal, kill_process};
+    use std::{
+        process::Stdio,
+        thread,
+        time::{Duration, Instant},
+    };
+
+    let p = line();
+    let child = p
+        .command()
+        .args(RUN)
+        .args([
+            "--local-output",
+            "--timeout",
+            "6",
+            "--",
+            "sh",
+            "-c",
+            "echo launched >&2; (sleep 1; echo late > unwanted) & echo ready > started; wait",
+        ])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !p.root.join("started").exists() {
+        assert!(Instant::now() < deadline, "check did not start");
+        thread::sleep(Duration::from_millis(10));
+    }
+    kill_process(Pid::from_raw(child.id() as i32).unwrap(), Signal::TERM).unwrap();
+    let output = child.wait_with_output().unwrap();
+    thread::sleep(Duration::from_millis(1100));
+    assert!(
+        !p.root.join("unwanted").exists(),
+        "a descendant wrote after cancellation"
+    );
+    assert_eq!(output.status.code(), Some(2));
+    assert!(output.stderr.is_empty());
+    let reply: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(codes(&reply).contains("interrupted"));
+    p.fail(&["show", "observed"], 2);
+    let list = p.ok(&["activity", "--operation", "run"]);
+    let events = list["events"].as_array().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0]["outcome"], "interrupted");
+    let id = events[0]["id"].as_str().unwrap();
+    let detail = p.ok(&["activity", "--event", id, "--output"]);
+    assert_eq!(detail["output"]["stderr"]["tail"], "launched\n");
+    let issues = p.ok(&["activity", "--operation", "run", "--findings"]);
+    assert_eq!(issues["findings"][0]["status"], "unknown");
+    assert_eq!(issues["findings"][0]["code"], "interrupted");
+}

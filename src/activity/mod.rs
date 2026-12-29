@@ -254,6 +254,7 @@ impl Event {
                 let outcome = match e.code.as_str() {
                     "skipped" if self.row.get("exit") == Some(&Value::Null) => "timeout",
                     "skipped" => "skipped",
+                    "interrupted" => "interrupted",
                     "stale" if self.row["operation"] == "run" => "stale",
                     _ => "error",
                 };

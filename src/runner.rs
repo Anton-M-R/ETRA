@@ -14,7 +14,8 @@ use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::io::{self, Read, Seek};
 use std::process::{Command, Stdio};
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use wait_timeout::ChildExt;
 
 #[derive(Args)]
@@ -158,7 +159,12 @@ impl Run {
         Ok(inputs)
     }
 
-    pub fn execute(&self, store: &Store, event: &mut Event) -> Result<(Value, Vec<Value>)> {
+    pub fn execute(
+        &self,
+        store: &Store,
+        event: &mut Event,
+        stop: &AtomicBool,
+    ) -> Result<(Value, Vec<Value>)> {
         event.attempt(&self.id, &self.test, &self.subject, self.timeout);
         event.selection(
             self.config
@@ -203,11 +209,26 @@ impl Run {
             .stderr(stderr.try_clone()?);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
+        ensure!(
+            !stop.load(Ordering::Relaxed),
+            "interrupted",
+            "Check cancelled"
+        );
         event.executing();
         let mut child = command
             .spawn()
             .map_err(|e| Error::new("skipped", format!("Cannot run {}: {e}", self.argv[0])))?;
-        let status = child.wait_timeout(Duration::from_secs(self.timeout.into()));
+        let deadline = Instant::now() + Duration::from_secs(self.timeout.into());
+        let status = loop {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() || stop.load(Ordering::Relaxed) {
+                break Ok(None);
+            }
+            match child.wait_timeout(left.min(Duration::from_millis(50))) {
+                Ok(None) => continue,
+                result => break result,
+            }
+        };
         let Ok(Some(status)) = status else {
             #[cfg(unix)]
             if let Some(group) = rustix::process::Pid::from_raw(child.id() as i32) {
@@ -219,6 +240,11 @@ impl Run {
                 return Err(e.into());
             }
             event.process(None, &mut stdout, &mut stderr, self.local_output);
+            ensure!(
+                !stop.load(Ordering::Relaxed),
+                "interrupted",
+                "Check cancelled"
+            );
             return Err(Error::new(
                 "skipped",
                 format!("Check did not complete within {} seconds", self.timeout),
@@ -236,6 +262,11 @@ impl Run {
             record["hashes"] == direct["hashes"] && self.inputs(&current)? == before,
             "stale",
             "Inputs changed during check"
+        );
+        ensure!(
+            !stop.load(Ordering::Relaxed),
+            "interrupted",
+            "Check cancelled"
         );
         current.publish_record(&record)?;
         let mut findings = Vec::new();

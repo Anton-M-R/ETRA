@@ -29,6 +29,8 @@ Use `engtrace activity --operation run --since 2h`. The rows include the result 
 
 To keep diagnostic text, add `--local-output` to `run` before the command separator `--`. The local event keeps the last 4096 bytes of stdout and stderr separately, including on failure or timeout. An event with `has_output` can be inspected with `engtrace activity --event ID --output`. Each stream includes a byte count and a truncation flag. The CLI replaces invalid UTF-8. Output is absent from ordinary lists. There is no secret detection or redaction.
 
+On Linux and macOS, Ctrl+C, SIGTERM and SIGHUP during a run stop the check's process group. The CLI returns exit 2 with `interrupted` and saves no result. Set `--timeout SECONDS` below the deadline of an outer agent. SIGKILL and a power loss prevent cleanup. A program that starts a separate process group can escape cancellation. Check for unfinished files before you repeat the command.
+
 The versioned process record always includes the command arguments and tool label. Keep credentials out of both. The separate `--capture-stdout` option puts the first 4096 bytes of stdout in the versioned observation. Review it before committing. Local output never substitutes for the required evidence.
 
 ## Find unresolved work

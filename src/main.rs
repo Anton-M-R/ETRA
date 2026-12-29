@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::atomic::AtomicBool;
 
 #[derive(Parser)]
 #[command(
@@ -276,8 +277,18 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         }
         Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
         Action::Run(run) => {
-            let result=run.execute(&store,event)?;
-            event.record(&store,&result.0);
+            // Install process-wide handlers only in the single-command CLI.
+            static STOP: AtomicBool = AtomicBool::new(false);
+            #[cfg(unix)]
+            for signal in [
+                signal_hook::consts::SIGINT,
+                signal_hook::consts::SIGTERM,
+                signal_hook::consts::SIGHUP,
+            ] {
+                signal_hook::flag::register(signal, &STOP)?;
+            }
+            let result = run.execute(&store, event, &STOP)?;
+            event.record(&store, &result.0);
             return Ok(result);
         }
         Action::Check {
@@ -311,7 +322,9 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             event.verifying(&store,name);
             return engtrace::releases::verify(&store,name);
         }
-        Action::Releases=>Value::Array(store.releases.values().map(|r|json!({"name":r["name"],"configuration":r["configuration"],"commit":r["commit"]})).collect()),
+        Action::Releases => Value::Array(store.releases.values().map(|r| {
+            json!({"name":r["name"],"configuration":r["configuration"],"commit":r["commit"]})
+        }).collect()),
         Action::Bom{release:Some(name),..}=>{
             let (mut baseline,diagnostics)=engtrace::releases::verify(&store,name)?;
             if !diagnostics.is_empty(){return Ok((Value::Null,diagnostics));}
