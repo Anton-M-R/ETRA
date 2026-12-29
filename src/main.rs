@@ -28,6 +28,9 @@ struct Cli {
     /// Optional activity label. Filters activity queries. Never proves reviewer identity.
     #[arg(long, global = true, value_parser = activity::actor_label)]
     actor: Option<String>,
+    /// Print the JSON reply on one line.
+    #[arg(long, global = true)]
+    compact: bool,
     #[command(subcommand)]
     command: Action,
 }
@@ -38,6 +41,7 @@ enum Action {
     Activity(activity::Query),
     /// Create an empty register. Existing work keeps its current status.
     Init {
+        /// Display name of the engineering project.
         #[arg(long)]
         name: String,
         /// Match native project files. Repeat for more patterns.
@@ -68,8 +72,10 @@ enum Action {
     Approve {
         #[arg(required = true, value_name = "ID@REV")]
         pins: Vec<String>,
+        /// Name of the reviewer for these exact revisions.
         #[arg(long, value_name = "NAME")]
         reviewed_by: String,
+        /// Validate and preview the review without writing it.
         #[arg(long)]
         dry_run: bool,
     },
@@ -77,13 +83,16 @@ enum Action {
     Retire {
         #[arg(required = true, value_name = "ID@REV")]
         pins: Vec<String>,
+        /// Explain why the team stopped using these revisions.
         #[arg(long)]
         reason: String,
+        /// Preview the retirement without writing it.
         #[arg(long)]
         dry_run: bool,
     },
     /// List current revisions.
     List {
+        /// Show only this record kind. See engtrace schema for the vocabulary.
         #[arg(long)]
         kind: Option<String>,
     },
@@ -105,23 +114,26 @@ enum Action {
     },
     /// Show all revisions of an ID.
     History { key: String },
-    /// Compare two exact revisions of an ID.
+    /// Compare two revisions of one ID or the inputs of two configurations.
     Diff { before: String, after: String },
     /// Trace upstream reasons for a record or schematic:reference.
     Why {
         key: String,
+        /// Follow only the inputs and decisions of this selection.
         #[arg(long)]
         config: Option<String>,
     },
     /// Find downstream consumers of a record or file.
     Impact {
         key: String,
+        /// Limit the consumers to one configuration.
         #[arg(long)]
         config: Option<String>,
     },
     /// Read the graph. Each edge points to an input.
     Graph {
         key: Option<String>,
+        /// Follow the selected variant and board compatibility decisions.
         #[arg(long)]
         config: Option<String>,
         /// Write Graphviz DOT text instead of the JSON envelope on success.
@@ -134,6 +146,7 @@ enum Action {
     Run(engtrace::runner::Run),
     /// Inspect source coverage and review needs. Select a configuration for a release check.
     Check {
+        /// Check one selection for release. Omit for the working register.
         #[arg(long)]
         config: Option<String>,
         /// Compare the policy and immutable files to a trusted Git commit.
@@ -147,9 +160,11 @@ enum Action {
     Matrix { config: String },
     /// Freeze a reviewed configuration at HEAD. Commit the new manifest afterwards.
     Release {
+        /// New release name. Use the same syntax as a record ID.
         name: String,
         #[arg(value_name = "ID@REV")]
         config: String,
+        /// Protect history and policy against this trusted Git commit.
         #[arg(long)]
         base: Option<String>,
     },
@@ -159,15 +174,19 @@ enum Action {
     Releases,
     /// Expand a BOM or configuration. Keep stock and actual installations separate.
     Bom {
+        /// BOM or configuration ID, optionally with its exact revision.
         #[arg(required_unless_present = "release")]
         key: Option<String>,
         /// Rebuild the frozen BOM from a release commit.
         #[arg(long, conflicts_with_all = ["key", "variant", "stock", "built", "reprice"])]
         release: Option<String>,
+        /// Select lines of a standalone BOM. A configuration sets its own variant.
         #[arg(long)]
         variant: Option<String>,
+        /// Subtract a stock count before rounding the order to full packs.
         #[arg(long)]
         stock: Option<String>,
+        /// Compare the plan with a build of this exact configuration.
         #[arg(long)]
         built: Option<String>,
         /// Use the latest reviewed offer for each unchanged part.
@@ -178,12 +197,16 @@ enum Action {
     Fit {
         #[arg(value_name = "SCHEMATIC:REF")]
         key: String,
+        /// Candidate value in the position's unit, without a scale prefix.
         #[arg(long, allow_negative_numbers = true)]
         nominal: String,
+        /// Unit used by the recorded limits.
         #[arg(long)]
         unit: String,
+        /// Absolute spread or a percentage such as 1%.
         #[arg(long)]
         tolerance: String,
+        /// Use the schematic revision selected by this configuration.
         #[arg(long)]
         config: Option<String>,
     },
@@ -451,8 +474,13 @@ fn dot(data: &Value) -> String {
     output
 }
 
-fn reply(code: u8, data: Value, diagnostics: Vec<Value>) -> ExitCode {
+fn reply(code: u8, data: Value, diagnostics: Vec<Value>, compact: bool) -> ExitCode {
     let response = json!({"format":1,"ok":code==0,"data":data,"diagnostics":diagnostics});
+    if compact {
+        let mut bytes = serde_json::to_vec(&response).expect("JSON response");
+        bytes.push(b'\n');
+        return output(code, &bytes);
+    }
     output(code, &encode(&response))
 }
 fn output(code: u8, bytes: &[u8]) -> ExitCode {
@@ -475,12 +503,23 @@ fn main() -> ExitCode {
                 2,
                 Value::Null,
                 vec![Error::new("usage", e.to_string().trim()).diagnostic()],
+                std::env::args_os()
+                    .skip(1)
+                    .take_while(|a| a != "--")
+                    .any(|a| a == "--compact"),
             );
         }
     };
     cli.root = match cli.root.canonicalize() {
         Ok(path) => path,
-        Err(e) => return reply(2, Value::Null, vec![Error::from(e).diagnostic()]),
+        Err(e) => {
+            return reply(
+                2,
+                Value::Null,
+                vec![Error::from(e).diagnostic()],
+                cli.compact,
+            );
+        }
     };
     let mut event = Event::start(&cli.root, cli.command.operation(), cli.actor.as_deref());
     let result = run(&cli, &mut event);
@@ -489,7 +528,12 @@ fn main() -> ExitCode {
         Ok((data, _)) if matches!(cli.command, Action::Graph { dot: true, .. }) => {
             output(0, dot(&data).as_bytes())
         }
-        Ok((data, diagnostics)) => reply(u8::from(!diagnostics.is_empty()), data, diagnostics),
-        Err(e) => reply(2, Value::Null, vec![e.diagnostic()]),
+        Ok((data, diagnostics)) => reply(
+            u8::from(!diagnostics.is_empty()),
+            data,
+            diagnostics,
+            cli.compact,
+        ),
+        Err(e) => reply(2, Value::Null, vec![e.diagnostic()], cli.compact),
     }
 }

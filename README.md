@@ -6,7 +6,7 @@ Each revision is a JSON file in `.engtrace/`. Commit these files with the design
 
 ## Install
 
-Use a current stable Rust toolchain and Git on Linux or macOS. From a clone of this repository, run the following commands.
+Use Rust 1.88 or later and Git on Linux or macOS. From a clone of this repository, run the following commands.
 
 ```sh
 cargo install --locked --path .
@@ -108,7 +108,7 @@ See [integration and recovery](docs/integration.md) for a protected job, increme
 | `engtrace release first kit@1` | Check the selection and its committed inputs. Write a new manifest for you to commit. |
 | `engtrace verify first` | Rebuild the manifest from its source commit. A shallow clone may need more history. |
 
-Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means the request succeeded. Exit 1 indicates findings. Exit 2 indicates bad input or an operation that could not complete. Help, version and successful `graph --dot` output are plain text. Use `engtrace --help` for commands and `engtrace schema` for record fields.
+Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Use `engtrace --compact check` for a single line of JSON. Exit 0 means the request succeeded. Exit 1 indicates findings. Exit 2 indicates bad input or an operation that could not complete. Help, version and successful `graph --dot` output are plain text. Use `engtrace --help` for commands and `engtrace schema` for record fields.
 
 Check the exit status even when `data` is present. For example, an earlier release can have a reproducible bill and a failed measurement that still needs attention. Use `engtrace review kit` to inspect the selection. See [repeat tests](docs/records.md#record-evidence) for the use of `--retest` across variants.
 

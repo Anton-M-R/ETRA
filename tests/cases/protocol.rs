@@ -104,3 +104,25 @@ fn an_agent_can_distinguish_draft_fields_and_allowed_choices_before_saving() {
         ])
     );
 }
+
+#[test]
+fn compact_json_keeps_successes_and_findings_on_one_line_each() {
+    let p = Project::new();
+    p.init();
+    for (args, status) in [
+        (&["schema", "test"][..], 0),
+        (&["check"][..], 1),
+        (&["show", "missing"][..], 2),
+        (&["fit"][..], 2),
+    ] {
+        let full = p.cli(args, None, status);
+        let result = p.command().arg("--compact").args(args).output().unwrap();
+        assert_eq!(result.status.code(), Some(status));
+        assert_eq!(result.stdout.iter().filter(|b| **b == b'\n').count(), 1);
+        assert_eq!(
+            serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+            full
+        );
+        assert!(result.stderr.is_empty());
+    }
+}

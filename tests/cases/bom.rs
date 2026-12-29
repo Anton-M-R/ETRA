@@ -599,6 +599,12 @@ fn one_bill_can_install_or_omit_a_position_by_variant() {
     assert_eq!(role["role"], "Bias low");
     assert_eq!(role["source"], "parts@2");
     assert_eq!(role["reason"], "Fixture supplies low side");
+    let delta = p.ok(&["diff", "reader", "socket"]);
+    assert_eq!(
+        delta["variant"],
+        json!({"before":"normal","after":"fixture"})
+    );
+    assert!(delta.get("selection").is_none());
     p.commit("Describe both variants in one bill");
     for (name, selection, qty) in [("standard", "reader@2", 2), ("trial", "socket@1", 1)] {
         let baseline = p.ok(&["release", name, selection]);

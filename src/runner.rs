@@ -23,11 +23,13 @@ pub struct Run {
     /// Result ID. Use the same ID for a repeat.
     #[arg(long)]
     id: String,
+    /// Current result pin when repeating a check under the same ID.
     #[arg(long, value_name = "ID@REV")]
     base: Option<String>,
     /// Link a non-passing result when using a new result ID. Repeat for more pins.
     #[arg(long, value_name = "ID@REV")]
     retest: Vec<String>,
+    /// Pin the exact test procedure.
     #[arg(long, value_name = "ID@REV")]
     test: String,
     /// Repeat for each tested revision.
@@ -45,8 +47,10 @@ pub struct Run {
     /// Keep the last 4096 bytes of each stream in local activity. May include secrets.
     #[arg(long)]
     local_output: bool,
+    /// Record the named review. Omit to inspect the draft result first.
     #[arg(long)]
     reviewed_by: Option<String>,
+    /// Stop the process after this time and record no evidence.
     #[arg(long,default_value_t=300,value_name="SECONDS",value_parser=clap::value_parser!(u32).range(1..))]
     timeout: u32,
     /// Explicit program and arguments. These strings are stored in the register.

@@ -61,4 +61,6 @@ The CLI trims events older than 30 days on the next read or write. An activity q
 
 Storage is best effort. A disabled or inaccessible log does not block engineering work. Inspect `data.recording`. A new location shows `not-started`. For `unavailable`, check `data.storage_issue` for the cause. The CLI withholds claims of resolution if `data.invalid` counts unreadable events. An empty history cannot prove that no work occurred. The log can be lost or edited and is unsuitable for an audit.
 
+If Git tracks your home directory, the default path may give `inside-project`. Set `ENGTRACE_LOG_DIR` to a private absolute path outside all Git trees.
+
 To discard sensitive local output, stop writers and delete the event file named `ID.json` in the matching project subdirectory. Delete that subdirectory to clear its history. Neither action removes content that you chose to save in the register or commit to Git.

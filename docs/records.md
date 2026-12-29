@@ -33,6 +33,8 @@ An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digi
 
 Use `engtrace diff trial@1 trial@2` to see the changed fields of a repeated test. Each change has a `before` and an `after` value. Keys such as `execution:argv` and `execution:stdout_sha256` identify changes to the command and its output. The `source:` prefix identifies a file hash. The comparison follows the effective value when you move a field into a generator.
 
+Compare configurations with `engtrace diff kit@1 kit@2` or `engtrace diff bench field`. Read `selection.before` for pins that left the selection and `selection.after` for pins that entered it. Shared inputs stay out of both lists. A stale test can keep an earlier input in the selection. Inspect the variants and their bills separately. This query uses the current register. Use `verify NAME` for the pins frozen at release.
+
 For drafts that did not change during review, use `approve PIN... --reviewed-by NAME`. Give only the exact revisions you reviewed. The optional `--dry-run` returns the proposed review and its input digests. The CLI writes one file in `.engtrace/reviews/` for the whole set. Commit that file. No consumer needs a new revision. Repeat a process with `run` if its inputs changed.
 
 `show` and `history` report the effective `state` and `reviewer`. If a separate review exists, `approvals` maps its digest to the reviewer's name. A merge can bring more than one review of the same draft. The record's `digest` still identifies the original file. Changing the content under the same pin invalidates the review.

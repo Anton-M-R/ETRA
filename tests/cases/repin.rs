@@ -56,6 +56,17 @@ fn one_dimension_can_feed_a_previewed_set_of_drafts_without_copying_a_pass() {
         json!(["ratio-run@1", "fit-run@1"])
     );
     assert!(codes(&p.fail(&["check", "--config", "kit"], 1)).contains("wrong-subject"));
+    let delta = p.ok(&["diff", "kit@1", "kit@2"]);
+    assert_eq!(delta["roots"]["after"], json!(["materials@2"]));
+    // The draft has both generations of the subjects until the test is repeated.
+    assert_eq!(
+        delta["selection"]["before"],
+        json!(["device@1", "materials@1"])
+    );
+    assert_eq!(
+        delta["selection"]["after"],
+        json!(["carrier@2", "cover@2", "device@2", "materials@2", "mount@2"])
+    );
     p.ok(&["verify", "baseline"]);
 }
 

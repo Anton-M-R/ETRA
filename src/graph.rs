@@ -587,12 +587,27 @@ pub fn differences(store: &Store, before: &str, after: &str) -> Result<Value> {
     let after = store.resolve(after)?;
     let a = &store.records[&before];
     let b = &store.records[&after];
+    let configurations =
+        a["spec"]["kind"] == "configuration" && b["spec"]["kind"] == "configuration";
     ensure!(
-        a["spec"]["id"] == b["spec"]["id"],
+        configurations || a["spec"]["id"] == b["spec"]["id"],
         "invalid",
-        "Compare revisions of one ID"
+        "Compare two configurations or revisions of one ID"
     );
     let mut changes = json!({});
+    if configurations {
+        let selection = |pin: &str| -> Result<Pins> {
+            let mut active = Graph::new(store, Some(pin))?.active;
+            active.remove(pin);
+            Ok(active)
+        };
+        let left = selection(&before)?;
+        let right = selection(&after)?;
+        if left != right {
+            changes["selection"] = json!({"before":left.difference(&right).collect::<Vec<_>>(),
+                "after":right.difference(&left).collect::<Vec<_>>()});
+        }
+    }
     // Compare the effective value once, even if its owner changed.
     for (prefix, left, right) in [
         ("", &store.specs[&before], &store.specs[&after]),
