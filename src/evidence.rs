@@ -83,32 +83,68 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         }
     }
     let evidence: BTreeSet<_> = names(selected, "evidence").collect();
-    let tests: BTreeSet<_> = evidence
-        .iter()
-        .map(|p| text(graph.spec(p), "test"))
-        .collect();
     let candidates: BTreeSet<_> = graph.store.heads.values().chain(reviewed.iter()).collect();
     for pin in candidates {
         let result = graph.spec(pin);
-        if result["kind"] == "evidence"
-            && !evidence.contains(pin.as_str())
-            && result["outcome"] != "pass"
-            && tests.contains(text(result, "test"))
-            && names(result, "subjects").all(|s| design.contains(s))
+        if result["kind"] != "evidence"
+            || evidence.contains(pin.as_str())
+            || result["outcome"] == "pass"
+            || !names(result, "subjects").all(|s| design.contains(s))
         {
-            out.push(issue(
-                "conflicting-evidence",
-                pin,
-                "Resolve the non-passing result for this test",
-            ));
-            review.extend(
-                evidence
-                    .iter()
-                    .filter(|e| graph.spec(e)["test"] == result["test"])
-                    .map(|e| e.to_string()),
+            continue;
+        }
+        // Changing the procedure ID must not hide a failure for the same selected work.
+        let failed_test = text(result, "test");
+        let targets = &graph.inputs[failed_test];
+        let conflicting: Vec<_> = evidence
+            .iter()
+            .copied()
+            .filter(|e| {
+                let claim = graph.spec(e);
+                let procedure = text(claim, "test");
+                failed_test == procedure
+                    || (!targets.is_disjoint(&graph.inputs[procedure])
+                        && names(claim, "subjects")
+                            .any(|s| names(result, "subjects").any(|other| other == s)))
+            })
+            .collect();
+        if !conflicting.is_empty() {
+            out.push(
+                json!({"code":"conflicting-evidence","pin":pin,"conflicts":conflicting,
+                "message":"Resolve the non-passing result for this work"}),
             );
+            review.extend(conflicting.into_iter().map(String::from));
         }
     }
+}
+
+/// Follow local datum or calculation records to the first physical consumers.
+/// A whole assembly further downstream does not add another side to a fit.
+fn fit_subjects<'a>(graph: &'a Graph, design: &'a Pins, pin: &'a str) -> BTreeSet<&'a str> {
+    let mut subjects = BTreeSet::new();
+    if graph.spec(pin)["kind"] != "interface" {
+        return subjects;
+    }
+    let mut pending = vec![pin];
+    let mut seen = BTreeSet::new();
+    while let Some(input) = pending.pop() {
+        if !seen.insert(input) {
+            continue;
+        }
+        for consumer in graph.consumers[input].intersection(design) {
+            match text(graph.spec(consumer), "kind") {
+                "mechanical" | "pcb" => {
+                    subjects.insert(consumer.as_str());
+                }
+                "interface" | "calculation" => pending.push(consumer),
+                _ => (),
+            }
+        }
+    }
+    if subjects.len() < 2 {
+        subjects.clear();
+    }
+    subjects
 }
 
 fn verification_matrix(
@@ -129,17 +165,7 @@ fn verification_matrix(
     }
     for pin in design {
         let spec = graph.spec(pin);
-        let mut fit = BTreeSet::new();
-        if spec["kind"] == "interface" {
-            for p in graph.consumers[pin].intersection(design) {
-                if matches!(text(graph.spec(p), "kind"), "mechanical" | "pcb") {
-                    fit.insert(p.as_str());
-                }
-            }
-            if fit.len() < 2 {
-                fit.clear();
-            }
-        }
+        let fit = fit_subjects(graph, design, pin);
         if !OBLIGATIONS.contains(&text(spec, "kind"))
             && spec.get("verification").is_none()
             && fit.is_empty()
@@ -147,6 +173,7 @@ fn verification_matrix(
             continue;
         }
         let mut passes = BTreeSet::new();
+        let consumers = walk(&graph.consumers, [pin.as_str()]);
         for &result in evidence {
             let claim = graph.spec(result);
             if review.contains(result)
@@ -168,7 +195,8 @@ fn verification_matrix(
             for subject in subjects {
                 if ancestry[subject].contains(pin) {
                     passes.insert(result);
-                    covered.extend(ancestry[subject].iter().cloned());
+                    // Only designs on a path from the subject to this requirement receive credit.
+                    covered.extend(ancestry[subject].intersection(&consumers).cloned());
                 }
             }
         }

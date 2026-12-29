@@ -205,6 +205,12 @@ class Configuration(Project):
 
 class SharedFit(Project):
     def test_shared_fit_needs_both_consumer_revisions_in_one_check(self):
+        self.shared_fit(False)
+
+    def test_shared_datum_reaches_both_designs_through_local_interfaces(self):
+        self.shared_fit(True)
+
+    def shared_fit(self, derived):
         self.init()
         save(
             self,
@@ -225,13 +231,17 @@ class SharedFit(Project):
             verification="calculation",
         )
         for key in ["plate", "knob"]:
+            datum = "joint@1"
+            if derived:
+                save(self, key + "-datum", "interface", "Local reference", uses=[datum])
+                datum = key + "-datum@1"
             self.write(f"design/{key}.py", "# geometry")
             save(
                 self,
                 key,
                 "mechanical",
                 key.title(),
-                uses=["joint@1"],
+                uses=[datum],
                 sources=[f"design/{key}.py"],
                 goal="Light",
                 constraints=["Keep hole center"],
@@ -406,3 +416,107 @@ class Clarifications(Project):
         self.write("design/main.c", "changed")
         self.run_cli(*self.args, spec=dict(edit, title="Updated firmware"), code=2)
         self.assertEqual(self.run_cli("show", "read")["data"]["pin"], "read@1")
+
+
+class EvidenceScope(Project):
+    def setUp(self):
+        super().setUp()
+        self.config = software(self)
+        save(self, "unit", "configuration", "Reader", **self.config)
+
+    def test_a_second_procedure_cannot_hide_a_contradictory_result_on_this_subject(self):
+        save(
+            self,
+            "repeat",
+            "test",
+            "Repeat at power-up",
+            mode="native",
+            uses=["read@1"],
+            method="Exercise every digit after reset",
+            conditions="Host simulation",
+        )
+        self.write("design/reset.log", "The last digit failed")
+        save(
+            self,
+            "reset",
+            "evidence",
+            "Power-up",
+            test="repeat@1",
+            subjects=["firmware@1"],
+            observed="7/8",
+            conditions="Host simulation",
+            outcome="fail",
+            sources=["design/reset.log"],
+        )
+        report = self.run_cli("check", "--config", "unit", code=1)
+        self.assertIn("conflicting-evidence", self.codes(report))
+        self.assertEqual(report["data"]["matrix"][0]["passes"], [])
+        self.write("design/reset.log", "8/8 on repeat")
+        edit = self.run_cli("edit", "reset")["data"]
+        self.run_cli(
+            "save", "-", "--reviewed-by", "tester", spec=dict(edit, outcome="pass", observed="8/8")
+        )
+        self.run_cli("check", "--config", "unit")
+
+    def test_an_assembly_test_must_not_qualify_an_unrelated_implementation(self):
+        save(
+            self,
+            "clock",
+            "need",
+            "Count ticks",
+            origin="Timing brief",
+            conditions="Host",
+            criterion="Monotone",
+            verification="calculation",
+        )
+        self.write("design/predict.py", "# Timing model")
+        self.write("design/clock.c", "int tick;")
+        save(
+            self,
+            "timing",
+            "calculation",
+            "Clock model",
+            uses=["clock@1"],
+            sources=["design/predict.py"],
+        )
+        save(
+            self, "timer", "software", "Count ticks", uses=["timing@1"], sources=["design/clock.c"]
+        )
+        save(self, "set", "assembly", "Complete instrument", uses=["firmware@1", "timer@1"])
+        save(
+            self,
+            "simulation",
+            "test",
+            "Model ticks",
+            mode="calculation",
+            uses=["clock@1"],
+            method="Compute range",
+            conditions="Host",
+        )
+        self.write("design/timing.log", "Monotone")
+        save(
+            self,
+            "model",
+            "evidence",
+            "Check model",
+            test="simulation@1",
+            subjects=["timing@1"],
+            observed="Monotone",
+            conditions="Host",
+            outcome="pass",
+            sources=["design/timing.log"],
+        )
+        edit = self.run_cli("edit", "run")["data"]
+        self.run_cli("save", "-", "--reviewed-by", "tester", spec=dict(edit, subjects=["set@1"]))
+        save(
+            self,
+            "unit",
+            "configuration",
+            "Complete instrument",
+            base="unit@1",
+            **(self.config | {"roots": ["set@1"], "evidence": ["run@2", "model@1"]}),
+        )
+        report = self.run_cli("check", "--config", "unit", code=1)
+        self.assertEqual(
+            [d["pin"] for d in report["diagnostics"] if d["code"] == "untested-design"], ["timer@1"]
+        )
