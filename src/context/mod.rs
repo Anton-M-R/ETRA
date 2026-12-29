@@ -26,6 +26,9 @@ pub struct Context {
     /// Apply only this stock observation. Also requests the cost view.
     #[arg(long)]
     stock: Option<String>,
+    /// Include observed values, uncertainties, reviewers and recorded commands. Can disclose private data.
+    #[arg(long)]
+    evidence_details: bool,
     /// Maximum rows per section. Increase this to read more.
     #[arg(long,default_value_t=12,value_parser=clap::value_parser!(u32).range(1..=1000))]
     limit: u32,
@@ -86,6 +89,7 @@ fn bound(value: &mut Value, max: usize, path: &str, omitted: &mut Value) {
     match value {
         Value::Array(rows) => {
             if path.starts_with("next.")
+                || path.ends_with(".next")
                 || (path.starts_with("outside.configurations.") && path.ends_with(".impact"))
                 || rows.iter().all(Value::is_number)
                 || path.ends_with(".unit_cost")
@@ -313,6 +317,11 @@ impl Focus {
                     .map(|n| text(n, "pin").to_owned()),
             );
             affected = g.impact(&pin, position.as_ref())?;
+            // A decision selects a proposal. Drawings and tests depend on the
+            // proposal itself. Editing the decision text need not change them.
+            if let Some(choice) = g.spec(&pin)["choice"].as_str() {
+                related.extend(g.impact(choice, None)?);
+            }
             if let Some(role) = &position {
                 let sheet = text(role, "schematic");
                 for other in names(role, "coupled") {
@@ -388,7 +397,6 @@ impl Focus {
         g: &Graph,
         review: &Value,
         needs: &BTreeSet<&str>,
-        matrix: &BTreeMap<&str, &Value>,
         pins: &mut Pins,
         limit: u32,
     ) -> Vec<Value> {
@@ -406,14 +414,10 @@ impl Focus {
             pins.insert(test.to_owned());
             pins.insert(p.to_owned());
             let mut result = pass.clone();
+            self.prioritize(&mut result, "targets", limit);
             self.prioritize(&mut result, "subjects", limit);
             self.prioritize(&mut result, "subject_designs", limit);
-            let credits: Vec<_> = matrix
-                .values()
-                .filter(|r| names(r, "passes").any(|s| s == p))
-                .map(|r| text(r, "requirement"))
-                .collect();
-            result["credited_for"] = json!(credits);
+            self.prioritize(&mut result, "credited_for", limit);
             result["repeat_on_change"] = json!(self.affected.contains(p));
             result["needs_review"] = json!(needs.contains(p));
             result["files"] = json!(
@@ -451,7 +455,13 @@ impl Focus {
 
 // Keep names of trials and other selections separate from the current check.
 // They can explain a decision without supplying evidence to this selection.
-fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Result<Value> {
+fn outside(
+    g: &Graph,
+    focus: &Focus,
+    results: &[Value],
+    relevant: &Pins,
+    details: bool,
+) -> Result<Value> {
     let store = g.store;
     let id = |pin: &str| text(g.spec(pin), "id");
     let checks: Pins = results.iter().map(|r| text(r, "pin").to_owned()).collect();
@@ -518,6 +528,11 @@ fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Resu
                     row[k] = v.clone()
                 }
             }
+            if details && spec["kind"] == "evidence" {
+                row.as_object_mut()
+                    .unwrap()
+                    .extend(g.evidence_review(pin, true).as_object().unwrap().clone());
+            }
             if let Some(v) = store.records[pin].get("retirement") {
                 row["retirement"] = v.clone()
             }
@@ -551,11 +566,8 @@ fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Resu
             .intersection(&g.active)
             .filter(|p| Some(*p) != g.config.as_ref()),
     ) {
-        let head = &store.heads[id(selected)];
-        let record = &store.records[head];
-        if head != selected && record["state"] == "draft" && record.get("retirement").is_none() {
-            let spec = g.spec(head);
-            drafts.push(json!({"selected":selected,"pin":head,"title":spec["title"],"reason":spec["reason"]}));
+        if let Some(row) = crate::reasoning::pending(g, selected) {
+            drafts.push(row);
         }
     }
     Ok(
@@ -626,7 +638,7 @@ impl Context {
         let (check, findings) = checks::check_graph(&g, vec![])?;
         let mut focus = Focus::new(&g, config, &self.key, &check)?;
         focus.placement_limits(&g, self.limit);
-        let review = g.review(false)?;
+        let review = g.review_checked(self.evidence_details, &check)?;
         let needs: BTreeSet<_> = names(&check, "needs_review").collect();
         let mut codes: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
         for row in &findings {
@@ -641,6 +653,10 @@ impl Context {
             .collect();
         let node = |pin: &str| {
             let mut n = g.node(pin);
+            let inputs: Vec<_> = g.inputs[pin].iter().filter(|p| focus.includes(p)).collect();
+            if !inputs.is_empty() {
+                n["inputs"] = json!(inputs);
+            }
             if let Some(v) = codes.get(pin) {
                 n["findings"] = json!(v);
             }
@@ -694,7 +710,7 @@ impl Context {
             }
             decisions.push(d);
         }
-        let mut results = focus.evidence(&g, &review, &needs, &matrix, &mut pins, self.limit);
+        let mut results = focus.evidence(&g, &review, &needs, &mut pins, self.limit);
         for result in &mut results {
             let failures: Vec<_> = items(&check, "retests")
                 .iter()
@@ -777,17 +793,18 @@ impl Context {
                 .collect::<Vec<_>>()
         };
         let mut data = json!({
-            "project":store.policy.name,"configuration":selected,"target":target,
+            "project":store.policy.name,"configuration":selected,"target":target,"questions":model::questions(),
+            "prompts":relevant("prompts"),
             "position":focus.position,"requirements":rows(&["need","function","quality","constraint","assumption","preference"]),
             "interfaces":rows(&["interface"]),"calculations":rows(&["calculation"]),"proposals":rows(&["proposal"]),
             "decisions":decisions,"designs":designs,"affected":affected,"checks":results,"unallocated":missing,
             "clarifications":g.clarifications(&pins),"excluded":excluded,"placements":focus.placements,
             "omissions":focus.omissions(&g,&review),"coupled_positions":focus.coupled,
             "alternative_for":focus.alternative_for,
-            "outside":outside(&g,&focus,&results,&pins)?,
+            "outside":outside(&g,&focus,&results,&pins,self.evidence_details)?,"evidence_details":self.evidence_details,
             "coverage":{"configuration_findings":findings.len(),"uncovered":items(&check,"uncovered").len(),
                "other_edits":relevant("other_edits"),"export_reviews":relevant("export_reviews"),
-               "physical_verification":false,"scope":"Recorded links and saved values only. Unlisted dependencies may exist. Release names are unverified."},
+               "physical_verification":false,"necessity_verified":false,"scope":"Recorded links and saved values only. Unlisted dependencies may exist. Release names are unverified."},
             "next":{"show":["show",focus.pin],"releases":["releases"],"working_impact":["impact",focus.pin],
                "check":["check","--config",config],"matrix":["matrix",config],"history":["history",focus.pin]}
         });
@@ -797,6 +814,9 @@ impl Context {
             data["next"]["compare_configuration"] = json!(["diff", config, head]);
         }
         if g.active.contains(&focus.pin) {
+            if let Some(choice) = g.spec(&focus.pin)["choice"].as_str() {
+                data["next"]["choice"] = json!(["context", choice, "--config", config]);
+            }
             data["next"]["why"] = json!(["why", focus.key, "--config", config]);
             data["next"]["impact"] = json!(["impact", focus.key, "--config", config]);
         }

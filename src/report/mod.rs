@@ -223,7 +223,7 @@ impl Report {
         let mut bill_error = Value::Null;
         let mut review = Value::Null;
         if let Some(pin) = &graph.config {
-            review = graph.review(self.evidence_details)?;
+            review = graph.review_checked(self.evidence_details, &check)?;
             let requested = self.stock.is_some() || self.built.is_some();
             if requested || graph.active.iter().any(|p| graph.spec(p)["kind"] == "bom") {
                 match bill_for(

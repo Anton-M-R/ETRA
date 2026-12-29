@@ -313,9 +313,15 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         let repeat = a.retest.as_ref().filter(|p| !review.contains(*p))?;
         Some(json!({"failure":a.pin,"failure_digest":store.records[&a.pin]["digest"],"repeat":repeat}))
     }).collect();
+    let pending: Vec<_> = active
+        .iter()
+        .filter_map(|p| crate::reasoning::pending(graph, p))
+        .filter(|r| r.get("open").is_some())
+        .collect();
     Ok((
         json!({"needs_review":review,"other_edits":other_edits,"uncovered":gaps,"drafts":drafts,
         "export_reviews":graph.export_reviews(&active),"critical_omissions":critical_omissions,"retests":retests,
+        "prompts":crate::reasoning::prompts(graph,&active,&matrix),"pending_questions":pending,
         "pins":active,"clarifications":graph.clarifications(&active),"mode":mode,"matrix":matrix,"assumptions":assumptions,
         "physical_verification":false,"necessity_verified":false}),
         out,

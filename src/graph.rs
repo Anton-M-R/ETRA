@@ -2,7 +2,7 @@
 
 use crate::electronics::{Role, component_changes, position, role_map};
 use crate::error::{Error, Result, ensure};
-use crate::fields::{names, text};
+use crate::fields::{items, names, text};
 use crate::materials;
 use crate::model::{self, links, split_pin};
 use crate::store::Store;
@@ -591,6 +591,7 @@ impl<'a> Graph<'a> {
         let mut row = json!({
             "pin":pin,"state":record["state"],"test":spec["test"],"subjects":spec["subjects"],
             "mode":test["mode"],"method":test["method"],"conditions":spec["conditions"],
+            "test_conditions":test["conditions"],"targets":test["uses"],
             "outcome":spec["outcome"],"recording":"attestation"
         });
         if let Some(run) = record.get("execution") {
@@ -612,6 +613,11 @@ impl<'a> Graph<'a> {
     }
 
     pub fn review(&self, evidence_details: bool) -> Result<Value> {
+        let (check, _) = crate::checks::check_graph(self, vec![])?;
+        self.review_checked(evidence_details, &check)
+    }
+
+    pub(crate) fn review_checked(&self, evidence_details: bool, check: &Value) -> Result<Value> {
         let config = self
             .config
             .as_ref()
@@ -641,11 +647,21 @@ impl<'a> Graph<'a> {
             .map(|p| self.node(p))
             .collect();
         let implemented = crate::evidence::source_designs(self, &design);
+        let mut credits = BTreeMap::<_, Vec<_>>::new();
+        for row in items(check, "matrix") {
+            for result in names(row, "passes") {
+                credits
+                    .entry(result)
+                    .or_default()
+                    .push(text(row, "requirement"));
+            }
+        }
         let evidence: Vec<_> = pins
             .iter()
             .filter(|p| self.spec(p)["kind"] == "evidence")
             .map(|p| {
                 let mut row = self.evidence_review(p, evidence_details);
+                row["credited_for"] = json!(credits.remove(p.as_str()).unwrap_or_default());
                 row["subject_designs"] = json!(crate::evidence::tested_designs(
                     self,
                     &design,
@@ -657,6 +673,7 @@ impl<'a> Graph<'a> {
             .collect();
         Ok(
             json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),
+                  "prompts":check["prompts"],"pending_questions":check["pending_questions"],
                   "evidence":evidence,"evidence_details":evidence_details,
                   "unallocated":unallocated, "export_reviews":self.export_reviews(pins),
                   "native_omissions":crate::bom::native_omissions(self, &design),

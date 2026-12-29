@@ -2,6 +2,8 @@
 
 A new agent should be able to work from a short assignment without the previous conversation. The project holds the decisions, inputs and evidence. The briefing reads those same records at query time. It does not write a second summary, run a test or contact a service.
 
+To [challenge a requirement or decision](reasoning.md), compare `prompts`, `checks` and the actual observations. Use `--evidence-details` for observations, uncertainties, reviewer names and commands. This can expose private data. Draft questions on related inputs appear under `outside.current_drafts`.
+
 ## Find the right design
 
 In the [example reader](../README.md#try-a-complete-project), start with a request to reduce the cover holes to 3.4 mm.

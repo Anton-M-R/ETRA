@@ -979,3 +979,27 @@ fn an_unreviewed_recount_leaves_the_confirmed_stock_visible() {
     assert_eq!(old["cost"]["stock_state"], "reviewed");
     assert_eq!(old["cost"]["configuration_totals"][0]["to_buy"], 1);
 }
+
+#[test]
+fn starting_from_a_choice_reaches_its_implementation_and_test_without_claiming_retest_for_wording()
+{
+    let p = bench();
+    let d = p.ok(&["context", "architecture", "--config", "kit"]);
+    let selected = row(&d["proposals"], "pin", "divider@1");
+    assert_eq!(selected["inputs"], json!(["sample@1"]));
+    let design = row(&d["designs"], "pin", "circuit@1");
+    assert_eq!(design["inputs"], json!(["divider@1"]));
+    assert_eq!(design["read"]["path"], "electrical/input.xml");
+    let test = row(&d["checks"], "pin", "ratio-run@1");
+    assert_eq!(test["targets"], json!(["sample@1"]));
+    assert_eq!(test["repeat_on_change"], false);
+    assert_eq!(
+        d["next"]["choice"],
+        json!(["context", "divider@1", "--config", "kit@1"])
+    );
+    let change = p.ok(&["context", "divider", "--config", "kit"]);
+    assert_eq!(change["checks"][0]["repeat_on_change"], true);
+    assert!(!d.to_string().contains("fit-run@1"));
+    assert!(!d.to_string().contains("cover@1"));
+    assert_eq!(d["questions"], p.ok(&["review", "kit"])["questions"]);
+}
