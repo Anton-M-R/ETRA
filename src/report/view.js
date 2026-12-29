@@ -399,7 +399,8 @@ function showReview() {
     list("Draft records",check.drafts,p=>entry(p));
   }
   list("Repeated checks",check.retests,r=>div("row",div("flex",small("Failure"),traceLink(r.failure),small("Repeat"),traceLink(r.repeat))));
-  list("Clarifications",check.clarifications,r=>div("row",div("flex",traceLink(r.base),mono(r.pin)),el("b","",r.title),small(r.reason)));
+  list("Clarifications",check.clarifications,r=>div("row",div("flex",traceLink(r.base),mono(r.pin)),
+    el("b","",r.title),small(r.reason),r.reviewer && small("Reviewed by "+r.reviewer)));
   list("All records in scope",check.pins,p=>entry(p),!configuration);
 }
 
