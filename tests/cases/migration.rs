@@ -561,6 +561,12 @@ fn a_new_assembly_number_on_the_same_purchase_does_not_clear_a_failure() {
     assert_eq!(next["format"], 11);
     assert_eq!(next["retests"][0]["repeat"], "repeat@1");
     assert_eq!(p.ok(&["verify", "new"]), next);
+    let brief = p.ok(&["context", "lead2", "--config", "checked@1"]);
+    assert_eq!(brief["checks"][0]["retests"], json!(["short@1"]));
+    let prior = &brief["outside"]["revisions"][0];
+    assert_eq!(prior["pin"], "short@1");
+    assert_eq!(prior["outcome"], "fail");
+    assert!(prior.get("observed").is_none());
 
     // Another assembly and bill can use the same SKU and requirement.
     p.save(

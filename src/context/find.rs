@@ -168,6 +168,13 @@ impl Find {
                 }
             }
         }
+        if path["status"] == "outside-control"
+            && !text(&path, "name").contains('/')
+            && !hits.is_empty()
+        {
+            // A dotted net or reference can be a search term, not a file.
+            path = Value::Null;
+        }
         hits.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let matches: Vec<_> = hits.into_iter().map(|(_, m)| m).collect();
         let configs: Vec<_> = selections

@@ -21,7 +21,9 @@ engtrace context cover --config kit@1
 
 Check `outside.current_drafts` before you write. Each row pairs a selected revision with a different draft at the head of that ID. A new revision would make that draft harder to find. Compare the work with `diff`. If a separate proposal is appropriate, give it a separate ID. If someone else is changing the same input, reconcile it or work in isolation. Keep the current draft visible.
 
-The default search includes current records, the latest reviewed and working configurations, their inputs and the alternatives in their decisions and active bill lines. Use `find WORDS --config CONFIG@REV` for one selection, including an older pin. Use `releases` or `history ID` to go further back. If there is no configuration yet, use `why ID`, `impact ID_OR_PATH` and `check` for the working design.
+The default search includes current records, working and latest reviewed configurations, released selections still in the checkout, their inputs and alternatives. Use `find WORDS --config CONFIG@REV` for one selection. Use `releases` or `history ID` to go further back. If there is no configuration yet, use `why ID`, `impact ID_OR_PATH` and `check` for the working design.
+
+For a shared input, compare `target.pin` with `outside.configurations[].selected`. Each row gives the exact input revision and an `impact` argument list for that configuration. A different revision may require a separate analysis. `next.working_impact` follows the current working heads. A draft can displace an earlier selection in that view. If the requested revision is outside the selection, `target.in_selection` lists selected revisions of the same ID.
 
 ## Read the briefing
 
@@ -36,7 +38,9 @@ The default search includes current records, the latest reviewed and working con
 | `outside` | Inspect other configurations that use the same ID, other direct consumers and related revisions. Look for failed trials, including a different result ID with the same test and a shared subject ID. These entries supply no test credit here. |
 | `unallocated`, `excluded`, `coverage` | Distinguish an open gap from a scoped exclusion. Check uncovered file counts, changes outside an imported value and export warnings. |
 
-`repeat_on_change` marks evidence downstream of the requested record in this selection. A quote edit and a design substitution can have different effects. If a substitute changes the circuit, inspect the position and schematic too. Follow any other edited inputs with `impact`. The briefing cannot identify an unrecorded dependency, a renamed experiment with no common links or physical suitability.
+`repeat_on_change` marks evidence downstream of the requested record in this selection. `checks[].retests` names failures that a current repeat resolved. Read those earlier results under `outside.revisions`. Use `show PIN` for recorded observations. Conflicts and failed checks take priority over draft notices in short replies.
+
+A quote edit and a design substitution can have different effects. If a substitute changes the circuit, inspect the position and schematic too. Follow any other edited inputs with `impact`. The briefing cannot identify an unrecorded dependency, a renamed experiment with no common links or physical suitability.
 
 ## Inspect cost and stock
 
@@ -47,9 +51,9 @@ engtrace context film --config kit@1 --cost
 
 For R1 the installed subtotal covers one resistor. The order total includes both uses of the same item. The part view keeps the two roles separate. `cost.lines` gives the matching assembly paths. `cost.installed_cost` is their subtotal by currency. Check `estimated`, `unpriced` and `status`. An empty match or an unpriced part leaves a gap.
 
-`cost.configuration_totals` covers all uses of each matched item in the configuration. Pack rounding and stock apply there once. Review `counts` and their origin. Only `--stock ID@REV` applies a count. A count makes no reservation. Use `bom CONFIG --built PIN` for a recorded build.
+`cost.configuration_totals` covers all uses of each matched item in the configuration. Pack rounding and stock apply there once. Review `counts` and their origin. Use `--stock ID@REV` for a specific count. A bare ID can apply a draft. Check `cost.stock_state` and compare the latest reviewed count. A count makes no reservation. Use `bom CONFIG --built PIN` for a recorded build.
 
-Look for `newer_offer`. Use `engtrace bom CONFIG --stock PIN --reprice` to apply the latest reviewed equivalent offers. An offer can change price, pack, currency or origin. The physical fields and source hashes must still match. The same SKU alone is insufficient.
+Look for `newer_offer` on both the installed totals and the alternatives. Use `engtrace bom CONFIG --stock PIN --reprice` to apply the latest reviewed equivalent offers to installed items. Evaluate alternatives separately. An offer can change price, pack, currency or origin. The physical fields and source hashes must still match. The same SKU alone is insufficient.
 
 Use `alternative_for` to find the bill, slot and installed item when you start from a substitute. For a single line, `next.installed` leads to the installed position or item. Check the limits, shared consumers and evidence there. `cost.alternatives` and `cost.alternative_counts` stay separate from the totals. A listed alternative can still lack qualification. The configuration check covers the selected inputs. Recheck the sources and evidence for a candidate before adopting it.
 

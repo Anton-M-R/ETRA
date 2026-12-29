@@ -195,7 +195,13 @@ fn a_draft_trial_outside_the_selection_stays_visible_without_claiming_credit() {
     assert_eq!(failure["outcome"], "fail");
     assert_eq!(failure["test"], "fit@1");
     assert_eq!(data["checks"][0]["pin"], "fit-run@1");
-    assert!(strings(&data["outside"]["configurations"]).contains("kit@2"));
+    let planning = row(&data["outside"]["configurations"], "pin", "kit@2");
+    assert_eq!(planning["selected"], "cover@1");
+    assert_eq!(planning["state"], "draft");
+    assert_eq!(
+        next["outside"]["configurations"][0]["impact"],
+        json!(["impact", "cover@1", "--config", "kit@2"])
+    );
     let trial = p.fail(&["context", "cover", "--config", "kit"], 1);
     assert_eq!(trial["data"]["configuration"]["state"], "draft");
     assert!(
@@ -206,6 +212,76 @@ fn a_draft_trial_outside_the_selection_stays_visible_without_claiming_credit() {
             .any(|r| r["pin"] == "kit@2")
     );
     p.ok(&["verify", "baseline"]);
+}
+
+#[test]
+fn a_shared_input_shows_each_selected_revision_including_an_older_release() {
+    let p = bench();
+    p.revise("kit", json!({"title":"Reviewed for transport"}));
+    p.cli(
+        &["save", "-"],
+        Some(merge(p.edit("cover"), json!({"title":"Travel cover"}))),
+        0,
+    );
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("kit"),
+            json!({"roots":["cover@2"],"evidence":[]}),
+        )),
+        0,
+    );
+    let reply = p.fail(&["context", "cover", "--config", "kit@3"], 1);
+    let others = &reply["data"]["outside"]["configurations"];
+    let previous = row(others, "pin", "kit@1");
+    assert_eq!(previous["selected"], "cover@1");
+    assert_eq!(previous["releases"], json!(["baseline"]));
+    assert_eq!(
+        previous["impact"],
+        json!(["impact", "cover@1", "--config", "kit@1"])
+    );
+    assert_eq!(row(others, "pin", "kit@2")["selected"], "cover@1");
+    assert_eq!(
+        reply["data"]["next"]["working_impact"],
+        json!(["impact", "cover@2"])
+    );
+    let found = p.ok(&["find", "cover"]);
+    assert!(
+        strings(&row(&found["matches"], "key", "cover@1")["in_configurations"]).contains("kit@1")
+    );
+    let outside = p.fail(&["context", "cover@2", "--config", "kit@1"], 1);
+    assert_eq!(
+        outside["data"]["target"]["in_selection"],
+        json!(["cover@1"])
+    );
+    assert_eq!(
+        outside["diagnostics"][0]["in_selection"],
+        json!(["cover@1"])
+    );
+}
+
+#[test]
+fn a_short_brief_does_not_hide_a_failed_check_behind_draft_notices() {
+    let p = bench();
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("fit-run"),
+            json!({"outcome":"fail","observed":"Interference"}),
+        )),
+        0,
+    );
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("kit"),
+            json!({"evidence":["fit-run@2","ratio-run@1"]}),
+        )),
+        0,
+    );
+    let r = p.fail(&["context", "cover", "--config", "kit", "--limit", "1"], 1);
+    assert_eq!(r["diagnostics"][0]["code"], "failed");
+    assert!(r["data"]["omitted"]["diagnostics"].as_u64().unwrap() >= 2);
 }
 
 #[test]
@@ -529,6 +605,8 @@ fn exact_file_lookup_reports_coverage_and_never_chooses_between_owners() {
     assert_eq!(gap["matches"], json!([]));
     let out = p.ok(&["find", "notes/anything.md"]);
     assert_eq!(out["path"]["status"], "outside-control");
+    p.draft("jig", "mechanical", "Keep U3.4 clear", json!({}));
+    assert!(p.ok(&["find", "U3.4"])["path"].is_null());
 }
 
 #[test]
@@ -851,4 +929,53 @@ fn an_alternative_links_back_to_its_own_slots_and_counts_without_being_installed
     assert_eq!(outside["data"]["target"]["selection"], "outside");
     assert_eq!(outside["data"]["alternative_for"], json!([]));
     assert_eq!(outside["data"]["cost"]["status"], "no-match");
+
+    // Both entry points keep the listed price and flag a newer compatible offer.
+    p.revise("spare", json!({"unit_cost":"0.07","pack":50}));
+    let r = p.fail(&["context", "spare", "--config", "kit", "--cost"], 1);
+    let offer = &r["data"]["cost"]["alternatives"][0];
+    assert_eq!(offer["unit_cost"], "0.02");
+    assert_eq!(offer["newer_offer"]["pin"], "spare@2");
+    assert_eq!(offer["newer_offer"]["unit_cost"], "0.07");
+    assert_eq!(offer["newer_offer"]["pack"], 50);
+    let installed = p.ok(&["context", "circuit:R2", "--config", "kit", "--cost"]);
+    assert_eq!(installed["cost"]["alternatives"][0], *offer);
+    assert_eq!(
+        installed["cost"]["configuration_totals"][0]["item"],
+        "film@1"
+    );
+    p.revise("spare", json!({"sku":"DISJOINT"}));
+    let newer = p.ok(&["context", "circuit:R2", "--config", "kit", "--cost"]);
+    assert!(
+        newer["cost"]["alternatives"][0]
+            .get("newer_offer")
+            .is_none()
+    );
+}
+
+#[test]
+fn an_unreviewed_recount_leaves_the_confirmed_stock_visible() {
+    let p = bench();
+    p.save(
+        "bin",
+        "stock",
+        "Lot",
+        json!({"origin":"Shelf","items":[{"item":"film@1","qty":1}]}),
+    );
+    let recount = merge(
+        p.edit("bin"),
+        json!({"items":[{"item":"film@1","qty":100}]}),
+    );
+    p.cli(&["save", "-"], Some(recount), 0);
+    let draft = p.ok(&["context", "film", "--config", "kit", "--stock", "bin"]);
+    let cost = &draft["cost"];
+    assert_eq!(cost["stock"], "bin@2");
+    assert_eq!(cost["stock_state"], "draft");
+    assert_eq!(cost["configuration_totals"][0]["to_buy"], 0);
+    let confirmed = row(&cost["counts"], "pin", "bin@1");
+    assert_eq!(confirmed["state"], "reviewed");
+    assert_eq!(confirmed["applied"], false);
+    let old = p.ok(&["context", "film", "--config", "kit", "--stock", "bin@1"]);
+    assert_eq!(old["cost"]["stock_state"], "reviewed");
+    assert_eq!(old["cost"]["configuration_totals"][0]["to_buy"], 1);
 }

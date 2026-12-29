@@ -17,6 +17,14 @@ fn offer(g: &Graph, pin: &str) -> Value {
     entry
 }
 
+fn newer_offer(g: &Graph, row: &mut Value, field: &str) {
+    let pin = text(row, field);
+    let newer = g.price_basis(pin);
+    if newer != pin {
+        row["newer_offer"] = offer(g, newer);
+    }
+}
+
 fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<Value> {
     if parts.is_empty() {
         return Vec::new();
@@ -27,12 +35,7 @@ fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<
             .or_insert_with(Vec::new)
             .push(pin);
     }
-    let mut keys: Pins = g
-        .store
-        .working_heads()
-        .filter(|p| g.spec(p)["kind"] == "stock")
-        .cloned()
-        .collect();
+    let mut keys = super::current_and_reviewed(g, "stock");
     if let Some(key) = stock {
         keys.insert(key.into());
     }
@@ -133,18 +136,21 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
     if kind == "part" && !f.alternative_for.is_empty() {
         options.insert(f.pin.clone());
     }
-    let other: Vec<_> = options.iter().map(|p| offer(g, p)).collect();
+    let other: Vec<_> = options
+        .iter()
+        .map(|p| {
+            let mut row = offer(g, p);
+            newer_offer(g, &mut row, "pin");
+            row
+        })
+        .collect();
     let mut totals: Vec<_> = items(&bill, "totals")
         .iter()
         .filter(|r| parts.contains(text(r, "item")))
         .cloned()
         .collect();
     for row in &mut totals {
-        let item = text(row, "item");
-        let newer = g.price_basis(item);
-        if newer != item {
-            row["newer_offer"] = offer(g, newer);
-        }
+        newer_offer(g, row, "item");
     }
     let mut subtotal = bom::subtotal(g, &lines)?;
     let status = if !lines.is_empty() {
@@ -158,11 +164,12 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
     };
     let alternative_counts = counts(g, &options, bill["stock"].as_str(), false);
     let counts = counts(g, &parts, bill["stock"].as_str(), true);
+    let stock_state = bill["stock"].as_str().map(|p| &g.store.records[p]["state"]);
     Ok(
         json!({"status":status,"bill":bill["bom"],"variant":bill["variant"],
         "lines":lines,"installed_cost":subtotal["installed_cost"].take(),"estimated":subtotal["estimated"],
         "unpriced":subtotal["unpriced"],"omissions":omissions,"alternatives":other,
-        "configuration_totals":totals,"counts":counts,"stock":bill["stock"].take(),"alternative_counts":alternative_counts,
+        "configuration_totals":totals,"counts":counts,"stock":bill["stock"].take(),"stock_state":stock_state,"alternative_counts":alternative_counts,
         "scope":"Installed subtotal for matched paths. Order quantities include all uses of these items in the configuration. A stock count makes no reservation. Alternatives have no effect on totals."}),
     )
 }

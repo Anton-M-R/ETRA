@@ -31,17 +31,36 @@ pub struct Context {
     limit: u32,
 }
 
-fn configurations(graph: &Graph) -> Pins {
+fn current_and_reviewed(graph: &Graph, kind: &str) -> Pins {
     let store = graph.store;
     let mut keys = Pins::new();
     for pin in store
         .working_heads()
-        .filter(|p| graph.spec(p)["kind"] == "configuration")
+        .filter(|p| graph.spec(p)["kind"] == kind)
     {
         keys.insert(pin.clone());
-        // A current draft must not hide a reviewed configuration.
-        if let Some(accepted) = graph.reviewed.get(text(graph.spec(pin), "id")) {
+        // A working draft must not hide the last reviewed selection or count.
+        if let Some(accepted) = graph.reviewed.get(text(graph.spec(pin), "id"))
+            && store.records[accepted].get("retirement").is_none()
+        {
             keys.insert(accepted.clone());
+        }
+    }
+    keys
+}
+
+fn configurations(graph: &Graph) -> Pins {
+    let mut keys = current_and_reviewed(graph, "configuration");
+    // Locate released selections still in this checkout. Only verify reads their original Git inputs.
+    for r in graph.store.releases.values() {
+        let pin = text(r, "configuration");
+        if graph
+            .store
+            .specs
+            .get(pin)
+            .is_some_and(|s| s["kind"] == "configuration")
+        {
+            keys.insert(pin.to_owned());
         }
     }
     keys
@@ -67,6 +86,7 @@ fn bound(value: &mut Value, max: usize, path: &str, omitted: &mut Value) {
     match value {
         Value::Array(rows) => {
             if path.starts_with("next.")
+                || (path.starts_with("outside.configurations.") && path.ends_with(".impact"))
                 || rows.iter().all(Value::is_number)
                 || path.ends_with(".unit_cost")
                 || path.starts_with("cost.installed_cost.")
@@ -165,8 +185,10 @@ fn locate(g: &Graph, config: &str, key: &str) -> Result<(String, String, Option<
                     p
                 } else {
                     g.store.resolve(key).map_err(|_| {
-    Error::new("unknown",format!("Unknown target {key:?}. Use engtrace find WORDS to list candidates."))
-})?
+                        Error::new("unknown",format!(
+                            "Unknown target {key:?}. Use engtrace find WORDS to list candidates."
+                        ))
+                    })?
                 }
             }
             Err(e) => return Err(e),
@@ -433,6 +455,7 @@ fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Resu
     let store = g.store;
     let id = |pin: &str| text(g.spec(pin), "id");
     let checks: Pins = results.iter().map(|r| text(r, "pin").to_owned()).collect();
+    let retested: BTreeSet<_> = results.iter().flat_map(|r| names(r, "retests")).collect();
     let family: BTreeSet<_> = checks
         .iter()
         .chain([&focus.pin])
@@ -465,11 +488,12 @@ fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Resu
         .filter(|p| {
             !g.active.contains(*p)
                 && *p != &focus.pin
-                && (family.contains(id(p)) || another_trial(p))
+                && (retested.contains(p.as_str()) || family.contains(id(p)) || another_trial(p))
         })
         .collect();
     revisions.sort_by_key(|p| {
         (
+            !retested.contains(p.as_str()),
             g.spec(p)["outcome"] != "fail",
             store.records[*p]["state"] != "draft",
             std::cmp::Reverse(revision(p)),
@@ -506,10 +530,14 @@ fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Resu
             continue;
         }
         let graph = Graph::new(store, Some(&config))?;
-        if graph.active.iter().any(|p| id(p) == id(&focus.pin)) {
-            others.push(config);
+        for selected in graph.active.iter().filter(|p| id(p) == id(&focus.pin)) {
+            let mut row = configuration(&graph, &config);
+            row["selected"] = json!(selected);
+            row["impact"] = json!(["impact", selected, "--config", config]);
+            others.push(row);
         }
     }
+    others.sort_by_key(|r| r["selected"] != focus.pin);
     let consumers: Vec<_> = g.consumers[&focus.pin]
         .difference(&g.active)
         .filter(|p| store.heads[id(p)] == **p && store.records[*p].get("retirement").is_none())
@@ -543,15 +571,14 @@ fn pin_in(row: &Value, pins: &Pins) -> bool {
 }
 
 fn focused_findings(
-    g: &Graph,
-    focus: &Focus,
+    target: &Value,
     pins: &Pins,
     missing: &[Value],
     findings: &[Value],
 ) -> Vec<Value> {
     let mut diagnostics = Vec::new();
-    if !g.active.contains(&focus.pin) {
-        diagnostics.push(json!({"code":"outside-selection","pin":focus.pin,
+    if let Some(selected) = target.get("in_selection") {
+        diagnostics.push(json!({"code":"outside-selection","pin":target["pin"],"in_selection":selected,
                 "message":"This revision is outside the selection. No test credit or design approval follows."}));
     }
     let mut other = BTreeMap::new();
@@ -566,6 +593,14 @@ fn focused_findings(
         diagnostics.push(json!({"code":"other-findings","counts":other,
             "message":"Inspect the full configuration check. Unlinked work may still matter."}));
     }
+    // A long stack of pending drafts must not bury a failed check or unresolved conflict.
+    diagnostics.sort_by_key(|d| match text(d, "code") {
+        "outside-selection" => 0,
+        "conflicting-evidence" | "failed" => 1,
+        "other-findings" => 2,
+        "draft" => 4,
+        _ => 3,
+    });
     diagnostics
 }
 
@@ -659,7 +694,17 @@ impl Context {
             }
             decisions.push(d);
         }
-        let results = focus.evidence(&g, &review, &needs, &matrix, &mut pins, self.limit);
+        let mut results = focus.evidence(&g, &review, &needs, &matrix, &mut pins, self.limit);
+        for result in &mut results {
+            let failures: Vec<_> = items(&check, "retests")
+                .iter()
+                .filter(|r| r["repeat"] == result["pin"])
+                .map(|r| &r["failure"])
+                .collect();
+            if !failures.is_empty() {
+                result["retests"] = json!(failures);
+            }
+        }
         let mut records: Vec<_> = pins.iter().collect();
         records.sort_by_key(|p| {
             (
@@ -714,7 +759,15 @@ impl Context {
                 excluded.push(row);
             }
         }
-        let mut diagnostics = focused_findings(&g, &focus, &pins, &missing, &findings);
+        if !g.active.contains(&focus.pin) {
+            let selected: Vec<_> = g
+                .active
+                .iter()
+                .filter(|p| g.spec(p)["id"] == g.spec(&focus.pin)["id"])
+                .collect();
+            target["in_selection"] = json!(selected);
+        }
+        let mut diagnostics = focused_findings(&target, &pins, &missing, &findings);
         let mut selected = configuration(&g, config);
         selected["digest"] = store.records[config]["digest"].clone();
         let relevant = |field: &str| {
@@ -735,7 +788,7 @@ impl Context {
             "coverage":{"configuration_findings":findings.len(),"uncovered":items(&check,"uncovered").len(),
                "other_edits":relevant("other_edits"),"export_reviews":relevant("export_reviews"),
                "physical_verification":false,"scope":"Recorded links and saved values only. Unlisted dependencies may exist. Release names are unverified."},
-            "next":{"show":["show",focus.pin],"releases":["releases"],"across":["impact",focus.pin],
+            "next":{"show":["show",focus.pin],"releases":["releases"],"working_impact":["impact",focus.pin],
                "check":["check","--config",config],"matrix":["matrix",config],"history":["history",focus.pin]}
         });
         if let Some(head) = data["configuration"]["latest"].as_str()
