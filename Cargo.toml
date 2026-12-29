@@ -7,6 +7,8 @@ repository = "https://github.com/Anton-M-R/engineering-trace"
 publish = false
 
 [dependencies]
+globset = "0.4"
+roxmltree = "0.21"
 serde = "1"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
