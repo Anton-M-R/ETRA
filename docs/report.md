@@ -12,7 +12,7 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 ## Read the snapshot
 
-**Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection.
+**Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Expand a group of findings to inspect each affected revision. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection.
 
 Open **Recorded results** to distinguish a command run from an attestation. For a private review, add `--evidence-details` to the export. This includes the saved observations, uncertainties, command arguments, tool and reviewer names. Compare the command and observations with the procedure. A successful process can run the wrong check. A linked report can describe different conditions.
 
@@ -22,7 +22,9 @@ Check **Critical omissions** and **Export reminders** even when the trace check 
 
 **BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements. For a shared role such as a fastener, the inherited evidence applies to the assembly.
 
-Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase. Add `--built PIN` to compare an observed build with this exact configuration. **As built** separates deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.
+Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase.
+
+Add `--built PIN` to compare an observed build with this exact configuration. The design can pass its trace check even when a unit differs. Select the **As built** warning beside the result to see deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.
 
 **Activity** is optional. With `--activity` the report includes up to 50 recent check, run, release and verification attempts across this checkout. Issue counts use the retained history. A later comparable check can resolve an issue. Missing history limits the comparison. See [activity](activity.md) for what the CLI records.
 

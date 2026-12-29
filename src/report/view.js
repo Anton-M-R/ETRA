@@ -337,13 +337,20 @@ function panel(title,count,...rows) {
 function blockerList(rows) {
   // Retain every diagnostic. Bring direct causes ahead of repeated consequences.
   const groups=new Map();
+  const labels=new Map([
+    ["draft","Draft revisions"],["incomplete","Incomplete records"],["open","Open limits"],
+    ["untested-design","Untested designs"],["unverified","Unverified requirements"]
+  ]);
+  for (const code of labels.keys()) {
+    if (rows.filter(r=>r.code===code).length<=3) labels.delete(code);
+  }
   for (const row of rows) {
-    const key=row.code==="outdated" ? row.input+" → "+row.current :
+    const key=labels.get(row.code) || (row.code==="outdated" ? row.input+" → "+row.current :
       ["unknown-position","missing-line","untraced-position","duplicate-position"].includes(row.code) ?
-        row.code+" · "+row.pin : row;
+        row.code+" · "+row.pin : row);
     add(groups,key,row);
   }
-  const priority=([,list])=>({changed:0,missing:0,"empty-source":0,stale:1,open:2,outdated:3})[list[0].code]??4;
+  const priority=([,list])=>({changed:0,missing:0,"empty-source":0,stale:1,open:2,outdated:3,draft:5})[list[0].code]??4;
   const ordered=[...groups].sort((a,b)=>priority(a)-priority(b));
   return panel("Blockers",rows.length,chunk(ordered,([label,items])=>{
     if (items.length===1) return finding(items[0]);
@@ -447,9 +454,10 @@ function purchasing() {
 function observed() {
   const b=bill.built;
   const diffs=new Map(b.deviations.map(x=>[x.path,x]));
-  return div("",div("row flex",mono(b.pin),small("Serial "+b.serial),
+  return div("",div("row",div("flex",mono(b.pin),small("Serial "+b.serial),
     badge(countOf(b.deviations.length,"deviation"),diffs.size?"warn":""),
-    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":"")),
+    b.extra.length>0 && badge(b.extra.length+" extra","warn"),
+    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":""))),
     chunk(b.items,x=>{
       const dev=diffs.get(x.path);
       return div("row",div("flex",mono(x.path),b.extra.includes(x.path) && badge("Extra","warn")),
@@ -479,10 +487,11 @@ function showBOM() {
       body.replaceChildren(content);
     },name,el("span","count",count));
     picker.append(b);
+    return b;
   }
   option("Assembly",lines.length,assembly);
   option("Purchase",bill.totals.length,purchasing);
-  if(bill.built) option("As built",bill.built.items.length,observed);
+  if(bill.built) option("As built",bill.built.items.length,observed).id="as-built-tab";
   picker.firstChild.click();
   root.append(div("panel",picker,body));
 }
@@ -591,7 +600,19 @@ const status=pass?(deferred?"Legacy gaps deferred":configuration?"Trace check pa
 const tone=pass?(deferred?"warn":"good"):"bad";
 $("#verdict").append(div("status "+tone,el("span","mark",pass&&!deferred?"✓":"!"),status),
   small(countOf(diagnostics.length,"finding")+" · "+pending.size+" affected"+(deferred?" · "+deferred+" deferred":"")));
+if(bill?.built) {
+  const {deviations,extra,unrecorded}=bill.built;
+  const gaps=[];
+  if(deviations.length) gaps.push(countOf(deviations.length,"deviation"));
+  if(extra.length) gaps.push(extra.length+" extra");
+  if(unrecorded.length) gaps.push(unrecorded.length+" unrecorded");
+  if(gaps.length) $("#verdict").append(button("badge warn",()=>{
+    navigate("bom");
+    $("#as-built-tab").click();
+    $("#as-built-tab").focus();
+  },"As built · "+gaps.join(" · ")+" ›"));
+}
 $("#version").textContent="engtrace "+report.version;
 navigate("review");
-const issue=diagnostics.find(d=>d.pin && ["stale","changed","missing"].includes(d.code)) || diagnostics.find(d=>d.pin);
-inspect(issue?.pin || check.matrix[0]?.requirement || configuration || check.pins[0],false,false);
+const firstBlocker=$("#review .finding [data-pin]")?.dataset.pin;
+inspect(firstBlocker || check.matrix[0]?.requirement || configuration || check.pins[0],false,false);

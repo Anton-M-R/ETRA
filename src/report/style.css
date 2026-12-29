@@ -54,7 +54,8 @@ pre { background: var(--pale); padding: 14px; white-space: pre-wrap; border-radi
 .intro { padding: clamp(28px,4vw,47px) 0 20px }
 #subtitle { gap: 14px }
 #subtitle code:first-child { font-size: 14px; font-weight: 600; color: var(--ink) }
-#verdict { text-align: right; display: grid; justify-items: end; gap: 7px; flex: none }
+#verdict button:hover { text-decoration: underline }
+#verdict { max-width: 100%; text-align: right; display: grid; justify-items: end; gap: 7px; flex: none }
 .good { color: #096348; background: #e0f5eb }
 .bad { color: #a33022; background: #ffebe8 }
 .warn { color: #865009; background: #fff1d2 }
@@ -181,6 +182,7 @@ input { width: 100%; border: 1px solid #b2c4d2; border-radius: 7px; padding: 12p
   .intro { flex-direction: column; align-items: flex-start; gap: 13px; padding: 23px 0 8px }
   #subtitle { gap: 8px }
   #verdict { display: flex; flex-wrap: wrap; align-items: center; gap: 6px }
+  .link, .back, #verdict button { min-height: 40px }
   .status { padding: 5px 9px; font-size: 13px }
   .toolbar { margin-bottom: 15px; gap: 4px }
   nav { gap: clamp(9px,4vw,22px) }
