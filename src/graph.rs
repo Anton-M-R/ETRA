@@ -35,7 +35,7 @@ pub struct Graph<'a> {
     pub order: Vec<String>,
     pub active: Pins,
     pub(crate) adverse: Vec<crate::evidence::Adverse>,
-    /// Only set when reproducing an older matrix after the current checks.
+    /// Only set when reproducing an older matrix or bill after current checks.
     pub(crate) historical_format: Option<u64>,
     pub(crate) roles: BTreeMap<&'a str, BTreeMap<&'a str, Role<'a>>>,
     relations: BTreeMap<String, Vec<(String, String)>>,
@@ -371,27 +371,33 @@ impl<'a> Graph<'a> {
         }
         row
     }
-    fn peers(&self, pins: &Pins) -> Pins {
+    fn peers(&self, pins: &Pins, role: Option<&Value>) -> Pins {
         let mut related = Pins::new();
-        for pin in pins.iter().filter(|p| self.spec(p)["kind"] == "position") {
-            for owner in self.consumers[pin]
-                .iter()
-                .filter(|p| self.spec(p)["kind"] == "schematic")
-            {
-                for (&reference, entry) in &self.roles[owner.as_str()] {
-                    let other = entry.pin.unwrap_or(owner);
-                    if names(self.spec(pin), "coupled").any(|r| r == reference)
-                        || names(self.spec(other), "coupled")
-                            .any(|r| r == text(self.spec(pin), "ref"))
-                    {
-                        related.insert(other.into());
+        let mut include = |owner: &str, reference: &str| {
+            let roles = &self.roles[owner];
+            if let Some(entry) = roles.get(reference) {
+                for other in entry.linked_refs() {
+                    if let Some(peer) = roles.get(other).and_then(|r| r.pin) {
+                        related.insert(peer.to_owned());
                     }
                 }
+            }
+        };
+        if let Some(role) = role {
+            include(text(role, "schematic"), text(role, "ref"));
+        }
+        for pin in pins.iter().filter(|p| self.spec(p)["kind"] == "position") {
+            for owner in self.consumers[pin]
+                .intersection(&self.active)
+                .filter(|p| self.spec(p)["kind"] == "schematic")
+            {
+                include(owner, text(self.spec(pin), "ref"));
             }
         }
         related
     }
-    fn impact(&self, key: &str, active: &Pins) -> Result<Pins> {
+    fn impact(&self, key: &str, role: Option<&Value>) -> Result<Pins> {
+        let active = &self.active;
         let seeds = if self.store.records.contains_key(key) {
             Pins::from([key.into()])
         } else if self.store.heads.contains_key(key) {
@@ -414,7 +420,7 @@ impl<'a> Graph<'a> {
         );
         let mut affected = walk(&self.consumers, seeds.iter().map(String::as_str));
         affected.retain(|p| active.contains(p));
-        let peers = self.peers(&affected);
+        let peers = self.peers(&affected, role);
         affected.extend(
             walk(&self.consumers, peers.iter().map(String::as_str))
                 .intersection(active)
@@ -487,7 +493,7 @@ impl<'a> Graph<'a> {
         let mut pins = if command == "impact" {
             self.impact(
                 key.ok_or_else(|| Error::invalid("Expected a query"))?,
-                active,
+                role.as_ref(),
             )?
         } else if command == "why"
             && let Some(role) = &role

@@ -73,6 +73,6 @@ cargo install --locked --git https://github.com/Anton-M-R/engineering-trace --re
 
 Choose the new version and repeat the download and installation. Pin the tool version in integration jobs. Test an update in a fresh clone with full history. Run `engtrace check`, `engtrace check --config ID@REV` and `engtrace verify NAME` for existing releases. Review new findings before changing your integration job.
 
-The CLI leaves old commits untouched. The v1 writer uses release format 9. The verifier also reads formats 1 through 8. See [recovery](integration.md) for old evidence conflicts, directory moves and missing Git history. Do not edit a saved record to make an old release pass.
+The CLI leaves old commits untouched. The v1 writer uses release format 10. The verifier also reads formats 1 through 9. See [recovery](integration.md) for old evidence conflicts, directory moves and missing Git history. Do not edit a saved record to make an old release pass.
 
 To revert the installation, use the previous executable and its matching checkout. Newer records may require a newer reader. To uninstall, remove the version's executable and its PATH entry. Keep `.engtrace/` with the design. Manage [local activity](activity.md) separately.

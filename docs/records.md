@@ -107,7 +107,9 @@ Use the native `Role` field for routine positions. Add a group to `roles` to sha
 }
 ```
 
-Use a separate `position` with `ref` and a pinned `function` in `uses` when the position needs independent history. Link that position from the schematic. Use a list of peer references for `coupled` or set it to `true` on a shared group. A critical range needs a pinned `calculation` in `basis`. Bind the calculation source there.
+Use a separate `position` with `ref` and a pinned `function` in `uses` when the position needs independent history. Link that position from the schematic. A critical range needs a pinned `calculation` in `basis`. Bind the calculation source there.
+
+List peer references in `coupled` or set it to `true` on a shared group. Record each link once. If R1 lists R2, `why`, `impact` and `fit` also show the link from R2. The link applies within that schematic revision. For an independent position record, use the schematic reference, such as `circuit:R2`, to see the pin connections and limits for that placement.
 
 Use a numeric absolute tolerance or a percentage string such as `"1%"` if the native `Tolerance` is absent. Limits use inclusive bounds in the stated unit. Omit a side for an unbounded interval. Use `null` for an unresolved bound. `fit` requires the same unit and a numeric nominal in that unit. It checks the full interval. Here 1% fits and 2% fails. Check the coupled calculation, loading, ratings and package separately. A range check cannot authorize a substitute.
 

@@ -267,6 +267,7 @@ pub fn validate(spec: &Value) -> Result<()> {
 pub struct Role<'a> {
     pub pin: Option<&'a str>,
     spec: &'a Value,
+    incoming: Vec<&'a str>,
 }
 
 pub fn role_map<'a>(
@@ -279,9 +280,15 @@ pub fn role_map<'a>(
         "Expected a schematic"
     );
     let mut roles = BTreeMap::new();
+    let mut incoming = BTreeMap::<_, Vec<_>>::new();
     let mut insert = |reference: &'a str, pin: Option<&'a str>, spec: &'a Value| -> Result<()> {
+        let role = Role {
+            pin,
+            spec,
+            incoming: Vec::new(),
+        };
         ensure!(
-            roles.insert(reference, Role { pin, spec }).is_none(),
+            roles.insert(reference, role).is_none(),
             "invalid",
             "Two roles for {reference}"
         );
@@ -291,6 +298,9 @@ pub fn role_map<'a>(
             "invalid",
             "Two tolerance sources for {reference}"
         );
+        for peer in names(spec, "coupled") {
+            incoming.entry(peer).or_default().push(reference);
+        }
         Ok(())
     };
     for pin in names(circuit, "uses") {
@@ -312,15 +322,27 @@ pub fn role_map<'a>(
                 roles.entry(reference.as_str()).or_insert(Role {
                     pin: None,
                     spec: &Value::Null,
+                    incoming: Vec::new(),
                 });
             }
+        }
+    }
+    // Coupling is local to one schematic revision. A role from the native
+    // source can be the other end of a link without a separate record.
+    for (peer, refs) in incoming {
+        if let Some(role) = roles.get_mut(peer) {
+            role.incoming = refs;
         }
     }
     Ok(roles)
 }
 
 impl Role<'_> {
-    fn join(&self, schematic: &str, reference: &str, native: &Value) -> Value {
+    pub(crate) fn linked_refs(&self) -> impl Iterator<Item = &str> {
+        names(self.spec, "coupled").chain(self.incoming.iter().copied())
+    }
+
+    fn join(&self, schematic: &str, reference: &str, native: &Value, reciprocal: bool) -> Value {
         let mut data = json!({"title":native["fields"]["Role"],"ref":reference,"pin":self.pin.unwrap_or(schematic),"schematic":schematic});
         for fields in [self.spec, native].into_iter().filter_map(Value::as_object) {
             data.as_object_mut().unwrap().extend(fields.clone());
@@ -331,6 +353,12 @@ impl Role<'_> {
                     .filter(|r| *r != reference)
                     .collect::<Vec<_>>()
             );
+        }
+        if reciprocal && !self.incoming.is_empty() {
+            let peers = names(&data, "coupled")
+                .chain(self.incoming.iter().copied())
+                .collect::<BTreeSet<_>>();
+            data["coupled"] = json!(peers);
         }
         let tolerance = text(&native["fields"], "Tolerance");
         if !tolerance.is_empty() {
@@ -354,7 +382,12 @@ pub fn position(graph: &Graph, key: &str) -> Result<Value> {
     let role = roles
         .get(reference)
         .ok_or_else(|| Error::new("unknown", format!("No role for {reference} in {pin}")))?;
-    Ok(role.join(&pin, reference, &spec["components"][reference]))
+    Ok(role.join(
+        &pin,
+        reference,
+        &spec["components"][reference],
+        graph.historical_format.is_none_or(|format| format >= 10),
+    ))
 }
 
 pub fn screen(
@@ -495,7 +528,7 @@ pub fn check(graph: &Graph, active: &BTreeSet<String>, selected: bool) -> Result
             let owner = entry.pin.unwrap_or(pin);
             owned.insert(owner);
             let native = &spec["components"][reference];
-            let role = entry.join(pin, reference, native);
+            let role = entry.join(pin, reference, native, true);
             let mut issue = |code: &str, message: &str| {
                 result.push(json!({"code":code,"pin":owner,"ref":reference,"message":message}))
             };

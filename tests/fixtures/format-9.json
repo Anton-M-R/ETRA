@@ -1,0 +1,545 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "native/**"
+      ],
+      "format": 1,
+      "name": "Meter"
+    },
+    ".engtrace/records/board/000000001.json": {
+      "digest": "6ffece7d4ab04d60de793714120b29df4cb2c107b10d27055585f5dfa9415bda",
+      "hashes": {},
+      "inputs": {
+        "meter@1": "4bfb71b0eac9a6804c030854eddba59173ccae1adeb320f9a7f1e9f7df775c09",
+        "standard@1": "2e502eeed0cd6813c8330f7b26e6d5d4e027c97babe12be3be7edce6f20e0ea0"
+      },
+      "pin": "board@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "id": "board",
+        "kind": "bom",
+        "lines": [
+          {
+            "item": "standard@1",
+            "positions": [
+              "meter@1:R1",
+              "meter@1:R2"
+            ],
+            "slot": "both"
+          }
+        ],
+        "title": "Meter components",
+        "uses": [
+          "meter@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/bound/000000001.json": {
+      "digest": "1a59fd263f8a9b7e8bc80742697a610897ed6d08598e3c63b05c6651b8b4e24c",
+      "hashes": {
+        "native/estimate.txt": "e9269106df44ffe2ed4ce5953284d48a25081cf5a380a2e8c693a8f2bb79e7a7"
+      },
+      "inputs": {
+        "scale@1": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1"
+      },
+      "pin": "bound@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "id": "bound",
+        "kind": "calculation",
+        "sources": [
+          "native/estimate.txt"
+        ],
+        "title": "Compute the limits",
+        "uses": [
+          "scale@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/check-legs/000000001.json": {
+      "digest": "190a25d3e9c22c3a73d0b24a98b33d64fe06a1016485a1f791487265a2fe446c",
+      "hashes": {},
+      "inputs": {
+        "read@1": "ef4815f5ec29d1bbd6b2e87c70521365313b4a0d1b9e295181da0a3dfd82e7d9",
+        "scale@1": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1"
+      },
+      "pin": "check-legs@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "conditions": "Across prescribed inputs",
+        "id": "check-legs",
+        "kind": "test",
+        "method": "Compare the connections and limits",
+        "mode": "inspection",
+        "title": "Inspect the positions",
+        "uses": [
+          "read@1",
+          "scale@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/divider/000000001.json": {
+      "digest": "564807720491f371f8da457c520e57f9d8a6f84e55a0c56a8247efbd93628c79",
+      "hashes": {},
+      "inputs": {
+        "scale@1": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1"
+      },
+      "pin": "divider@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "id": "divider",
+        "kind": "proposal",
+        "title": "Use a divider",
+        "uses": [
+          "scale@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "c154f903a311a7e71581d93474d1e2fbe6be335e0ed24da097221655536c33ba",
+      "hashes": {},
+      "inputs": {
+        "board@1": "6ffece7d4ab04d60de793714120b29df4cb2c107b10d27055585f5dfa9415bda",
+        "result@1": "4f4ec6a58d3a50cecafdef20d2610bd480ac660bf149ee091225cb2afa67bd7e",
+        "select@1": "08d95e22e481573096f615408591d37ffb428ed57a8315c060a4b27d41480669"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "decisions": [
+          "select@1"
+        ],
+        "evidence": [
+          "result@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "board@1"
+        ],
+        "title": "Meter bench"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/lower/000000001.json": {
+      "digest": "8c3d5f128e310d2f3d5841fa0131ff169fb7c9c0622f9283370eb7316bea0859",
+      "hashes": {},
+      "inputs": {
+        "bound@1": "1a59fd263f8a9b7e8bc80742697a610897ed6d08598e3c63b05c6651b8b4e24c",
+        "scale@1": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1"
+      },
+      "pin": "lower@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "basis": "bound@1",
+        "conditions": "Across prescribed inputs",
+        "critical": true,
+        "id": "lower",
+        "kind": "position",
+        "limits": {
+          "max": 10100,
+          "min": 9900
+        },
+        "ref": "R2",
+        "title": "Lower leg",
+        "unit": "ohm",
+        "uses": [
+          "scale@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/meter/000000001.json": {
+      "digest": "4bfb71b0eac9a6804c030854eddba59173ccae1adeb320f9a7f1e9f7df775c09",
+      "hashes": {
+        "native/net.json": "5e27173164fd50a21fde886d7b9a063bb66e1458ac1b579c5ba998bbdaf7a5e1"
+      },
+      "inputs": {
+        "divider@1": "564807720491f371f8da457c520e57f9d8a6f84e55a0c56a8247efbd93628c79",
+        "lower@1": "8c3d5f128e310d2f3d5841fa0131ff169fb7c9c0622f9283370eb7316bea0859",
+        "upper@1": "4a088ecdd7965226f1e4e5f8661b8d8a7f8fdef9c5291ee0a27d9740db09aaba"
+      },
+      "pin": "meter@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "snapshot": {
+        "components": {
+          "R1": {
+            "fields": {
+              "Tolerance": "1%"
+            },
+            "pins": {
+              "1": "IN",
+              "2": "TAP"
+            },
+            "value": "10k"
+          },
+          "R2": {
+            "fields": {
+              "Tolerance": "1%"
+            },
+            "pins": {
+              "1": "TAP",
+              "2": "GND"
+            },
+            "value": "10k"
+          }
+        }
+      },
+      "spec": {
+        "id": "meter",
+        "kind": "schematic",
+        "read": {
+          "path": "native/net.json"
+        },
+        "title": "Meter circuit",
+        "uses": [
+          "divider@1",
+          "upper@1",
+          "lower@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/read/000000001.json": {
+      "digest": "ef4815f5ec29d1bbd6b2e87c70521365313b4a0d1b9e295181da0a3dfd82e7d9",
+      "hashes": {},
+      "inputs": {},
+      "pin": "read@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "conditions": "Across prescribed inputs",
+        "criterion": "Mapping matches",
+        "id": "read",
+        "kind": "need",
+        "origin": "Fixture",
+        "title": "Provide a ratio",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/result/000000001.json": {
+      "digest": "4f4ec6a58d3a50cecafdef20d2610bd480ac660bf149ee091225cb2afa67bd7e",
+      "hashes": {
+        "native/pairs.txt": "98abff28a940537c2cffbaa0625b3d647c1d0bc1a261fa6d098d267fe4f1a163"
+      },
+      "inputs": {
+        "check-legs@1": "190a25d3e9c22c3a73d0b24a98b33d64fe06a1016485a1f791487265a2fe446c",
+        "meter@1": "4bfb71b0eac9a6804c030854eddba59173ccae1adeb320f9a7f1e9f7df775c09"
+      },
+      "pin": "result@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "conditions": "Across prescribed inputs",
+        "id": "result",
+        "kind": "evidence",
+        "observed": "Matches",
+        "outcome": "pass",
+        "sources": [
+          "native/pairs.txt"
+        ],
+        "subjects": [
+          "meter@1"
+        ],
+        "test": "check-legs@1",
+        "title": "Both legs correct"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/scale/000000001.json": {
+      "digest": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1",
+      "hashes": {},
+      "inputs": {
+        "read@1": "ef4815f5ec29d1bbd6b2e87c70521365313b4a0d1b9e295181da0a3dfd82e7d9"
+      },
+      "pin": "scale@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "conditions": "Across prescribed inputs",
+        "criterion": "Mapping matches",
+        "id": "scale",
+        "kind": "function",
+        "origin": "Fixture",
+        "title": "Scale the input",
+        "uses": [
+          "read@1"
+        ],
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/select/000000001.json": {
+      "digest": "08d95e22e481573096f615408591d37ffb428ed57a8315c060a4b27d41480669",
+      "hashes": {},
+      "inputs": {
+        "divider@1": "564807720491f371f8da457c520e57f9d8a6f84e55a0c56a8247efbd93628c79"
+      },
+      "pin": "select@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "assessment": {
+          "existing": "No attenuation",
+          "simpler": "A single resistor does not set the ratio",
+          "without": "Input exceeds range"
+        },
+        "choice": "divider@1",
+        "id": "select",
+        "kind": "decision",
+        "options": [
+          "divider@1"
+        ],
+        "reason": "It is unloaded",
+        "title": "Select divider"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/standard/000000001.json": {
+      "digest": "2e502eeed0cd6813c8330f7b26e6d5d4e027c97babe12be3be7edce6f20e0ea0",
+      "hashes": {},
+      "inputs": {},
+      "pin": "standard@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "currency": "EUR",
+        "id": "standard",
+        "kind": "part",
+        "origin": "Estimate",
+        "sku": "FILM",
+        "title": "Film resistor",
+        "unit_cost": "0.03"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/upper/000000001.json": {
+      "digest": "4a088ecdd7965226f1e4e5f8661b8d8a7f8fdef9c5291ee0a27d9740db09aaba",
+      "hashes": {},
+      "inputs": {
+        "bound@1": "1a59fd263f8a9b7e8bc80742697a610897ed6d08598e3c63b05c6651b8b4e24c",
+        "scale@1": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1"
+      },
+      "pin": "upper@1",
+      "previous": null,
+      "reviewer": "Fixture",
+      "spec": {
+        "basis": "bound@1",
+        "conditions": "Across prescribed inputs",
+        "coupled": [
+          "R2"
+        ],
+        "critical": true,
+        "id": "upper",
+        "kind": "position",
+        "limits": {
+          "max": 10100,
+          "min": 9900
+        },
+        "ref": "R1",
+        "title": "Upper leg",
+        "unit": "ohm",
+        "uses": [
+          "scale@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "native/estimate.txt": "0.495 to 0.505",
+    "native/net.json": "{\"components\":{\"R1\":{\"fields\":{\"Tolerance\":\"1%\"},\"value\":\"10k\",\"pins\":{\"1\":\"IN\",\"2\":\"TAP\"}},\"R2\":{\"fields\":{\"Tolerance\":\"1%\"},\"value\":\"10k\",\"pins\":{\"1\":\"TAP\",\"2\":\"GND\"}}}}",
+    "native/pairs.txt": "Matches"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": {
+      "bom": "board@1",
+      "configuration": "kit@1",
+      "estimated": false,
+      "installed_cost": {
+        "EUR": "0.06"
+      },
+      "lines": [
+        {
+          "details": {
+            "basis": "bound@1",
+            "conditions": "Across prescribed inputs",
+            "coupled": [
+              "R2"
+            ],
+            "critical": true,
+            "fields": {
+              "Tolerance": "1%"
+            },
+            "id": "upper",
+            "kind": "position",
+            "limits": {
+              "max": 10100,
+              "min": 9900
+            },
+            "pin": "upper@1",
+            "pins": {
+              "1": "IN",
+              "2": "TAP"
+            },
+            "ref": "R1",
+            "schematic": "meter@1",
+            "title": "Upper leg",
+            "tolerance": "1%",
+            "unit": "ohm",
+            "uses": [
+              "scale@1"
+            ],
+            "value": "10k"
+          },
+          "item": "standard@1",
+          "origin": "Estimate",
+          "path": "both/R1",
+          "position": "meter@1:R1",
+          "quantity": 1,
+          "role": "Upper leg",
+          "sku": "FILM",
+          "source": "board@1"
+        },
+        {
+          "details": {
+            "basis": "bound@1",
+            "conditions": "Across prescribed inputs",
+            "critical": true,
+            "fields": {
+              "Tolerance": "1%"
+            },
+            "id": "lower",
+            "kind": "position",
+            "limits": {
+              "max": 10100,
+              "min": 9900
+            },
+            "pin": "lower@1",
+            "pins": {
+              "1": "TAP",
+              "2": "GND"
+            },
+            "ref": "R2",
+            "schematic": "meter@1",
+            "title": "Lower leg",
+            "tolerance": "1%",
+            "unit": "ohm",
+            "uses": [
+              "scale@1"
+            ],
+            "value": "10k"
+          },
+          "item": "standard@1",
+          "origin": "Estimate",
+          "path": "both/R2",
+          "position": "meter@1:R2",
+          "quantity": 1,
+          "role": "Lower leg",
+          "sku": "FILM",
+          "source": "board@1"
+        }
+      ],
+      "native_omissions": [],
+      "omissions": [],
+      "purchase_cost": {
+        "EUR": "0.06"
+      },
+      "stock": null,
+      "totals": [
+        {
+          "currency": "EUR",
+          "installed": 2,
+          "item": "standard@1",
+          "on_hand": null,
+          "origin": "Estimate",
+          "pack": 1,
+          "sku": "FILM",
+          "to_buy": 2,
+          "unit_cost": "0.03"
+        }
+      ],
+      "unpriced": [],
+      "variant": null
+    },
+    "commit": "acc3b60e449b00b92a44d2d6a7b030cb609f9ef9",
+    "configuration": "kit@1",
+    "digest": "468b8a2c0cd03bdcea7f1190827fcba6a1742f95e4533511474d2b93eece96d2",
+    "format": 9,
+    "matrix": [
+      {
+        "criterion": "Mapping matches",
+        "fit_subjects": [],
+        "passes": [
+          "result@1"
+        ],
+        "requirement": "read@1",
+        "title": "Provide a ratio",
+        "verification": "inspection"
+      },
+      {
+        "criterion": "Mapping matches",
+        "fit_subjects": [],
+        "passes": [
+          "result@1"
+        ],
+        "requirement": "scale@1",
+        "title": "Scale the input",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "native/estimate.txt": "01e28d979f560d6b49c7cc0f162b20d2bdb29140",
+      "native/net.json": "9e4de667ee3bf732a3ad26bbd199db9dcccd475c",
+      "native/pairs.txt": "ff84d34dcc0e8f258678322d99421ab3d83b083e"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "da6b99ea1fedbaa027868f7a1f73033c8682f566",
+    "project_path": ".",
+    "records": {
+      "board@1": "6ffece7d4ab04d60de793714120b29df4cb2c107b10d27055585f5dfa9415bda",
+      "bound@1": "1a59fd263f8a9b7e8bc80742697a610897ed6d08598e3c63b05c6651b8b4e24c",
+      "check-legs@1": "190a25d3e9c22c3a73d0b24a98b33d64fe06a1016485a1f791487265a2fe446c",
+      "divider@1": "564807720491f371f8da457c520e57f9d8a6f84e55a0c56a8247efbd93628c79",
+      "kit@1": "c154f903a311a7e71581d93474d1e2fbe6be335e0ed24da097221655536c33ba",
+      "lower@1": "8c3d5f128e310d2f3d5841fa0131ff169fb7c9c0622f9283370eb7316bea0859",
+      "meter@1": "4bfb71b0eac9a6804c030854eddba59173ccae1adeb320f9a7f1e9f7df775c09",
+      "read@1": "ef4815f5ec29d1bbd6b2e87c70521365313b4a0d1b9e295181da0a3dfd82e7d9",
+      "result@1": "4f4ec6a58d3a50cecafdef20d2610bd480ac660bf149ee091225cb2afa67bd7e",
+      "scale@1": "a3dec8e5df9a14ac5524a84b0bb173d63db0fba15437da670d014df381bf93a1",
+      "select@1": "08d95e22e481573096f615408591d37ffb428ed57a8315c060a4b27d41480669",
+      "standard@1": "2e502eeed0cd6813c8330f7b26e6d5d4e027c97babe12be3be7edce6f20e0ea0",
+      "upper@1": "4a088ecdd7965226f1e4e5f8661b8d8a7f8fdef9c5291ee0a27d9740db09aaba"
+    },
+    "retests": [],
+    "reviews": {
+      "board@1": "Fixture",
+      "bound@1": "Fixture",
+      "check-legs@1": "Fixture",
+      "divider@1": "Fixture",
+      "kit@1": "Fixture",
+      "lower@1": "Fixture",
+      "meter@1": "Fixture",
+      "read@1": "Fixture",
+      "result@1": "Fixture",
+      "scale@1": "Fixture",
+      "select@1": "Fixture",
+      "standard@1": "Fixture",
+      "upper@1": "Fixture"
+    }
+  }
+}

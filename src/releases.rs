@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 9;
+const FORMAT: u64 = 10;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -58,7 +58,10 @@ fn manifest(
         has_bom |= store.specs[pin]["kind"] == "bom";
     }
     let mut bom = if has_bom {
-        crate::bill(store, config, None, None, None, false)?
+        let mut graph = Graph::new(store, Some(config))?;
+        // Older bills recorded only the declared direction of a coupling.
+        graph.historical_format = (format < FORMAT).then_some(format);
+        crate::bill_for(&graph, config, None, None, None, false, None)?
     } else {
         Value::Null
     };

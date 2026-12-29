@@ -303,6 +303,41 @@ fn group_can_inherit_two_different_roles_and_one_limit() {
 }
 
 #[test]
+fn a_native_role_can_have_a_separately_revisioned_peer_on_one_sheet() {
+    let p = divider();
+    p.save(
+        "upper",
+        "position",
+        "Input leg",
+        json!({
+            "ref":"R1","uses":["scale@1"],"coupled":["R2"]
+        }),
+    );
+    let sheet = schematic(&p);
+    p.save(
+        "input",
+        "schematic",
+        "Reader",
+        merge(sheet.clone(), json!({"uses":["divider@1","upper@1"]})),
+    );
+    p.save("other", "schematic", "Independent copy", sheet);
+    let impact = p.ok(&["impact", "input:R2"]);
+    assert_eq!(nodes(&impact), BTreeSet::from(["input@1", "upper@1"]));
+    let lower = &p.ok(&["why", "input:R2"])["position"];
+    assert_eq!(lower["coupled"], json!(["R1"]));
+    assert_eq!(lower["title"], "Divider low side");
+    assert_eq!(
+        nodes(&p.ok(&["impact", "other:R2"])),
+        BTreeSet::from(["other@1"])
+    );
+    assert!(
+        p.ok(&["why", "other:R2"])["position"]
+            .get("coupled")
+            .is_none()
+    );
+}
+
+#[test]
 fn conflicting_native_and_authored_tolerance_is_rejected_at_save() {
     let p = divider();
     let spec = merge(

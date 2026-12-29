@@ -165,7 +165,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 9);
+    assert_eq!(current["format"], 10);
     assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
@@ -233,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 9);
+    assert_eq!(current["format"], 10);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -377,7 +377,7 @@ fn a_derived_constraint_does_not_make_an_interface_an_implementation() {
     );
     p.commit("Check the reading on a sensor");
     let corrected = p.ok(&["release", "tested", "unit@2"]);
-    assert_eq!(corrected["format"], 9);
+    assert_eq!(corrected["format"], 10);
     assert_eq!(p.ok(&["verify", "tested"]), corrected);
     assert_eq!(p.fail(&["verify", "original"], 1)["data"], *release);
 }
@@ -414,6 +414,51 @@ fn a_shared_calculation_does_not_make_two_devices_one_test_subject() {
         }
     }
     p.ok(&["release", "qualified", "tested@1"]);
+}
+
+#[test]
+fn coupling_declared_once_is_visible_from_either_leg_without_rewriting_a_bill() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-9.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/old.json", release.to_string());
+    let lower = &release["bom"]["lines"][1];
+    assert_eq!(lower["position"], "meter@1:R2");
+    assert!(lower["details"].get("coupled").is_none());
+    assert_eq!(p.ok(&["verify", "old"]), *release);
+    assert_eq!(p.ok(&["bom", "--release", "old"]), release["bom"]);
+    assert!(p.edit("lower").get("coupled").is_none());
+
+    let bill = p.ok(&["bom", "kit"]);
+    for (i, key, peer) in [(0, "meter:R1", "R2"), (1, "meter:R2", "R1")] {
+        let why = p.ok(&["why", key, "--config", "kit"]);
+        let fit = p.ok(&[
+            "fit",
+            key,
+            "--nominal",
+            "10000",
+            "--unit",
+            "ohm",
+            "--tolerance",
+            "1%",
+        ]);
+        assert_eq!(why["position"]["coupled"], json!([peer]));
+        assert_eq!(fit["coupled"], json!([peer]));
+        assert_eq!(bill["lines"][i]["details"]["coupled"], json!([peer]));
+        let query = p.ok(&["impact", key, "--config", "kit"]);
+        let affected = nodes(&query);
+        assert!(affected.contains("upper@1") && affected.contains("lower@1"));
+    }
+
+    let updated = p.ok(&["release", "both", "kit@1"]);
+    assert_eq!(updated["format"], 10);
+    assert_eq!(
+        updated["bom"]["lines"][1]["details"]["coupled"],
+        json!(["R1"])
+    );
+    assert_eq!(p.ok(&["verify", "both"]), updated);
+    assert_eq!(p.ok(&["verify", "old"]), *release);
 }
 
 #[test]

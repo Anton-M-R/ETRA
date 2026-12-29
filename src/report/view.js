@@ -26,6 +26,10 @@ for (const line of bill?.lines || []) {
     add(placements,line.position,line);
   }
 }
+const locations = new Map();
+for (const [key,role] of positions) {
+  if (role.pin!==role.schematic) add(locations,role.pin,key);
+}
 function el(tag, cls, ...children) {
   const node = document.createElement(tag);
   if (cls) node.className = cls;
@@ -97,6 +101,23 @@ function walk(seeds,backwards=false) {
     for (const edge of (backwards?consumers:inputs).get(next)||[]) stack.push(backwards?edge.from:edge.to);
   }
   return seen;
+}
+function impact(key) {
+  const role=positions.get(key);
+  const pins=walk([role?.pin||key],true);
+  // A coupled position can be an independent revision. Include its consumers
+  // without turning the link into a directed dependency or a cycle.
+  const peers=new Set();
+  function include(r) {
+    for(const ref of r.coupled||[]) {
+      const peer=positions.get(r.schematic+":"+ref);
+      if(peer && peer.pin!==peer.schematic) peers.add(peer.pin);
+    }
+  }
+  if(role) include(role);
+  for(const pin of pins) for(const place of locations.get(pin)||[]) include(positions.get(place));
+  for(const p of walk(peers,true)) pins.add(p);
+  return pins;
 }
 function selectedReasons(key) {
   const refs = placements.get(key) || [];
@@ -294,19 +315,20 @@ function inspect(key,push=true,open=true) {
   const results=check.matrix.filter(row=>upstream.has(row.requirement) || row.passes.includes(key) || row.rejected?.some(x=>x.pin===key));
   const rows=placements.get(key);
   const offer=offers.get(key);
-  const affected=walk([r?.pin||key],true);
+  const affected=impact(key);
   affected.delete(r?.pin||key);
   const direct=[...new Set((consumers.get(r?.pin||key)||[]).map(e=>e.from))];
-  const impact=[...affected].filter(p=>!direct.includes(p));
+  const further=[...affected].filter(p=>!direct.includes(p));
   const sourcePins=r ? [r.pin!==owner?r.pin:r.basis,owner].filter(Boolean) : (inputs.get(key)||[]).map(e=>e.to);
   const omitted=[...(review?.omissions||[]),...(review?.native_omissions||[])].find(x=>x.position===key);
-  const positionsHere=kind==="schematic" ? [...positions].filter(([,v])=>v.schematic===key).map(([p])=>p) : [];
+  const positionsHere=kind==="schematic" ? [...positions].filter(([,v])=>v.schematic===key).map(([p])=>p) : locations.get(key)||[];
   function section(content) { if(content) trace.append(content); }
   if (omitted) section(div("hint",omission(omitted)));
   section(r ? roleFacts(key,r) : detailsFor(n));
   if(offer) section(div("metrics",note("Installed",amount(offer.installed)),note("Unit price",unitCost(offer))));
   const shared=kind==="part" && rows?.some(line=>line.role && !line.position && !line.design);
   const designs=kind==="part" && !shared ? (rows||[]).map(l=>l.design||l.details?.schematic).filter(Boolean)
+    : kind==="position" && !r ? positionsHere.map(p=>positions.get(p).schematic)
     : ["position","interface","mechanical","software","schematic","pcb"].includes(kind) ? [owner] : [];
   const scope=kind==="interface" ? walk(designs,true) : designs.length ? new Set(designs) : null;
   if (rows) section(facts("Placements",chunk(rows,placement,4)));
@@ -317,7 +339,7 @@ function inspect(key,push=true,open=true) {
   section(links("Positions",positionsHere));
   section(links("Direct inputs",sourcePins));
   section(links("Used by",direct));
-  section(links("Further impact",impact));
+  section(links("Further impact",further));
   if(open) {
     if(narrow.matches && !sheet.open) sheet.showModal();
     if(!narrow.matches && trace.getBoundingClientRect().top>innerHeight-100) trace.scrollIntoView();
