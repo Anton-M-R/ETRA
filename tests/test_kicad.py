@@ -3,7 +3,7 @@
 import unittest
 from pathlib import Path
 
-from engtrace.kicad import positions
+from test_cli import Project
 
 EXPORT = Path(__file__).parent.parent / "examples/kicad/sense_divider.xml"
 
@@ -24,11 +24,15 @@ MINIMAL = b"""<?xml version="1.0" encoding="UTF-8"?>
 """
 
 
-class Positions(unittest.TestCase):
+class Positions(Project):
+    def positions(self, data, code=0):
+        (self.root / "sample.xml").write_bytes(data)
+        return self.run_cli("kicad", "sample.xml", code=code)["data"]
+
     def test_real_export(self):
         resistor = "Resistor_SMD:R_0603_1608Metric"
         self.assertEqual(
-            positions(EXPORT.read_bytes()),
+            self.positions(EXPORT.read_bytes()),
             {
                 "C1": {
                     "ref": "C1",
@@ -77,7 +81,7 @@ class Positions(unittest.TestCase):
 
     def test_optional_parts(self):
         self.assertEqual(
-            positions(MINIMAL),
+            self.positions(MINIMAL),
             {
                 "R1": {
                     "ref": "R1",
@@ -119,8 +123,7 @@ class Positions(unittest.TestCase):
         for label, raw in cases.items():
             with self.subTest(label):
                 self.assertNotEqual(raw, MINIMAL)
-                with self.assertRaises(ValueError):
-                    positions(raw)
+                self.assertIsNone(self.positions(raw, code=2))
 
 
 if __name__ == "__main__":

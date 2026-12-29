@@ -1,6 +1,7 @@
 """Public CLI contracts in disposable engineering projects."""
 
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -13,7 +14,12 @@ class Project(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.command = [sys.executable, "-m", "engtrace", "--root", str(self.root)]
+        command = (
+            [os.environ["ENGTRACE_BIN"]]
+            if "ENGTRACE_BIN" in os.environ
+            else [sys.executable, "-m", "engtrace"]
+        )
+        self.command = [*command, "--root", str(self.root)]
 
     def run_cli(self, *args, spec=None, code=0):
         proc = subprocess.run(

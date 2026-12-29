@@ -1,0 +1,341 @@
+{
+  "edit": {
+    "base": "timing@1",
+    "id": "timing",
+    "kind": "interface",
+    "read": {
+      "path": "design/datum.json"
+    },
+    "title": "Review timing δ",
+    "uses": [
+      "sample@1"
+    ]
+  },
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "Tilt stand"
+    },
+    ".engtrace/records/accept/000000001.json": {
+      "digest": "1eac7e099c210a8b03677a5bf47444360e01f891762d27b9833f98d584f66e66",
+      "hashes": {},
+      "inputs": {
+        "sample@1": "ffac1ce896e66bd63542bac1acf1e442de4cb461c4b460bdda697a8b0b12e53a"
+      },
+      "pin": "accept@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "conditions": "Host",
+        "id": "accept",
+        "kind": "test",
+        "method": "Exercise a sample",
+        "mode": "native",
+        "title": "Inspect output",
+        "uses": [
+          "sample@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/fixture/000000001.json": {
+      "digest": "e5035ebb82c43b79c87c7e19a73ecb1c41d822cab5c8dbd248ccf449a1bcf2d9",
+      "hashes": {},
+      "inputs": {},
+      "pin": "fixture@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "currency": "EUR",
+        "id": "fixture",
+        "kind": "part",
+        "origin": "Planning example",
+        "sku": "BLOCK",
+        "title": "Board support",
+        "unit_cost": "1.20"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "402085c1ad971cc6d0fec823a060e44b180e71fdb1d0dbcaf200c601034e9642",
+      "hashes": {},
+      "inputs": {
+        "obs@1": "12a3edc38552498fa8ea163253865196535469ea9fd2a6b5e52a37159d830574",
+        "parts@1": "9cf811f190c900dcc2ca570e5aac567da9259cec0f200ef3f69fbfec8b250556"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "evidence": [
+          "obs@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "parts@1"
+        ],
+        "title": "Bench",
+        "variant": "bench"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/obs/000000001.json": {
+      "digest": "12a3edc38552498fa8ea163253865196535469ea9fd2a6b5e52a37159d830574",
+      "hashes": {
+        "design/output.txt": "89e8214ef271f04f489e3444f29ecaff34963ccda6f72c5b7588e8401160ef12"
+      },
+      "inputs": {
+        "accept@1": "1eac7e099c210a8b03677a5bf47444360e01f891762d27b9833f98d584f66e66",
+        "sensor@1": "d4ee2f777f11eeda9c44ee178dc315f3fb2c4fbdce63205b222a94ce7726299b"
+      },
+      "pin": "obs@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "conditions": "Host",
+        "id": "obs",
+        "kind": "evidence",
+        "observed": "One sample",
+        "outcome": "pass",
+        "sources": [
+          "design/output.txt"
+        ],
+        "subjects": [
+          "sensor@1"
+        ],
+        "test": "accept@1",
+        "title": "Host test"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/parts/000000001.json": {
+      "digest": "9cf811f190c900dcc2ca570e5aac567da9259cec0f200ef3f69fbfec8b250556",
+      "hashes": {},
+      "inputs": {
+        "fixture@1": "e5035ebb82c43b79c87c7e19a73ecb1c41d822cab5c8dbd248ccf449a1bcf2d9",
+        "sensor@1": "d4ee2f777f11eeda9c44ee178dc315f3fb2c4fbdce63205b222a94ce7726299b"
+      },
+      "pin": "parts@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "id": "parts",
+        "kind": "bom",
+        "lines": [
+          {
+            "item": "fixture@1",
+            "qty": 2,
+            "role": "Hold the board",
+            "slot": "end"
+          }
+        ],
+        "title": "Supports",
+        "uses": [
+          "sensor@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sample/000000001.json": {
+      "digest": "ffac1ce896e66bd63542bac1acf1e442de4cb461c4b460bdda697a8b0b12e53a",
+      "hashes": {},
+      "inputs": {},
+      "pin": "sample@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "conditions": "Host",
+        "criterion": "Round to the nearest unit",
+        "id": "sample",
+        "kind": "need",
+        "origin": "Lab note",
+        "title": "Read a sample",
+        "verification": "native"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sensor/000000001.json": {
+      "digest": "d4ee2f777f11eeda9c44ee178dc315f3fb2c4fbdce63205b222a94ce7726299b",
+      "hashes": {
+        "design/sensor.c": "ead4b794a158f5ccdd6225a8892dbfdf893ac6f73387267cda067f733e4afc06"
+      },
+      "inputs": {
+        "timing@1": "2892814a4e4feca62af690463f8d8c4b0f1e094044b3d4d89c10018ccd72f740"
+      },
+      "pin": "sensor@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "spec": {
+        "id": "sensor",
+        "kind": "software",
+        "sources": [
+          "design/sensor.c"
+        ],
+        "title": "Read input",
+        "uses": [
+          "timing@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/timing/000000001.json": {
+      "digest": "2892814a4e4feca62af690463f8d8c4b0f1e094044b3d4d89c10018ccd72f740",
+      "hashes": {
+        "design/datum.json": "d68f8c1ba590435f699ccb79e4f5f68c35185c2460ec61029d4c387126aaff1e"
+      },
+      "inputs": {
+        "sample@1": "ffac1ce896e66bd63542bac1acf1e442de4cb461c4b460bdda697a8b0b12e53a"
+      },
+      "pin": "timing@1",
+      "previous": null,
+      "reviewer": "bench-team",
+      "snapshot": {
+        "datum": "Edge µs",
+        "parameters": {
+          "delay": {
+            "unit": "s",
+            "value": 2e-06
+          }
+        }
+      },
+      "spec": {
+        "id": "timing",
+        "kind": "interface",
+        "read": {
+          "path": "design/datum.json"
+        },
+        "title": "Delay δ",
+        "uses": [
+          "sample@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/datum.json": "{\"parameters\":{\"delay\":{\"unit\":\"s\",\"value\":2e-06}},\"datum\":\"Edge µs\"}\n",
+    "design/output.txt": "Expected value observed\n",
+    "design/sensor.c": "int sample(void) {return 1;}\n"
+  },
+  "next": {
+    "digest": "2354c1d582910823dd97c8d3316ca7b4f37606b5a6a6de2c5e81d5d7b0e5b4b7",
+    "hashes": {
+      "design/datum.json": "d68f8c1ba590435f699ccb79e4f5f68c35185c2460ec61029d4c387126aaff1e"
+    },
+    "inputs": {
+      "sample@1": "ffac1ce896e66bd63542bac1acf1e442de4cb461c4b460bdda697a8b0b12e53a"
+    },
+    "pin": "timing@2",
+    "previous": "2892814a4e4feca62af690463f8d8c4b0f1e094044b3d4d89c10018ccd72f740",
+    "reviewer": null,
+    "snapshot": {
+      "datum": "Edge µs",
+      "parameters": {
+        "delay": {
+          "unit": "s",
+          "value": 2e-06
+        }
+      }
+    },
+    "spec": {
+      "id": "timing",
+      "kind": "interface",
+      "read": {
+        "path": "design/datum.json"
+      },
+      "title": "Review timing δ",
+      "uses": [
+        "sample@1"
+      ]
+    },
+    "state": "draft"
+  },
+  "release": {
+    "bom": {
+      "bom": "parts@1",
+      "configuration": "kit@1",
+      "estimated": false,
+      "installed_cost": {
+        "EUR": "2.40"
+      },
+      "lines": [
+        {
+          "alternatives": [],
+          "item": "fixture@1",
+          "origin": "Planning example",
+          "path": "end",
+          "quantity": 2,
+          "role": "Hold the board",
+          "sku": "BLOCK",
+          "source": "parts@1"
+        }
+      ],
+      "omissions": [],
+      "purchase_cost": {
+        "EUR": "2.40"
+      },
+      "stock": null,
+      "totals": [
+        {
+          "currency": "EUR",
+          "installed": 2,
+          "item": "fixture@1",
+          "on_hand": null,
+          "origin": "Planning example",
+          "pack": 1,
+          "sku": "BLOCK",
+          "to_buy": 2,
+          "unit_cost": "1.20"
+        }
+      ],
+      "unpriced": [],
+      "variant": "bench"
+    },
+    "commit": "89b69b80ddbd8648ed5684121d87d95deec7a149",
+    "configuration": "kit@1",
+    "digest": "1ac6493981ff15eaa71cabd13abf689aaf3ff069877e8896fb2c6ffb06cd8dcd",
+    "format": 1,
+    "matrix": [
+      {
+        "criterion": "Round to the nearest unit",
+        "fit_subjects": [],
+        "passes": [
+          "obs@1"
+        ],
+        "requirement": "sample@1",
+        "title": "Read a sample",
+        "verification": "native"
+      }
+    ],
+    "name": "original",
+    "native": {
+      "design/datum.json": "1d838ff37ea5fbe705af65762abafb66a63d923a",
+      "design/output.txt": "2f6de6d477d03cb3ec9e3563cb8cf783b37b73c8",
+      "design/sensor.c": "86869a9a87f67c8dd7a8bfc05682d0bf83436d88"
+    },
+    "physical_verification": false,
+    "policy": "9e84150ecea93090f7921cac3d38b5545ed15e06",
+    "records": {
+      "accept@1": "1eac7e099c210a8b03677a5bf47444360e01f891762d27b9833f98d584f66e66",
+      "fixture@1": "e5035ebb82c43b79c87c7e19a73ecb1c41d822cab5c8dbd248ccf449a1bcf2d9",
+      "kit@1": "402085c1ad971cc6d0fec823a060e44b180e71fdb1d0dbcaf200c601034e9642",
+      "obs@1": "12a3edc38552498fa8ea163253865196535469ea9fd2a6b5e52a37159d830574",
+      "parts@1": "9cf811f190c900dcc2ca570e5aac567da9259cec0f200ef3f69fbfec8b250556",
+      "sample@1": "ffac1ce896e66bd63542bac1acf1e442de4cb461c4b460bdda697a8b0b12e53a",
+      "sensor@1": "d4ee2f777f11eeda9c44ee178dc315f3fb2c4fbdce63205b222a94ce7726299b",
+      "timing@1": "2892814a4e4feca62af690463f8d8c4b0f1e094044b3d4d89c10018ccd72f740"
+    },
+    "reviews": {
+      "accept@1": "bench-team",
+      "fixture@1": "bench-team",
+      "kit@1": "bench-team",
+      "obs@1": "bench-team",
+      "parts@1": "bench-team",
+      "sample@1": "bench-team",
+      "sensor@1": "bench-team",
+      "timing@1": "bench-team"
+    }
+  }
+}
