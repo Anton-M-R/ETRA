@@ -19,3 +19,13 @@ jobs:
       - run: python -m unittest discover -s tests -v
       - run: python -m pip install .
       - run: cd "$RUNNER_TEMP" && engtrace --help
+
+  rust:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
