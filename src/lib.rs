@@ -12,6 +12,7 @@ pub mod json;
 pub mod kicad;
 pub mod materials;
 pub mod model;
+pub mod repin;
 pub mod repository;
 pub mod sources;
 pub mod store;

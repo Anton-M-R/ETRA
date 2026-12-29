@@ -213,6 +213,19 @@ impl Event {
 
     fn details(&mut self, data: &Value) {
         match text(&self.row, "operation") {
+            "repin" => {
+                let drafts = crate::fields::items(data, "drafts");
+                self.row["pins"] = json!(
+                    drafts
+                        .iter()
+                        .take(MAX_ITEMS)
+                        .map(|r| &r["pin"])
+                        .collect::<Vec<_>>()
+                );
+                if drafts.len() > MAX_ITEMS {
+                    self.row["truncated"] = json!(true);
+                }
+            }
             "approve" | "retire" => {
                 let records = data["records"].as_object().unwrap();
                 self.row["pins"] = json!(records.keys().take(MAX_ITEMS).collect::<Vec<_>>());

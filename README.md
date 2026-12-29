@@ -60,6 +60,8 @@ engtrace bom --release bench
 
 Edit the pitch in `mechanical/interface.json`. Run `engtrace check --config kit` again. The fit and both mechanical designs need review. The electrical design has no dependency on that dimension. The old release still verifies from Git.
 
+For a complete change in a fresh example, [try a smaller hole](docs/fit-change.md). Use `repin` to draft several consumers at once. Keep the failed trial and check the revised fit.
+
 For a separate firmware project, run `python3 examples/create.py firmware DESTINATION` from the clone. The example uses a host C compiler to check all 4,096 input codes. Add `--native` to compile a Cortex-M0 object with Clang. It does not flash a device.
 
 For native checks on the reader, add `--native` when you create it. Install build123d in the active Python environment and put [KiCad 10](examples/kicad/README.md) on your PATH. The checks compare a new export, run scoped ERC, DRC and schematic parity checks, and compare STEP solids with their generator. The board uses synthetic pad geometry. The example allows missing footprint library warnings. It is not a fabrication design.

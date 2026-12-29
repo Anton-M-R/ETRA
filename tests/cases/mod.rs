@@ -11,6 +11,7 @@ mod parallel;
 mod protocol;
 mod purpose;
 mod release;
+mod repin;
 mod retests;
 mod reviews;
 mod runner;

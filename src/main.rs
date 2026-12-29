@@ -91,6 +91,18 @@ enum Action {
     Show { key: String },
     /// Read the editable fields and the expected base for the next save.
     Edit { key: String },
+    /// Draft new revisions of the named consumers in dependency order.
+    Repin {
+        /// Move an exact input to a later revision of the same ID. Repeat as needed.
+        #[arg(long, required = true, value_name = "ID@OLD=ID@NEW")]
+        replace: Vec<String>,
+        /// Current consumer pins. Review decisions, compatibility and evidence separately.
+        #[arg(required = true, value_name = "ID@REV")]
+        pins: Vec<String>,
+        /// Show every proposed replacement without writing any records.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Show all revisions of an ID.
     History { key: String },
     /// Compare two exact revisions of an ID.
@@ -182,6 +194,7 @@ impl Action {
         Some(match self {
             Self::Init { .. } => "init",
             Self::Save { dry_run: false, .. } => "save",
+            Self::Repin { dry_run: false, .. } => "repin",
             Self::Approve { dry_run: false, .. } => "approve",
             Self::Retire { dry_run: false, .. } => "retire",
             Self::Run(_) => "run",
@@ -252,6 +265,11 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             dry_run,
         } => store.review(pins, store::Review::Retire(reason), *dry_run)?,
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
+        Action::Repin {
+            replace,
+            pins,
+            dry_run,
+        } => engtrace::repin::repin(store, replace, pins, *dry_run)?,
         Action::Edit { key } => {
             let pin = store.resolve(key)?;
             let mut spec = store.records[&pin]["spec"].clone();

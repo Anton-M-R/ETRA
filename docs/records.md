@@ -27,6 +27,8 @@ Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix
 2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
 3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
 
+For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
+
 An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digits, hyphens or underscores. Links require exact pins such as `carrier@1`. A bare ID in an ordinary read means the latest revision, which may be a draft. Under `--config` it means the unique selected revision. `show` returns a saved record. `history` returns all revisions. `diff` compares two pins of one ID.
 
 Use `engtrace diff trial@1 trial@2` to see the changed fields of a repeated test. Each change has a `before` and an `after` value. Keys such as `execution:argv` and `execution:stdout_sha256` identify changes to the command and its output. The `source:` prefix identifies a file hash. The comparison follows the effective value when you move a field into a generator.
