@@ -6,7 +6,7 @@ Each revision is a JSON file in `.engtrace/`. Commit these files with the design
 
 ## Install
 
-Use a current stable Rust toolchain and Git. From a clone of this repository, run the following commands.
+Use a current stable Rust toolchain and Git on Linux or macOS. From a clone of this repository, run the following commands.
 
 ```sh
 cargo install --locked --path .
@@ -15,6 +15,12 @@ engtrace schema
 ```
 
 Cargo installs the executable in its bin directory. Put that directory on your PATH. You can also build with `cargo build --release --locked` and copy `target/release/engtrace` to a directory on your PATH. Keep Git available for checks against a base commit, releases and verification.
+
+To install the same revision on another machine, set `REVIEWED_SHA` to the full Git commit ID you reviewed. This command works outside a checkout.
+
+```sh
+cargo install --locked --git https://github.com/Anton-M-R/engineering-trace --rev "$REVIEWED_SHA" engtrace
+```
 
 Follow [a first project without Python](docs/first-project.md) to trace an existing C function, run its tests, release the inputs, revise the design and recover the baseline in a second clone.
 
@@ -64,7 +70,7 @@ Select the paths that matter. Run from the project root or use `engtrace --root 
 
 ```sh
 engtrace init --name fixture --control 'hardware/**' --control 'mechanical/**' --ignore '**/.DS_Store'
-engtrace check
+engtrace check || test "$?" -eq 1
 engtrace schema need
 engtrace save - <<'JSON'
 {"id":"align","kind":"need","title":"Locate the two plates","origin":"Fixture brief"}
@@ -72,7 +78,7 @@ JSON
 engtrace edit align
 ```
 
-Initialization leaves existing work unregistered. The first check reports empty coverage and unowned files. Start with one affected path. Use `save FILE` for JSON or `save -` for standard input. Add `--dry-run` to validate without writing. Use `--reviewed-by NAME` only after review. The default is a draft.
+Initialization leaves existing work unregistered. The first check exits 1 and reports empty coverage and any unowned files. Start with one affected path. Use `save FILE` for JSON or `save -` for standard input. Add `--dry-run` to validate without writing. Use `--reviewed-by NAME` only after review. The default is a draft.
 
 For an update, use the `data` object from `edit`. Keep its `base` field. A competing writer cannot overwrite that revision. Pin each input as `id@revision`. Use `history ID` and `diff ID@1 ID@2` to inspect changes. Commit `.engtrace/` with the native files.
 
@@ -99,6 +105,8 @@ See [integration and recovery](docs/integration.md) for a protected job, increme
 | `engtrace verify first` | Rebuild the manifest from its source commit. A shallow clone may need more history. |
 
 Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means the request succeeded. Exit 1 indicates findings. Exit 2 indicates bad input or an operation that could not complete. Help, version and successful `graph --dot` output are plain text. Use `engtrace --help` for commands and `engtrace schema` for record fields.
+
+Check the exit status even when `data` is present. For example, an earlier release can have a reproducible bill and a failed measurement that still needs attention. Use `engtrace review kit` to inspect the selection. See [repeat tests](docs/records.md#record-evidence) for the use of `--retest` across variants.
 
 ## Inspect a work session
 

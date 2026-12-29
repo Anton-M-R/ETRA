@@ -50,6 +50,8 @@ The following Rust tests use the documented Python examples. They fail if you re
 cargo test --locked --test cli generated_projects -- --ignored
 ```
 
+For changes to the example scripts, you can also run `ruff check examples` and `ruff format --check examples`.
+
 The next two commands require Clang with ARM support and [KiCad 10](../examples/kicad/README.md) with build123d respectively. Put the tools on PATH. Use a Python environment that can import build123d.
 
 ```sh
