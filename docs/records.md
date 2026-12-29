@@ -21,6 +21,8 @@ For example, `why circuit:R1 --config kit` includes the divider calculation. `wh
 
 Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix`, `graph` or `bom` can succeed on an incomplete design. Use the exit status of `check --config` for the gate. Use `graph --config kit --dot` for Graphviz input. The JSON graph is the default.
 
+Read `review kit` to see how each result was recorded. An entry with `recording: run` gives the process exit status. An `attestation` has no recorded run. Check `show RESULT@REV` for one result or `review kit --evidence-details` for all selected observations, arguments, tools and reviewer names. Compare the actual procedure, inputs and observations with the acceptance conditions. A zero exit status alone cannot show that the command tested the design.
+
 ## Make one change
 
 1. Read `engtrace edit ID`. Modify only its `data` object. Keep `base`. Omit `base` for a new ID.

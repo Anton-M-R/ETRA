@@ -140,8 +140,13 @@ enum Action {
         #[arg(long)]
         dot: bool,
     },
-    /// Read decision questions, objectives and assumptions for a configuration.
-    Review { config: String },
+    /// Read decision questions, objectives, assumptions and evidence for a configuration.
+    Review {
+        config: String,
+        /// Include recorded observations, command arguments, tool and reviewer names.
+        #[arg(long)]
+        evidence_details: bool,
+    },
     /// Export the current check and its supporting records as one offline HTML file.
     Report(engtrace::report::Report),
     /// Record an explicit check. Run the program after -- in the project directory.
@@ -335,7 +340,10 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         Action::Graph { key, config, .. } => {
             Graph::new(&store, config.as_deref())?.query("graph", key.as_deref())?
         }
-        Action::Review { config } => Graph::new(&store, Some(config))?.review()?,
+        Action::Review {
+            config,
+            evidence_details,
+        } => Graph::new(&store, Some(config))?.review(*evidence_details)?,
         Action::Report(options) => return options.write(&store),
         Action::Run(run) => {
             // Install process-wide handlers only in the single-command CLI.

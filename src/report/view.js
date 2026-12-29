@@ -152,11 +152,30 @@ function roleFacts(key,r) {
     note("Schematic",traceLink(r.schematic)),r.basis && note("Calculation",traceLink(r.basis)),
     r.coupled?.length>0 && note("Coupled with",div("flex",r.coupled.map(ref=>traceLink(r.schematic+":"+ref,ref)))));
 }
+function recording(result) {
+  return result.recording==="run" ? "Command run · exit "+result.exit : "Attestation · no recorded run";
+}
 function detailsFor(n) {
   const fields={criterion:"Acceptance",conditions:"Conditions",verification:"Method",method:"Procedure",
     origin:"Origin",reason:"Rationale",goal:"Goal",constraints:"Constraints",reopen:"Revisit when",
     datum:"Datum",envelope:"Envelope",open:"Open questions",sku:"SKU"};
   const detail=el("dl","",Object.entries(fields).map(([k,title])=>note(title,n[k])));
+  const result=n.kind==="evidence" && review?.evidence.find(r=>r.pin===n.pin);
+  if (result) {
+    detail.append(note("Recording",recording(result)),
+      note("Test",div("flex",traceLink(result.test),badge(result.mode))),
+      note("Procedure",result.method),
+      note("Subjects",div("flex",result.subjects.map(p=>traceLink(p)))));
+    if (review.evidence_details) {
+      detail.append(note("Observed",mono(result.observed)),
+        note("Reviewed by",result.reviewer || "Unreviewed"));
+      if(result.uncertainty) detail.append(note("Uncertainty",result.uncertainty));
+      if(result.argv) detail.append(note("Tool",result.tool),note("Command arguments",mono(JSON.stringify(result.argv))));
+    } else {
+      detail.append(note("Saved details",div("",mono("engtrace show "+n.pin),
+        small("Or export with --evidence-details. Check for sensitive text before sharing."))));
+    }
+  }
   if (n.parameters) {
     detail.append(facts("Controlling dimensions",Object.entries(n.parameters).map(([key,v])=>
       div("pair",key,mono(v.value+(v.tolerance!=null?" ± "+v.tolerance:"")+" "+v.unit)))));
@@ -321,6 +340,7 @@ function showReview() {
   if(configuration) {
     list("Verification",check.matrix,matrixRow,true);
     if (!check.matrix.length) root.append(div("hint","This selection has no verification rows."));
+    list("Recorded results",review.evidence,r=>entry(r.pin,r.pin+" · "+r.outcome+" · "+recording(r)));
     list("Decisions",review.decisions,decision,true);
     list("Requirements and assumptions",review.requirements,link);
     list("Design objectives",review.objectives,link);
@@ -514,12 +534,14 @@ for(const dialog of document.querySelectorAll("dialog")) {
 const snapshot=document.body.dataset.snapshot;
 const refresh=["engtrace report",configuration,check.base && "--base "+check.base,
   check.mode==="incremental" && "--incremental",bill?.stock && "--stock "+bill.stock,
-  bill?.built && "--built "+bill.built.pin,activity && "--activity","--output report.html"];
+  bill?.built && "--built "+bill.built.pin,activity && "--activity",review?.evidence_details && "--evidence-details",
+  "--output report.html"];
 $("#stamp").textContent=snapshot.slice(0,10);
 $("#digest").textContent=snapshot;
 $("#command").textContent=refresh.filter(Boolean).join(" ");
 $("#refresh-note").textContent=(configuration?"The command keeps the exact revision. Use the ID without @revision for the latest selection. ":"")+
-  (activity?"Activity includes local outcomes and issue codes.":"Add --activity for recent local outcomes and issue codes.");
+  (activity?"Activity includes local outcomes and issue codes.":"Add --activity for recent local outcomes and issue codes.")+
+  (review?.evidence_details?" This file can contain command arguments, observations and reviewer names.":"");
 $("#refresh").onclick=()=>$("#help").showModal();
 
 const pass=!diagnostics.length;

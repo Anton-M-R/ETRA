@@ -89,6 +89,10 @@ fn a_new_register_and_partial_adoption_are_inspectable_without_a_selection() {
 fn a_report_never_echoes_local_output_or_turns_project_text_into_markup() {
     let p = Project::new();
     let mut config = software(&p);
+    p.write(
+        "check.sh",
+        "echo PRIVATE_OBSERVATION;echo PRIVATE_STDERR >&2",
+    );
     p.ok(&[
         "--actor",
         "private-person",
@@ -107,8 +111,7 @@ fn a_report_never_echoes_local_output_or_turns_project_text_into_markup() {
         "PRIVATE_REVIEWER",
         "--",
         "sh",
-        "-c",
-        "echo PRIVATE_OBSERVATION;echo PRIVATE_STDERR >&2",
+        "check.sh",
     ]);
     config["evidence"] = json!(["executed@1"]);
     let hostile = r#"</script><img src=x onerror=alert(1)>&"#;
@@ -165,6 +168,57 @@ fn a_report_never_echoes_local_output_or_turns_project_text_into_markup() {
     assert_eq!(events[2]["codes"], json!(["skipped"]));
     assert!(events.iter().all(|e| e.as_object().unwrap().len() == 5));
     assert_eq!(data["activity"]["issues"][0]["status"], "unknown");
+    let summary = p.ok(&["review", "unit"]);
+    assert_eq!(data["review"], summary);
+    let result = &summary["evidence"][0];
+    assert_eq!(result["pin"], "executed@1");
+    assert_eq!(result["recording"], "run");
+    assert_eq!(result["mode"], "native");
+    assert_eq!(result["exit"], 0);
+    assert_eq!(result["subjects"], json!(["firmware@1"]));
+
+    p.ok(&[&command[..], &["--activity", "--evidence-details"]].concat());
+    let full = payload(&dest);
+    assert_eq!(
+        full["review"],
+        p.ok(&["review", "unit", "--evidence-details"])
+    );
+    let run = &full["review"]["evidence"][0];
+    assert_eq!(run["observed"], "PRIVATE_OBSERVATION");
+    assert_eq!(run["reviewer"], "PRIVATE_REVIEWER");
+    assert_eq!(run["tool"], "PRIVATE_TOOL");
+    assert_eq!(
+        run["argv"],
+        p.ok(&["show", "executed"])["execution"]["argv"]
+    );
+    assert_eq!(data["activity"], full["activity"]);
+    assert!(!full.to_string().contains("private-person"));
+    assert!(!full.to_string().contains("PRIVATE_STDERR"));
+    assert!(!full.to_string().contains("no-such-test-tool"));
+    assert!(!full.to_string().contains("stderr_sha256"));
+    let html = fs::read_to_string(&dest).unwrap();
+    assert!(!html.contains(hostile));
+
+    // A linked result can carry observations without an executable command.
+    p.revise("unit", json!({"evidence":["run@1"]}));
+    p.ok(&[&command[..], &["--evidence-details"]].concat());
+    let saved = payload(&dest);
+    let evidence = saved["review"]["evidence"].as_array().unwrap();
+    assert_eq!(evidence.len(), 1);
+    assert_eq!(evidence[0]["recording"], "attestation");
+    assert_eq!(evidence[0]["test"], "digits@1");
+    assert_eq!(evidence[0]["observed"], "8/8 correct");
+    assert!(evidence[0].get("argv").is_none());
+    assert!(evidence[0].get("exit").is_none());
+    p.fail(
+        &[
+            "report",
+            "--output",
+            dest.to_str().unwrap(),
+            "--evidence-details",
+        ],
+        2,
+    );
 }
 
 #[test]

@@ -542,7 +542,34 @@ impl<'a> Graph<'a> {
             .collect()
     }
 
-    pub fn review(&self) -> Result<Value> {
+    fn evidence_review(&self, pin: &str, details: bool) -> Value {
+        let record = &self.store.records[pin];
+        let spec = self.spec(pin);
+        let test = self.spec(text(spec, "test"));
+        let mut row = json!({
+            "pin":pin,"state":record["state"],"test":spec["test"],"subjects":spec["subjects"],
+            "mode":test["mode"],"method":test["method"],"conditions":spec["conditions"],
+            "outcome":spec["outcome"],"recording":"attestation"
+        });
+        if let Some(run) = record.get("execution") {
+            row["recording"] = json!("run");
+            row["exit"] = run["exit"].clone();
+            if details {
+                row["tool"] = run["tool"].clone();
+                row["argv"] = run["argv"].clone();
+            }
+        }
+        if details {
+            row["reviewer"] = record["reviewer"].clone();
+            row["observed"] = spec["observed"].clone();
+            if let Some(uncertainty) = spec.get("uncertainty") {
+                row["uncertainty"] = uncertainty.clone();
+            }
+        }
+        row
+    }
+
+    pub fn review(&self, evidence_details: bool) -> Result<Value> {
         let config = self
             .config
             .as_ref()
@@ -567,8 +594,14 @@ impl<'a> Graph<'a> {
             .filter(|p| self.spec(p).get("goal").is_some())
             .map(|p| self.node(p))
             .collect();
+        let evidence: Vec<_> = pins
+            .iter()
+            .filter(|p| self.spec(p)["kind"] == "evidence")
+            .map(|p| self.evidence_review(p, evidence_details))
+            .collect();
         Ok(
             json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),
+                  "evidence":evidence,"evidence_details":evidence_details,
                   "unallocated":unallocated, "export_reviews":self.export_reviews(pins),
                   "native_omissions":crate::bom::native_omissions(self, &design),
                   "omissions":crate::bom::review_omissions(self, &design, selection["variant"].as_str()),

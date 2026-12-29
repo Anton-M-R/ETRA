@@ -14,6 +14,8 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 **Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection.
 
+Open **Recorded results** to distinguish a command run from an attestation. For a private review, add `--evidence-details` to the export. This includes the saved observations, uncertainties, command arguments, tool and reviewer names. Compare the command and observations with the procedure. A successful process can run the wrong check. A linked report can describe different conditions.
+
 Select a decision to see the chosen proposal, alternatives and rationale. Check the answers about removal, existing work and simpler designs. An unanswered question on a selected decision blocks release. A human must judge the answers.
 
 **BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals. Select a position to inspect its purpose, nets, limits and evidence by requirement. Select a part to see its placements.
@@ -30,4 +32,4 @@ Choose **Snapshot** for the SHA-256 ID of the embedded data and a command that k
 
 For an adoption review, omit the configuration. Use `engtrace report --base HEAD --incremental --output ../coverage.html` to list unchanged legacy gaps separately. For a configuration review, `--base COMMIT` checks history and policy against a trusted commit. The report neither runs tests nor creates a baseline. Use `release` and `verify` for the committed design.
 
-Keep the HTML outside controlled paths and Git metadata. Use a new filename or an existing report. Treat the entire file as project data. It can contain design details, prices, review notes, source paths and build identities. The activity summary omits actors, command arguments and private output. Review the file before sharing it. Open only HTML from a source you trust.
+Keep the HTML outside controlled paths and Git metadata. Use a new filename or an existing report. Treat the entire file as project data. It can contain design details, prices, review notes, source paths and build identities. The activity summary omits actors, command arguments and private output. The separate `--evidence-details` option reads the versioned records, including any text saved with `--capture-stdout`. It never adds local activity logs. Review the file before sharing it. Open only HTML from a source you trust.

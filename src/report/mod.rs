@@ -36,6 +36,9 @@ pub struct Report {
     /// Include recent local check outcomes. Exclude actors, commands and output.
     #[arg(long)]
     activity: bool,
+    /// Include recorded observations, command arguments, tool and reviewer names.
+    #[arg(long, requires = "config")]
+    evidence_details: bool,
 }
 
 const MARKER: &str = "<!doctype html>\n<!-- Engineering Trace report -->\n";
@@ -206,7 +209,7 @@ impl Report {
         let mut bill_error = Value::Null;
         let mut review = Value::Null;
         if let Some(pin) = &graph.config {
-            review = graph.review()?;
+            review = graph.review(self.evidence_details)?;
             let requested = self.stock.is_some() || self.built.is_some();
             if requested || graph.active.iter().any(|p| graph.spec(p)["kind"] == "bom") {
                 match bill_for(
@@ -240,7 +243,7 @@ impl Report {
         let (snapshot, html) = document(&model)?;
         write_file(&path, existing, &html)?;
         let data = json!({"path":self.output,"configuration":graph.config,"mode":check["mode"],
-            "snapshot":snapshot,"records":graph.active.len(),"activity":self.activity,
+            "snapshot":snapshot,"records":graph.active.len(),"activity":self.activity,"evidence_details":self.evidence_details,
             "needs_review":items(&check,"needs_review").len(),"findings":diagnostics.len()});
         Ok((data, diagnostics))
     }
