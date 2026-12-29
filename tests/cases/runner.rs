@@ -312,3 +312,71 @@ fn cancelling_a_run_stops_its_children_and_records_only_an_interruption() {
     assert_eq!(issues["findings"][0]["status"], "unknown");
     assert_eq!(issues["findings"][0]["code"], "interrupted");
 }
+
+#[test]
+fn a_different_command_cannot_clear_a_failed_run_under_the_same_test_pin() {
+    let p = line();
+    p.fail(&[RUN, &["--", "sh", "-c", "exit 4"]].concat(), 1);
+    p.ok(&[RUN, &["--base", "observed@1", "--", "sh", "-c", "true"]].concat());
+    p.save(
+        "target",
+        "configuration",
+        "Host",
+        json!({
+            "variant":"one","roots":["app@1"],"evidence":["observed@2"]
+        }),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+
+    p.write("review.log", "The source appears correct");
+    p.revise(
+        "observed",
+        json!({"sources":["review.log"],"observed":"Looks correct"}),
+    );
+    p.revise("target", json!({"evidence":["observed@3"]}));
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+
+    p.write("design/check.sh", "grep -q 'return 1' design/line.c\n");
+    p.revise(
+        "select",
+        json!({"method":"Check output in source","sources":["design/check.sh"]}),
+    );
+    p.ok(&[
+        "run",
+        "--test",
+        "select@2",
+        "--subject",
+        "app@1",
+        "--id",
+        "observed",
+        "--tool",
+        "POSIX sh",
+        "--reviewed-by",
+        "operator",
+        "--base",
+        "observed@3",
+        "--",
+        "sh",
+        "design/check.sh",
+    ]);
+    p.revise("target", json!({"evidence":["observed@4"]}));
+    p.ok(CHECK);
+}
+
+#[test]
+fn replacing_a_direct_check_script_does_not_repeat_the_old_procedure() {
+    let p = line();
+    p.write("check.sh", "exit 4\n");
+    p.fail(&[RUN, &["--", "sh", "check.sh"]].concat(), 1);
+    p.write("check.sh", "true\n");
+    p.ok(&[RUN, &["--base", "observed@1", "--", "sh", "check.sh"]].concat());
+    p.save(
+        "target",
+        "configuration",
+        "Host",
+        json!({
+            "variant":"one","roots":["app@1"],"evidence":["observed@2"]
+        }),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("conflicting-evidence"));
+}

@@ -454,3 +454,64 @@ fn a_draft_pass_cannot_clear_a_failed_repeat_until_review() {
     let release = p.ok(&["release", "settled", "unit@1"]);
     assert_eq!(p.ok(&["verify", "settled"]), release);
 }
+
+#[test]
+fn reusing_a_result_id_does_not_replace_a_failed_measurement_with_a_different_test() {
+    let p = configured(json!({}));
+    p.git(&["init", "-q"]);
+    let procedure = json!({"uses":["read@1"],"mode":"measurement",
+        "conditions":"Cold start","method":"Observe all eight output levels on the bench"});
+    p.save("bench", "test", "Check the outputs", procedure.clone());
+    p.save(
+        "steady",
+        "test",
+        "Steady state",
+        merge(
+            procedure,
+            json!({"conditions":"After warm-up","method":"Read steady levels"}),
+        ),
+    );
+    p.write("design/reset.log", "Incorrect at startup");
+    p.save("reset","evidence","Bench result",json!({"test":"bench@1","subjects":["firmware@1"],
+        "observed":"7/8","conditions":"Cold start","outcome":"fail","sources":["design/reset.log"]}));
+    p.write("design/reset.log", "Stable after warm-up");
+    p.revise(
+        "reset",
+        json!({"test":"steady@1","observed":"8/8","conditions":"After warm-up","outcome":"pass"}),
+    );
+    p.commit("Record a different measurement with the same result ID");
+    let failed = p.fail(&["release", "warm", "unit@1"], 1);
+    assert!(codes(&failed).contains("conflicting-evidence"));
+
+    p.revise(
+        "bench",
+        json!({"mode":"calculation","method":"Calculate the output"}),
+    );
+    p.write("design/reset.log", "Ideal code gives all levels");
+    p.revise("reset", json!({"test":"bench@2","conditions":"Cold start"}));
+    let blocked = p.fail(CHECK, 1);
+    let issue = blocked["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|d| d["code"] == "conflicting-evidence")
+        .unwrap();
+    assert_eq!(issue["pin"], "reset@1");
+    assert_eq!(issue["test"], "bench@1");
+    assert!(issue["message"].as_str().unwrap().contains("reset"));
+    assert_eq!(blocked["data"]["matrix"][0]["passes"], json!([]));
+
+    p.revise(
+        "bench",
+        json!({"mode":"measurement","method":"Read levels after power-on"}),
+    );
+    p.write(
+        "design/reset.log",
+        "All levels measured correctly at startup",
+    );
+    p.revise("reset", json!({"test":"bench@3"}));
+    p.commit("Review the repeated startup measurement");
+    p.ok(CHECK);
+    let release = p.ok(&["release", "cold", "unit@1"]);
+    assert_eq!(p.ok(&["verify", "cold"]), release);
+}

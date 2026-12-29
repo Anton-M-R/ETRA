@@ -18,6 +18,28 @@ pub(crate) struct Adverse {
     pub retest: Option<String>,
 }
 
+/// A test may be revised to correct its method. With an unchanged procedure,
+/// replacing a failed command or its directly bound driver is a different check.
+fn repeats_procedure(store: &Store, failed: &str, later: &str) -> bool {
+    let before = text(&store.specs[failed], "test");
+    let after = text(&store.specs[later], "test");
+    let original = &store.specs[before];
+    let repeat = &store.specs[after];
+    if original["id"] != repeat["id"]
+        || original["mode"] != repeat["mode"]
+        || revision(after) < revision(before)
+    {
+        return false;
+    }
+    let a = &store.records[failed];
+    let b = &store.records[later];
+    a.get("execution").is_none()
+        || (b.get("execution").is_some()
+            && (after != before
+                || (a["execution"]["argv"] == b["execution"]["argv"]
+                    && a["hashes"] == b["hashes"])))
+}
+
 /// A failure follows the affected work forward, including reissued assemblies.
 /// A trial of a later draft does not disqualify an earlier selection.
 pub(crate) fn adverse(
@@ -60,6 +82,7 @@ pub(crate) fn adverse(
                 let repeat = &store.specs[*new];
                 revision(new) > revision(pin)
                     && repeat["outcome"] == "pass"
+                    && repeats_procedure(store, pin, new)
                     && names(repeat, "subjects").all(|p| design.contains(p))
                     && names(result, "subjects")
                         .all(|old| names(repeat, "subjects").any(|p| id(p) == id(old)))
@@ -155,10 +178,15 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
                     .any(|target| targets.contains(target))
             })
             .collect();
-        out.push(
-            json!({"code":"conflicting-evidence","pin":pin,"conflicts":conflicting,
-            "message":"Resolve the non-passing result for this work"}),
-        );
+        let failed = graph.spec(pin);
+        let id = text(failed, "id");
+        let test = text(failed, "test");
+        let mode = text(graph.spec(test), "mode");
+        out.push(json!({
+            "code":"conflicting-evidence", "pin":pin, "conflicts":conflicting,
+            "test":test, "targets":targets,
+            "message":format!("Repeat {test} in {mode} mode on the current subjects. Review the pass under result ID {id}. Revise the test for a changed command.")
+        }));
         review.extend(conflicting.into_iter().map(String::from));
     }
 }
