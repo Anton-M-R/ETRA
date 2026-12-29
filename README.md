@@ -10,7 +10,8 @@ In the example reader, the cover and carrier share a mounting interface. Repeat 
 
 <p>
   <picture>
-    <source media="(max-width: 700px)" srcset="docs/reader-fit-mobile.png">
+    <source media="(max-width: 575px), (min-width: 768px) and (max-width: 899px)" srcset="docs/reader-fit-mobile.png">
+    <source media="(max-width: 1199px)" srcset="docs/reader-fit-tablet.png">
     <img src="docs/reader-fit.png" alt="The report flags fit-run@1 for the posts and cover after the mounting dimensions change. The electrical check ratio-run@1 still passes.">
   </picture>
 </p>
@@ -59,16 +60,22 @@ engtrace matrix kit@1
 Start the agent in the fresh reader directory with access to `engtrace`. Give it this read-only task.
 
 ```text
-Review kit@1 before we change the
-cover holes from 3.6 to 3.4 mm.
-Use engtrace why, impact and matrix.
-Start at mechanical/interface.json.
-Name the affected designs and the
-clearance limit. Which results can
-we keep? Which tests must we repeat?
+Review kit@1. We plan to
+reduce the cover holes
+from 3.6 to 3.4 mm.
+
+Use engtrace why, impact
+and matrix. Start with
+mechanical/interface.json.
+
+Name the affected parts
+and the clearance limit.
+Which results still apply?
+Which tests need a rerun?
 Cite exact revision IDs.
-Do not edit files, run project code
-or approve changes.
+
+Do not edit or approve.
+Do not run project code.
 ```
 
 Adapt the [instructions for AGENTS.md](docs/agent-guidance.md) to your project. Run `engtrace schema` to list record kinds and `engtrace schema interface` for the [fields and link targets](docs/records.md).
