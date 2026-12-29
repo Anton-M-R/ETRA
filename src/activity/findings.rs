@@ -110,6 +110,7 @@ fn status(
 pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> Vec<Value> {
     let mut latest = BTreeMap::new();
     let mut rows = Vec::new();
+    let mut passes = 0;
     for row in events.iter().rev() {
         if !matches!(
             text(row, "operation"),
@@ -118,10 +119,16 @@ pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> V
             continue;
         }
         let key = comparison_target(row);
-        if matches!(text(row, "outcome"), "pass" | "fail" | "ok") {
-            latest.entry(key).or_insert(row);
+        let is_check = matches!(text(row, "operation"), "check" | "verify");
+        if is_check && row["outcome"] == "pass" {
+            passes += 1;
         }
-        let last = latest.get(&key).copied().unwrap_or(row);
+        if matches!(text(row, "outcome"), "pass" | "fail" | "ok") {
+            // A matching pass might have left the shorter successful-check history.
+            let incomplete = is_check && passes >= super::disk::MAX_PER_GROUP;
+            latest.entry(key).or_insert((row, incomplete));
+        }
+        let (last, incomplete) = latest.get(&key).copied().unwrap_or((row, false));
         let unfinished = (row["outcome"] == "started").then(|| json!({"code":"unfinished"}));
         for issue in items(row, "diagnostics")
             .iter()
@@ -131,6 +138,7 @@ pub(super) fn list(events: &[Value], store: Option<&Store>, invalid: usize) -> V
         {
             let (state, reason) = match status(row, last, issue, store) {
                 ("resolved", _) if invalid > 0 => ("unknown", "damaged-history"),
+                ("open", _) if incomplete => ("unknown", "retention-limit"),
                 other => other,
             };
             let mut item = issue.clone();

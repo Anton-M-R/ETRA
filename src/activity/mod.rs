@@ -289,6 +289,7 @@ impl Event {
         }
         self.row["diagnostics"] = json!(rows);
         let group = match text(&self.row, "operation") {
+            "check" | "verify" if outcome != "pass" => "finding",
             "check" | "verify" => "check",
             "run" => "run",
             _ => "change",

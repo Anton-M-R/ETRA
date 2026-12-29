@@ -143,10 +143,15 @@ impl Query {
         {
             return Err(Error::invalid("--since must precede --until"));
         }
-        let (status, mut rows, invalid) = Location::at(root).read();
-        let retained = rows.len();
+        let history = Location::at(root).read();
+        let mut rows = history.events;
+        let mut data = json!({"project":project_key(root),"recording":history.status,
+            "retained":rows.len(),"invalid":history.invalid});
+        if let Some(reason) = history.issue {
+            data["storage_issue"] = json!(reason);
+        }
         if self.findings {
-            rows = super::findings::list(&rows, Store::load(root).ok().as_ref(), invalid);
+            rows = super::findings::list(&rows, Store::load(root).ok().as_ref(), history.invalid);
         }
         rows.retain(|row| self.matches(row, actor));
         if self.summary {
@@ -157,20 +162,20 @@ impl Query {
                 }
                 by_key
             };
-            return Ok(
-                json!({"project":project_key(root),"recording":status,"invalid":invalid,
-                "retained":retained,"matched":rows.len(),"operations":counts("operation"),
-                "outcomes":counts("outcome"),"actors":counts("actor"),
-                "unattributed":rows.iter().filter(|r|r["actor"].is_null()).count()}),
-            );
+            data["matched"] = json!(rows.len());
+            data["operations"] = json!(counts("operation"));
+            data["outcomes"] = json!(counts("outcome"));
+            data["actors"] = json!(counts("actor"));
+            data["unattributed"] = json!(rows.iter().filter(|r| r["actor"].is_null()).count());
+            return Ok(data);
         }
         if self.findings {
             rows = super::findings::group(rows);
         }
         let count = rows.len();
         rows.drain(..count.saturating_sub(self.limit as usize));
-        let mut data = json!({"project":project_key(root),"recording":status,"invalid":invalid,
-            "retained":retained,"matched":count,"limited":rows.len()<count});
+        data["matched"] = json!(count);
+        data["limited"] = json!(rows.len() < count);
         if self.event.is_some() {
             ensure!(!rows.is_empty(), "unknown", "No matching retained event");
             data["record"] = json!(Store::load(root).ok().and_then(|s| detail(&s, &rows[0])));

@@ -8,42 +8,62 @@ use std::path::{Component, Path, PathBuf};
 use time::OffsetDateTime;
 
 const MAX_BYTES: u64 = 96 * 1024;
-const MAX_PER_GROUP: usize = 256;
+pub(super) const MAX_PER_GROUP: usize = 256;
 const KEEP_SECONDS: u64 = 30 * 24 * 3600;
 
 pub(super) fn project_key(root: &Path) -> String {
     digest(root.as_os_str().as_encoded_bytes())
 }
 
-fn directory(root: &Path) -> Option<PathBuf> {
+fn directory(root: &Path) -> Result<PathBuf, &'static str> {
     let base = env::var_os("ENGTRACE_LOG_DIR")
         .map(PathBuf::from)
         .or_else(|| env::var_os("XDG_STATE_HOME").map(PathBuf::from))
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))?;
+        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
+        .ok_or("missing-location")?;
     if !base.is_absolute() || base.components().any(|c| c == Component::ParentDir) {
-        return None;
+        return Err("invalid-path");
     }
-    let path = base.join("engtrace/activity-v1").join(project_key(root));
-    // Resolve existing ancestors before creating anything. An override may be a symlink.
-    let parent = path.ancestors().find(|p| p.exists() || p.is_symlink())?;
-    let real = parent
+    // The chosen base can be an alias. Do not follow links within private state.
+    let parent = base
+        .ancestors()
+        .find(|p| p.exists() || p.is_symlink())
+        .ok_or("invalid-path")?;
+    if !parent.is_dir() {
+        return Err("not-directory");
+    }
+    let mut real = parent
         .canonicalize()
-        .ok()?
-        .join(path.strip_prefix(parent).ok()?);
+        .map_err(|_| "invalid-path")?
+        .join(base.strip_prefix(parent).unwrap());
+    for part in ["engtrace", "activity-v1", &project_key(root)] {
+        real.push(part);
+        if real.is_symlink() {
+            return Err("unsafe-link");
+        }
+    }
     if real.starts_with(root)
         || real
             .ancestors()
             .any(|p| p.join(".git").exists() || p.join(".engtrace/project.json").is_file())
     {
-        return None;
+        return Err("inside-project");
     }
-    Some(real)
+    Ok(real)
 }
 
 pub(super) enum Location {
     Off,
-    Unavailable,
+    Unavailable(&'static str),
     Local(PathBuf),
+}
+
+#[derive(Default)]
+pub(super) struct History {
+    pub status: &'static str,
+    pub issue: Option<&'static str>,
+    pub events: Vec<Value>,
+    pub invalid: usize,
 }
 
 impl Location {
@@ -52,8 +72,8 @@ impl Location {
             return Self::Off;
         }
         match directory(root) {
-            Some(dir) => Self::Local(dir),
-            None => Self::Unavailable,
+            Ok(dir) => Self::Local(dir),
+            Err(reason) => Self::Unavailable(reason),
         }
     }
 
@@ -92,36 +112,65 @@ impl Location {
         Ok(())
     }
 
-    pub fn read(&self) -> (&'static str, Vec<Value>, usize) {
-        let Self::Local(dir) = self else {
-            return (
-                if matches!(self, Self::Off) {
-                    "disabled"
-                } else {
-                    "unavailable"
-                },
-                vec![],
-                0,
-            );
+    pub fn read(&self) -> History {
+        let empty = |status, issue| History {
+            status,
+            issue,
+            ..History::default()
         };
-        let Ok(paths) = prune(dir, OffsetDateTime::now_utc()) else {
-            return ("unavailable", vec![], 0);
+        let dir = match self {
+            Self::Off => return empty("disabled", None),
+            Self::Unavailable(issue) => return empty("unavailable", Some(*issue)),
+            Self::Local(dir) => dir,
         };
-        let mut rows = Vec::new();
-        let mut invalid = 0;
+        let now = OffsetDateTime::now_utc();
+        expire_inactive(dir, now);
+        let paths = match prune(dir, now) {
+            Ok(paths) => paths,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return empty("not-started", None),
+            Err(_) => return empty("unavailable", Some("unreadable")),
+        };
+        let mut history = if dir.metadata().is_ok_and(|m| m.permissions().readonly()) {
+            empty("unavailable", Some("read-only"))
+        } else {
+            empty("enabled", None)
+        };
         for path in paths {
             if let Some(data) = read_event(&path) {
-                rows.push(data);
+                history.events.push(data);
             } else if path.exists() {
-                invalid += 1;
+                history.invalid += 1;
             }
         }
-        let status = if dir.metadata().is_ok_and(|m| m.permissions().readonly()) {
-            "unavailable"
-        } else {
-            "enabled"
-        };
-        (status, rows, invalid)
+        history
+    }
+}
+
+// A removed worktree may never receive another command. Only inspect sibling
+// log directories that have been idle for the full retention interval.
+fn expire_inactive(dir: &Path, now: OffsetDateTime) {
+    let Ok(siblings) = fs::read_dir(dir.parent().unwrap()) else {
+        return;
+    };
+    for entry in siblings.flatten() {
+        let name = entry.file_name();
+        if name.len() != 64
+            || !name.as_encoded_bytes().iter().all(u8::is_ascii_hexdigit)
+            || entry.path() == dir
+        {
+            continue;
+        }
+        let Ok(meta) = entry.metadata() else { continue };
+        if meta.is_dir()
+            && meta
+                .modified()
+                .and_then(|t| t.elapsed().map_err(io::Error::other))
+                .is_ok_and(|elapsed| elapsed.as_secs() > KEEP_SECONDS)
+            && !entry.path().join(".git").exists()
+            && !entry.path().join(".engtrace").exists()
+        {
+            let _ = prune(&entry.path(), now);
+        }
     }
 }
 
@@ -141,14 +190,17 @@ fn read_event(path: &Path) -> Option<Value> {
 
 fn prune(dir: &Path, now: OffsetDateTime) -> io::Result<Vec<PathBuf>> {
     let mut entries = Vec::new();
-    let mut counts = [0usize; 3];
+    let mut counts = [0usize; 4];
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name.starts_with(".pending-") {
+        if name
+            .strip_prefix(".pending-")
+            .is_some_and(|s| s.len() == 12 && s.bytes().all(|c| c.is_ascii_alphanumeric()))
+        {
             if entry
                 .metadata()
                 .and_then(|m| m.modified())
@@ -165,6 +217,7 @@ fn prune(dir: &Path, now: OffsetDateTime) -> io::Result<Vec<PathBuf>> {
             "run.json" => 0,
             "check.json" => 1,
             "change.json" => 2,
+            "finding.json" => 3,
             _ => continue,
         };
         let Some((stamp, random)) = id.split_once('-') else {

@@ -783,3 +783,94 @@ fn unknown_filters_are_usage_errors_and_an_invalid_actor_is_visible_without_its_
     p.ok(&["check"]);
     assert_eq!(status(&p, "check", "empty")["status"], "resolved");
 }
+
+#[test]
+fn passing_checks_do_not_displace_failures_and_only_retained_reruns_get_credit() {
+    let p = Project::new();
+    let config = software(&p);
+    p.save("unit", "configuration", "Reader", config);
+    p.write("design/extra.c", "unregistered");
+    p.fail(&["check", "--config", "unit"], 1);
+    p.fail(&["check", "--config", "unit"], 1);
+    p.fail(&["check"], 1);
+    fs::remove_file(p.root.join("design/extra.c")).unwrap();
+    for _ in 0..258 {
+        p.ok(&["check"]);
+    }
+    let findings = p.ok(&["activity", "--findings", "--operation", "check"]);
+    let issues = findings["findings"].as_array().unwrap();
+    assert_eq!(issues.len(), 2);
+    assert_eq!(issues[0]["configuration"], "unit@1");
+    assert_eq!(issues[0]["status"], "unknown");
+    assert_eq!(issues[0]["reason"], "retention-limit");
+    assert_eq!(issues[0]["occurrences"], 2);
+    assert_eq!(issues[1]["status"], "resolved");
+    let summary = p.ok(&["activity", "--operation", "check", "--summary"]);
+    assert_eq!(summary["outcomes"], json!({"fail":3,"pass":256}));
+}
+
+#[test]
+fn an_unused_log_is_distinct_from_a_blocked_location() {
+    let p = Project::new();
+    assert_eq!(p.ok(&["activity"])["recording"], "not-started");
+    assert!(!p.logs().exists());
+    p.init();
+    for (path, reason) in [
+        (p.root.join("state"), "inside-project"),
+        (p.write("ordinary.txt", "plain file"), "not-directory"),
+        (PathBuf::from("relative"), "invalid-path"),
+    ] {
+        let mut cmd = p.command();
+        cmd.env("ENGTRACE_LOG_DIR", path)
+            .args(["activity", "--summary"]);
+        let data = &reply(&mut cmd, None, 0)["data"];
+        assert_eq!(data["recording"], "unavailable");
+        assert_eq!(data["storage_issue"], reason);
+    }
+}
+
+#[test]
+fn an_activity_query_expires_abandoned_history_without_following_symlinks() {
+    use std::{os::unix::fs::symlink, time::SystemTime};
+    let p = Project::new();
+    let other = Project::new();
+    p.init();
+    let mut cmd = other.command();
+    cmd.env("ENGTRACE_LOG_DIR", p.logs()).args([
+        "init",
+        "--name",
+        "Prior project",
+        "--control",
+        "design/**",
+    ]);
+    reply(&mut cmd, None, 0);
+    let mut cmd = other.command();
+    cmd.env("ENGTRACE_LOG_DIR", p.logs()).arg("activity");
+    let prior = reply(&mut cmd, None, 0)["data"].take();
+    let base = p.logs().join("engtrace/activity-v1");
+    let abandoned = base.join(prior["project"].as_str().unwrap());
+    let name = events(&prior)[0]["id"].as_str().unwrap();
+    let expired = format!("00000000000000000001{}.json", &name[20..]);
+    fs::rename(
+        abandoned.join(format!("{name}.json")),
+        abandoned.join(&expired),
+    )
+    .unwrap();
+    fs::write(abandoned.join("notes"), "retain").unwrap();
+    fs::File::open(&abandoned)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    let outside = p.write(&expired, "outside");
+    symlink(&p.root, base.join("f".repeat(64))).unwrap();
+    fs::File::open(&p.root)
+        .unwrap()
+        .set_modified(SystemTime::UNIX_EPOCH)
+        .unwrap();
+    drop(other);
+    let report = p.ok(&["activity"]);
+    assert_eq!(report["retained"], 1);
+    assert!(!abandoned.join(expired).exists());
+    assert!(abandoned.join("notes").exists());
+    assert!(outside.exists());
+}
