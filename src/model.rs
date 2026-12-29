@@ -85,8 +85,14 @@ const KINDS: &[(&str, &[&str], &[&str])] = &[
     ),
     (
         "configuration",
-        &["decisions", "evidence", "compatibility", "exclude"],
-        &["roots", "variant"],
+        &[
+            "variant",
+            "decisions",
+            "evidence",
+            "compatibility",
+            "exclude",
+        ],
+        &["roots"],
     ),
     (
         "compatibility",

@@ -109,7 +109,9 @@ impl<'a> Graph<'a> {
         config: Option<String>,
         substitutions: BTreeMap<&str, &Value>,
     ) -> Result<Self> {
-        let variant = config.as_ref().map(|p| text(&store.specs[p], "variant"));
+        let variant = config
+            .as_ref()
+            .and_then(|p| store.specs[p]["variant"].as_str());
         let mut inputs = Edges::new();
         let mut consumers = Edges::new();
         let mut roles = BTreeMap::new();

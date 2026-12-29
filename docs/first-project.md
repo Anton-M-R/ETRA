@@ -50,7 +50,7 @@ JSON
 engtrace save - --reviewed-by Example <<'JSON'
 {
   "id":"host","kind":"test","title":"Exercise the input range",
-  "mode":"native","uses":["display@1"],"conditions":"Host, 12-bit input",
+  "mode":"native","uses":["display@1"],"conditions":"C17 host build, one call per valid code",
   "method":"Compile the actual function and compare every result with integer division",
   "sources":["checks/host.c","checks/host.sh"]
 }
@@ -74,7 +74,7 @@ engtrace approve trial@1 --reviewed-by Example
 engtrace save - --reviewed-by Example <<'JSON'
 {
   "id":"kit","kind":"configuration","title":"Indicator prototype",
-  "variant":"bench","roots":["levels@1"],"evidence":["trial@1"]
+  "roots":["levels@1"],"evidence":["trial@1"]
 }
 JSON
 engtrace matrix kit
@@ -125,7 +125,7 @@ engtrace run --test host@1 --subject levels@2 --id trial --base trial@1 \
 engtrace save - --reviewed-by Example <<'JSON'
 {
   "id":"kit","base":"kit@1","kind":"configuration","title":"Indicator prototype",
-  "variant":"bench","roots":["levels@2"],"evidence":["trial@2"]
+  "roots":["levels@2"],"evidence":["trial@2"]
 }
 JSON
 engtrace check --config kit@2 --base "$base"

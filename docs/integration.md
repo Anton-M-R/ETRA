@@ -55,6 +55,18 @@ engtrace review "$CONFIG_PIN"
 
 The first command checks the whole working register. Apply that gate where the team requires all current work to be consistent. The second selects only the configured dependencies and tests, and checks for related unallocated obligations and conflicting evidence. Both checks inspect project-wide file ownership. A reported draft outside the selection is not an approval. For a project in adoption, use the incremental check in place of these gates and do not release it.
 
+A passing trace can contain attested results, critical omissions and export reminders. Check `review` before release. For example, a team that requires recorded runs for native checks, calculations and simulations can add this step with jq. It also stops for any critical omission or export reminder.
+
+```sh
+engtrace review "$CONFIG_PIN" | jq -e '
+  .ok and (.data.export_reviews == []) and
+  ([.data.omissions[], .data.native_omissions[]] | all(.critical != true)) and
+  (.data.evidence | all(.recording == "run" or .mode == "inspection" or .mode == "measurement"))
+'
+```
+
+This example accepts inspection and measurement reports. A run can still execute the wrong command. Inspect `review "$CONFIG_PIN" --evidence-details` privately before accepting it. Set the policy for imported test reports and intentionally empty positions in the protected job.
+
 The base comparison protects files that existed at that commit, including previous releases and the project policy. A base equal to the candidate cannot detect changes already committed on the candidate. Use a prior trusted revision. A release manifest should also pass `engtrace verify NAME` before publication.
 
 Keep the job definition, executable, base choice and branch rules under independent control. Require review of changes to the policy, evidence, engineering judgments and native checks. Do not run untrusted design scripts in a privileged job. Plain hashes detect edits and disagreements. They are not signatures. A writer who can replace history, invent reviews or change a required job can defeat these controls.

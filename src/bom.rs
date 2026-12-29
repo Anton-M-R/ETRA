@@ -508,8 +508,10 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
     for pin in boms {
         let spec = graph.spec(pin);
         if !offers(spec, variant) {
-            let message = format!("Unknown variant {}", variant.unwrap_or_default());
-            found.push(issue("variant", pin, &message));
+            found.push(
+                json!({"code":"variant","pin":pin,"candidates":spec["variants"],
+                "message":"Select a supported BOM variant in the configuration"}),
+            );
         }
         let rows: Vec<_> = active(spec, variant).collect();
         if rows.is_empty() {
@@ -628,7 +630,7 @@ pub fn placements(graph: &Graph, selected: &BTreeSet<String>, key: &str) -> Valu
     let variant = graph
         .config
         .as_ref()
-        .map(|p| text(graph.spec(p), "variant"));
+        .and_then(|p| graph.spec(p)["variant"].as_str());
     let mut found = Vec::new();
     for pin in selected.iter().filter(|p| graph.spec(p)["kind"] == "bom") {
         for line in active(graph.spec(pin), variant) {

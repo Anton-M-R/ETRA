@@ -165,6 +165,24 @@ fn lot_and_deviation_do_not_rewrite_the_design() {
 }
 
 #[test]
+fn a_bill_with_multiple_populations_still_needs_an_explicit_variant() {
+    let p = fasteners();
+    p.save(
+        "unselected",
+        "configuration",
+        "Trial",
+        json!({"roots":["full@1"]}),
+    );
+    let response = p.fail(&["check", "--config", "unselected"], 1);
+    let finding = rows(&response["diagnostics"])
+        .iter()
+        .find(|r| r["code"] == "variant")
+        .unwrap();
+    assert_eq!(finding["candidates"], json!(["plain", "blue"]));
+    p.fail(&["bom", "unselected"], 2);
+}
+
+#[test]
 fn missing_prices_and_invalid_quantities() {
     let p = fasteners();
     p.save(

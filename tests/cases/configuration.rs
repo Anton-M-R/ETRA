@@ -35,6 +35,20 @@ fn selected_proposal_excludes_other_option_and_tracks_evidence() {
 }
 
 #[test]
+fn firmware_without_variants_does_not_need_a_placeholder_label() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    let mut config = software(&p);
+    config.as_object_mut().unwrap().remove("variant");
+    p.save("unit", "configuration", "Dial reader", config);
+    let schema = p.ok(&["schema", "configuration"]);
+    assert!(strings(&schema["optional"]).contains("variant"));
+    p.commit("The only firmware selection");
+    let release = p.ok(&["release", "standalone", "unit@1"]);
+    assert_eq!(p.ok(&["verify", "standalone"]), release);
+}
+
+#[test]
 fn saving_an_unchanged_reviewed_input_does_not_invalidate_its_consumers() {
     let p = configured(json!({}));
     let before = p.ok(CHECK);

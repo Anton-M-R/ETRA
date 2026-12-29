@@ -53,7 +53,7 @@ pub struct Run {
     /// Stop the process after this time and record no evidence.
     #[arg(long,default_value_t=300,value_name="SECONDS",value_parser=clap::value_parser!(u32).range(1..))]
     timeout: u32,
-    /// Explicit program and arguments. These strings are stored in the register.
+    /// The register stores all arguments. Use relative paths and omit secrets.
     #[arg(last=true,required=true,num_args=1..,value_name="COMMAND")]
     argv: Vec<String>,
 }
