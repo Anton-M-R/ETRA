@@ -4,7 +4,7 @@ use crate::error::{Error, Result, ensure};
 use crate::fields::{fields, object, string, text};
 use crate::graph::{Graph, Pins};
 use crate::json::{encode, read, seal, unseal};
-use crate::model::{identifier, split_pin, validate, validate_links};
+use crate::model::{OBLIGATIONS, identifier, split_pin, validate, validate_links};
 use crate::sources::{self, Policy};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -20,6 +20,20 @@ pub struct Store {
     pub heads: BTreeMap<String, String>,
     pub releases: BTreeMap<String, Value>,
     pub unbound: BTreeSet<String>,
+}
+
+pub enum Review<'a> {
+    Approve(&'a str),
+    Retire(&'a str),
+}
+
+fn can_retire(spec: &Value) -> Result<()> {
+    ensure!(
+        !OBLIGATIONS.contains(&text(spec, "kind")),
+        "invalid",
+        "Account for requirements in the configuration. Use exclude for an inapplicable requirement."
+    );
+    Ok(())
 }
 
 fn publish(path: &Path, record: &Value) -> Result<()> {
@@ -301,7 +315,12 @@ impl Store {
     /// Overlay review metadata after validating the original sealed revision.
     /// The digest still identifies the untouched file, including its initial draft state.
     fn apply_review(&mut self, data: &Value, path: &str) -> Result<()> {
-        let keys = ["digest", "records", "reviewer"];
+        let action = if data.get("retire").is_some() {
+            "retire"
+        } else {
+            "reviewer"
+        };
+        let keys = ["digest", "records", action];
         fields(data, &keys, &keys, "review")?;
         let digest = text(data, "digest");
         ensure!(
@@ -309,7 +328,7 @@ impl Store {
             "modified",
             "Wrong review path: {path}"
         );
-        let reviewer = string(&data["reviewer"], "reviewer")?;
+        let note = string(&data[action], action)?;
         let records = object(&data["records"], "reviewed records")?;
         ensure!(!records.is_empty(), "invalid", "Empty review");
         for (pin, expected) in records {
@@ -322,6 +341,11 @@ impl Store {
                 "pin-content",
                 "The review of {pin} belongs to different content. Reconcile the Git conflict."
             );
+            if action == "retire" {
+                can_retire(&self.specs[pin])?;
+                record["retirement"] = json!({"reason":note,"digest":digest});
+                continue;
+            }
             // Independent reviewers may have attested the same draft on separate branches.
             if record.get("approvals").is_none() {
                 ensure!(
@@ -330,38 +354,58 @@ impl Store {
                     "Expected an original draft: {pin}"
                 );
                 record["state"] = json!("reviewed");
-                record["reviewer"] = json!(reviewer);
+                record["reviewer"] = json!(note);
             }
-            record["approvals"][digest] = json!(reviewer);
+            record["approvals"][digest] = json!(note);
         }
         Ok(())
     }
 
-    pub fn approve(&self, pins: &[String], reviewer: &str, dry_run: bool) -> Result<Value> {
+    pub fn working_heads(&self) -> impl Iterator<Item = &String> + Clone {
+        self.heads
+            .values()
+            .filter(|pin| self.records[*pin].get("retirement").is_none())
+    }
+
+    pub fn review(&self, pins: &[String], action: Review<'_>, dry_run: bool) -> Result<Value> {
+        let (field, note) = match action {
+            Review::Approve(reviewer) => ("reviewer", reviewer),
+            Review::Retire(reason) => ("retire", reason),
+        };
         ensure!(
-            !reviewer.trim().is_empty() && !pins.is_empty(),
+            !note.trim().is_empty() && !pins.is_empty(),
             "invalid",
-            "Name a reviewer and at least one draft"
+            "Specify {field} and at least one pin"
         );
-        let graph = Graph::new(self, None)?;
         let mut records = json!({});
         let mut inputs = Pins::new();
         for pin in pins {
             split_pin(pin)?;
             let record = &self.records[&self.resolve(pin)?];
             ensure!(
-                records.get(pin).is_none() && record["state"] == "draft",
+                records.get(pin).is_none() && record.get("retirement").is_none(),
                 "conflict",
-                "Expected a distinct unreviewed pin: {pin}"
+                "Expected a distinct active pin: {pin}"
             );
             records[pin] = record["digest"].clone();
+            if matches!(action, Review::Retire(_)) {
+                can_retire(&self.specs[pin])?;
+                continue;
+            }
+            ensure!(
+                record["state"] == "draft",
+                "conflict",
+                "Already reviewed: {pin}"
+            );
             inputs.insert(pin.clone());
             if let Some(run) = record["execution"]["inputs"].as_object() {
                 inputs.extend(run.keys().cloned());
             }
         }
-        crate::checks::require_current(&graph, &inputs)?;
-        let event = seal(json!({"reviewer":reviewer,"records":records}));
+        if !inputs.is_empty() {
+            crate::checks::require_current(&Graph::new(self, None)?, &inputs)?;
+        }
+        let event = seal(json!({(field):note,"records":records}));
         if !dry_run {
             publish(&self.root.join(review_path(text(&event, "digest"))), &event)?;
         }

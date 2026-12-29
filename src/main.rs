@@ -66,6 +66,15 @@ enum Action {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Remove unused revisions from the working set. Live references still fail.
+    Retire {
+        #[arg(required = true, value_name = "ID@REV")]
+        pins: Vec<String>,
+        #[arg(long)]
+        reason: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// List current revisions.
     List {
         #[arg(long)]
@@ -197,7 +206,8 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
             };
             store.save(parse(&raw)?, reviewed_by.as_deref(), None, clarification.as_deref(), *dry_run)?
         }
-        Action::Approve { pins, reviewed_by, dry_run } => store.approve(pins, reviewed_by, *dry_run)?,
+        Action::Approve { pins, reviewed_by, dry_run } => store.review(pins, store::Review::Approve(reviewed_by), *dry_run)?,
+        Action::Retire { pins, reason, dry_run } => store.review(pins, store::Review::Retire(reason), *dry_run)?,
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
         Action::Edit { key } => {
             let pin = store.resolve(key)?;

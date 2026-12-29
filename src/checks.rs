@@ -91,6 +91,11 @@ fn sources_current(
 pub(crate) fn require_current(graph: &Graph, pins: &Pins) -> Result<()> {
     for pin in pins {
         ensure!(
+            graph.store.records[pin].get("retirement").is_none(),
+            "retired",
+            "Retired input {pin}"
+        );
+        ensure!(
             graph.latest(pin) == pin,
             "stale",
             "Review superseded input {pin}"
@@ -127,6 +132,9 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
     let spec = graph.spec(pin);
     let kind = text(spec, "kind");
     let record = &graph.store.records[pin];
+    if let Some(retirement) = record.get("retirement") {
+        out.push(issue("retired", pin, text(retirement, "reason")));
+    }
     if !matches!(kind, "need" | "part") && graph.inputs[pin].is_empty() {
         out.push(issue("orphan", pin, "No path to a need"));
     }
@@ -193,7 +201,7 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
     } else {
         Graph::working(store, &mut out)?
     };
-    let heads = store.heads.values().cloned().collect::<Pins>();
+    let heads = store.working_heads().cloned().collect::<Pins>();
     let active = if config.is_none() {
         // A build or stock count describes the past. It must not reactivate retired designs.
         let current = heads

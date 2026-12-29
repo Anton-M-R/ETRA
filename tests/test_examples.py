@@ -85,6 +85,9 @@ class Examples(Project):
         self.assertEqual(passes["mount@1"], ["fit-run@1"])
         self.run_cli("release", "invalid", "kit@1", code=1)
         self.run_cli("verify", "baseline")
+        self.run_cli("retire", "bench-result@1", "--reason", "End the trial")
+        result = self.run_cli("check", "--config", "kit", code=1)
+        self.assertIn("conflicting-evidence", self.codes(result))
 
     def test_dropping_an_entire_branch_cannot_erase_a_reviewed_need(self):
         self.create("reader")

@@ -30,6 +30,12 @@ If two branches both create `id@2`, keep the already integrated revision. Reappl
 
 `engtrace impact ID` considers in-use revisions of that ID. Use `impact ID@2` to inspect one exact revision. Use `impact PATH --config NAME` for the consumers in one selection. Compare `history ID`, `diff ID@1 ID@2` and the native Git diff. Reviewers decide which conclusions still hold. A draft does not supersede a reviewed input. A newer reviewed engineering revision requires attention from its consumers.
 
+## Retire unused work
+
+When an option leaves the working set, use `engtrace retire buffer@1 --reason "The next stage is unloaded"`. Name each exact revision. Use `--dry-run` to inspect the event. Commit the new file in `.engtrace/reviews/`. The original content and prior releases remain available. A new revision can resume the work.
+
+Retirement removes unused heads from the working check. A current consumer that still uses a retired revision gets a `retired` finding. Controlled files still need an owner. Move or remove obsolete files as a separate Git change. A requirement needs an explicit allocation or exclusion. A failed result on selected work still blocks release even after retirement.
+
 ## Run a protected check
 
 The checker does not require repository hooks. Install a trusted build on the runner. Fetch the base and release history. Supply the trusted base commit and expected configuration from the integration system. Use a clean checkout of the candidate. A POSIX job can run this script.

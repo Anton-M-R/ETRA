@@ -208,6 +208,9 @@ class Bill(Project):
         self.assertEqual(
             self.run_cli("bom", "fresh", "--stock", "box")["data"]["totals"][0]["on_hand"], 6
         )
+        self.run_cli("retire", "screw@2", "--reason", "Supplier withdrew the quote")
+        restored = self.run_cli("bom", "kit", "--reprice")["data"]
+        self.assertEqual(restored["totals"][0]["price_basis"], "screw@1")
         self.run_cli(
             "save", "-", "--reviewed-by", "buyer", spec=dict(current, base="screw@2", sku="S-NEW")
         )

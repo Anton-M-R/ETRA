@@ -61,7 +61,7 @@ impl<'a> Graph<'a> {
     pub fn working(store: &'a Store, findings: &mut Vec<Value>) -> Result<Self> {
         let mut substitutions = BTreeMap::new();
         let mut conflicts = Pins::new();
-        let configs = store.heads.values().filter(|p| {
+        let configs = store.working_heads().filter(|p| {
             store.specs[*p]["kind"] == "configuration" && store.records[*p]["state"] == "reviewed"
         });
         for config in configs.clone() {
@@ -169,7 +169,7 @@ impl<'a> Graph<'a> {
         let active = if let Some(pin) = &config {
             walk(&inputs, [pin.as_str()])
         } else {
-            walk(&inputs, store.heads.values().map(String::as_str))
+            walk(&inputs, store.working_heads().map(String::as_str))
         };
         Ok(Self {
             store,
@@ -219,7 +219,7 @@ impl<'a> Graph<'a> {
     }
     pub fn price_basis(&self, pin: &str) -> String {
         let newest = self.newest(pin);
-        if self.same_part(pin, newest) {
+        if self.same_part(pin, newest) && self.store.records[newest].get("retirement").is_none() {
             newest.into()
         } else {
             pin.into()
@@ -263,6 +263,9 @@ impl<'a> Graph<'a> {
     pub fn node(&self, pin: &str) -> Value {
         let spec = self.spec(pin);
         let mut row = json!({"pin":pin,"state":self.store.records[pin]["state"]});
+        if let Some(retirement) = self.store.records[pin].get("retirement") {
+            row["retirement"] = retirement.clone();
+        }
         if let Some(note) = self.store.records[pin].get("clarification") {
             row["clarification"] = note.clone();
         }

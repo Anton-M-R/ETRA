@@ -132,3 +132,35 @@ class DraftReview(Project):
         result = self.run_cli(*self.approve, "trial@1", code=2)
         self.assertIn("stale", self.codes(result))
         self.assertIn("read@1", result["diagnostics"][0]["message"])
+
+    def test_retirement_keeps_history_and_cannot_excuse_an_active_input(self):
+        self.run_cli(*self.approve, *self.pins)
+        commit(self.root)
+        release = self.run_cli("release", "first", "unit@1")["data"]
+        self.run_cli("retire", "read@1", "--reason", "Ignore the need", code=2)
+        self.run_cli("retire", "channel@1", "--reason", "Use the new channel selector")
+        for args in [[], ["--config", "unit"]]:
+            report = self.run_cli("check", *args, code=1)
+            self.assertIn("retired", self.codes(report))
+        self.run_cli("release", "invalid", "unit@1", code=1)
+        self.assertEqual(self.run_cli("verify", "first")["data"], release)
+        self.run_cli("retire", "unit@1", "trial@1", "--reason", "Remove the old fixture")
+        self.assertIn("uncovered", self.codes(self.run_cli("check", code=1)))
+        self.source.unlink()
+        report = self.run_cli("check")["data"]
+        self.assertNotIn("channel@1", report["pins"])
+        self.assertEqual(
+            self.run_cli("show", "channel@1")["data"]["retirement"]["reason"],
+            "Use the new channel selector",
+        )
+        self.assertEqual(self.run_cli("verify", "first")["data"], release)
+
+    def test_unused_alternative_can_leave_the_working_set_without_losing_its_reason(self):
+        save(self, "experimental", "proposal", "Use a jumper", uses=["read@1"], reviewed=False)
+        self.run_cli("retire", "experimental@1", "--reason", "Requires a service visit")
+        self.run_cli(*self.approve, "experimental@1", code=2)
+        self.run_cli("check")
+        edit = self.run_cli("edit", "experimental")["data"]
+        changed = self.run_cli("save", "-", spec=dict(edit, title="Use a removable jumper"))
+        self.assertIn(changed["data"]["pin"], self.run_cli("check")["data"]["pins"])
+        self.assertIn("retirement", self.run_cli("history", "experimental")["data"][0])
