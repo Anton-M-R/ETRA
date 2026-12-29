@@ -110,7 +110,17 @@ fn rebuild(
         archived.unbound.clear();
     }
     let mut graph = Graph::new(&archived, Some(config))?;
-    let paths = files(&archived, tree, &graph.active);
+    let historical = previous
+        .filter(|_| format < 5 && graph.adverse.iter().any(|a| a.retest.is_some()))
+        .map(|release| graph.legacy_pins(config, &release["records"]))
+        .filter(|pins| *pins != graph.active);
+    let mut paths = files(&archived, tree, &graph.active);
+    if let Some(pins) = &historical {
+        // An inferred repeat outside the old selection can refer to an absent
+        // report. Let the evidence check see that gap. Require all frozen files.
+        let required = files(&archived, tree, pins);
+        paths.retain(|p| required.contains(p) || tree.entries.contains_key(p));
+    }
     tree.restore(&mut blobs, temp.path(), paths.iter().map(String::as_str))?;
     let (mut report, mut findings) = check_graph(&graph, vec![])?;
     let mut new_findings = Vec::new();
@@ -119,7 +129,10 @@ fn rebuild(
             .active
             .iter()
             .any(|p| graph.spec(p)["kind"] == "interface");
-    if legacy_fit || findings.iter().any(|d| d["code"] == "conflicting-evidence") {
+    if historical.is_some()
+        || legacy_fit
+        || findings.iter().any(|d| d["code"] == "conflicting-evidence")
+    {
         // Keep new findings blocking, but compare the exact historical matrix.
         // Earlier writers missed shared interfaces behind local requirements.
         graph.legacy_fit = legacy_fit;
@@ -127,7 +140,17 @@ fn rebuild(
             .into_iter()
             .filter(|d| d["code"] == "conflicting-evidence" || (legacy_fit && d["code"] == "fit"))
             .collect();
-        graph.adverse.retain(|a| a.retest.is_some());
+        if let Some(pins) = historical {
+            graph.active = pins;
+            graph
+                .inputs
+                .get_mut(config)
+                .unwrap()
+                .retain(|p| graph.active.contains(p));
+        }
+        graph
+            .adverse
+            .retain(|a| a.retest.as_ref().is_some_and(|p| graph.active.contains(p)));
         (report, findings) = check_graph(&graph, vec![])?;
     }
     // Older releases did not bind each fabricated design to a BOM line.
@@ -145,20 +168,6 @@ fn rebuild(
             }
         }
         return Ok((Value::Null, findings));
-    }
-    if format < 5
-        && let Some(previous) = previous
-        && !items(&report, "retests").is_empty()
-    {
-        // Validate every repeat against the commit first. Only the historical
-        // list of frozen records can differ from a newly issued release.
-        let pins = graph.legacy_pins(config, &previous["records"]);
-        report["pins"] = json!(pins);
-        report["clarifications"] = json!(graph.clarifications(&pins));
-        report["assumptions"]
-            .as_array_mut()
-            .unwrap()
-            .retain(|a| pins.contains(text(a, "pin")));
     }
     Ok((
         manifest(&archived, tree, name, config, &report, format)?,

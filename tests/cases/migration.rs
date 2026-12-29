@@ -302,3 +302,33 @@ fn separate_checks_of_derived_limits_do_not_establish_a_joint_fit() {
     assert_eq!(p.ok(&["verify", "assembled"]), current);
     assert_eq!(p.fail(&["verify", "independent"], 1)["data"], *release);
 }
+
+#[test]
+fn an_unusable_repeat_outside_the_old_selection_does_not_hide_the_frozen_bill() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-4.json")).unwrap();
+    for changed in [false, true] {
+        let p = Project::new();
+        let mut files = merge(old["files"].clone(), old["resolved"]["files"].clone());
+        if changed {
+            files["fixture/test.txt"] = json!("Edited before the original release\n");
+        } else {
+            files.as_object_mut().unwrap().remove("fixture/test.txt");
+        }
+        let mut release = old["resolved"]["release"].clone();
+        release["commit"] = json!(restore(&p, &files));
+        release.as_object_mut().unwrap().remove("digest");
+        release["digest"] = super::release::seal(&release).into();
+        p.write(".engtrace/releases/resolved.json", release.to_string());
+        let reply = p.fail(&["verify", "resolved"], 1);
+        assert_eq!(reply["data"], release);
+        assert_eq!(reply["diagnostics"].as_array().unwrap().len(), 1);
+        assert_eq!(
+            conflict(&reply)["rejected_retests"],
+            json!([{"pin":"probe@2","reason":"stale"}])
+        );
+        let bill = p.fail(&["bom", "--release", "resolved"], 1);
+        assert_eq!(bill["data"], release["bom"]);
+        assert_eq!(bill["diagnostics"], reply["diagnostics"]);
+        assert!(p.fail(&["release", "again", "kit@1"], 1)["data"].is_null());
+    }
+}
