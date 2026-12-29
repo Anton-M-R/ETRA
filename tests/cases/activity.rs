@@ -570,3 +570,72 @@ fn moving_git_bases_and_changed_selections_are_distinct_checks() {
     p.ok(&["check", "--base", &initial, "--config", "unit@1"]);
     assert_eq!(status(&p, "check", "uncovered")["status"], "resolved");
 }
+
+#[test]
+fn the_summary_counts_every_match_but_repeated_open_gaps_collapse() {
+    let p = Project::new();
+    p.init();
+    p.save("align", "need", "Read the dial", json!({}));
+    p.write("design/a", "old");
+    for _ in 0..3 {
+        p.fail(&["check", "--actor", "reader"], 1);
+    }
+    p.write("design/b", "new");
+    p.fail(&["check", "--actor", "builder"], 1);
+    let summary = p.ok(&["activity", "--summary", "--since", "1h"]);
+    assert_eq!(summary["matched"], 6);
+    assert_eq!(summary["operations"], json!({"init":1,"save":1,"check":4}));
+    assert_eq!(summary["actors"], json!({"reader":3,"builder":1}));
+    assert_eq!(summary["unattributed"], 2);
+    assert_eq!(summary["outcomes"], json!({"ok":2,"fail":4}));
+    assert!(summary.get("events").is_none());
+    let issues = p.ok(&["activity", "--findings", "--status", "open"]);
+    assert_eq!(issues["matched"], 2);
+    let repeats: BTreeMap<_, _> = issues["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| {
+            (
+                d["path"].as_str().unwrap(),
+                d["occurrences"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(repeats, BTreeMap::from([("design/a", 4), ("design/b", 1)]));
+    let selected = p.ok(&[
+        "activity",
+        "--findings",
+        "--actor",
+        "reader",
+        "--file",
+        "design/a",
+    ]);
+    assert_eq!(selected["findings"][0]["occurrences"], 3);
+}
+
+#[test]
+fn a_new_ownership_record_can_close_a_coverage_gap() {
+    let p = Project::new();
+    p.init();
+    p.save("guide", "need", "Locate the guide", json!({}));
+    p.write("design/guide.txt", "dimension A");
+    p.fail(&["check"], 1);
+    p.revise("guide", json!({"sources":["design/guide.txt"]}));
+    p.ok(&["check"]);
+    assert_eq!(status(&p, "check", "uncovered")["status"], "resolved");
+}
+
+#[test]
+fn failed_release_and_reviewed_recovery_are_linked_to_the_same_selection() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    let config = software(&p);
+    p.commit("Save inputs");
+    p.save("unit", "configuration", "Reader", config);
+    p.fail(&["release", "first", "unit@1"], 1);
+    assert_eq!(status(&p, "release", "uncommitted")["status"], "open");
+    p.commit("Commit selection");
+    p.ok(&["release", "first", "unit@1"]);
+    assert_eq!(status(&p, "release", "uncommitted")["status"], "resolved");
+}

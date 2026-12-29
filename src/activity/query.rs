@@ -4,6 +4,7 @@ use crate::fields::{items, names, text};
 use crate::store::Store;
 use clap::Args;
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 use std::path::Path;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
@@ -30,6 +31,9 @@ pub struct Query {
     /// Read one event and follow its pinned record if still available.
     #[arg(long)]
     event: Option<String>,
+    /// Count all matching events by operation, outcome and actor. Omit the event list.
+    #[arg(long,conflicts_with_all=["event","findings"])]
+    summary: bool,
     /// Read private stream tails for this one event, if explicitly captured.
     #[arg(long, requires = "event")]
     output: bool,
@@ -143,6 +147,24 @@ impl Query {
             rows = super::findings::list(&rows, Store::load(root).ok().as_ref());
         }
         rows.retain(|row| self.matches(row, actor));
+        if self.summary {
+            let counts = |key: &str| {
+                let mut by_key = BTreeMap::new();
+                for label in rows.iter().filter_map(|row| row[key].as_str()) {
+                    *by_key.entry(label).or_insert(0usize) += 1;
+                }
+                by_key
+            };
+            return Ok(
+                json!({"project":project_key(root),"recording":status,"invalid":invalid,
+                "retained":retained,"matched":rows.len(),"operations":counts("operation"),
+                "outcomes":counts("outcome"),"actors":counts("actor"),
+                "unattributed":rows.iter().filter(|r|r["actor"].is_null()).count()}),
+            );
+        }
+        if self.findings {
+            rows = super::findings::group(rows);
+        }
         let count = rows.len();
         rows.drain(..count.saturating_sub(self.limit as usize));
         let mut data = json!({"project":project_key(root),"recording":status,"invalid":invalid,

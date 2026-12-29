@@ -144,6 +144,11 @@ impl Event {
             .map(|pin| &store.records[pin]["digest"])
             .collect();
         self.row["scope"] = json!(digest(&encode(&json!([store.policy.digest, pins]))));
+        let selection = store
+            .records
+            .get(text(&self.row, "configuration"))
+            .map(|r| &r["digest"]);
+        self.row["coverage"] = json!(digest(&encode(&json!([store.policy.digest, selection]))));
         if let Some(base) = report.get("base") {
             self.row["base_commit"] = base.clone();
         }

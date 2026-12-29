@@ -3,12 +3,15 @@
 Use `engtrace --root PATH activity` to inspect one checkout. Each event has a start time in UTC, an ID, an operation, an outcome and a duration in milliseconds. By default you get the latest 50 matching events, oldest first. `data.matched` counts all matches before the limit.
 
 ```sh
+engtrace activity --summary --since 4h
 engtrace activity --since 4h --limit 100
 engtrace activity --actor layout --operation save
 engtrace activity --file mechanical/cover.step
 engtrace activity --pin architecture
 engtrace activity --operation check --outcome fail
 ```
+
+Use `--summary` for counts by actor, operation and outcome. It covers the full set of matches before the display limit. The `unattributed` count includes commands without a known actor.
 
 Use relative times such as `30m` or an RFC 3339 timestamp such as `2026-01-15T12:00:00Z`. The start is inclusive. `--until` excludes its end time. Use `--event ID` to inspect one event. For an exact decision, `data.record` reads the rationale and assessment from the register. It lists configurations that reference the decision and their evidence pins. A missing record, a digest mismatch or an unreadable register gives `null`. The event remains visible.
 
@@ -36,7 +39,7 @@ engtrace activity --findings --operation run --status resolved
 engtrace activity --findings --status unknown
 ```
 
-Each row identifies a diagnostic and its original `event`. Follow `compared_with` to inspect the later attempt. The CLI compares all retained results before it filters by actor or time. One agent can therefore see that another agent completed the fix.
+Each row identifies a diagnostic and its latest matching `event`. Follow `compared_with` to inspect the later attempt. The CLI compares all retained results before it filters by actor or time. One agent can therefore see that another agent completed the fix. Repeated findings with the same status, subject and location share a row. Check `occurrences` for their count.
 
 - `open` means the finding still appears in the latest comparable failure or has no later completed attempt.
 - `resolved` requires a later comparable pass. It describes a recorded check. Run the check again to assess the current tree.
@@ -44,7 +47,7 @@ Each row identifies a diagnostic and its original `event`. Follow `compared_with
 
 Runs match by result ID and exact configuration, if supplied. Repeat the same test pin with the same command, tool label, directly bound script contents and set of subject IDs. Subject revisions may change. The comparison reads both process records and checks their digests. Substituting a new procedure or losing either record makes the result uncertain.
 
-For `check` and `release`, the policy, exact selection, set of checked record digests and Git base must match. `--base` resolves to the actual commit on each check. Different selections and bases have independent histories. For `verify`, the release digest must match. A finding that disappears while another error still blocks a check has no confirmed resolution.
+For `check` and `release`, the policy, exact selection, set of checked record digests and Git base must match. An `uncovered` file can gain an owner, so that comparison permits a change to the set of checked records. `--base` resolves to the actual commit on each check. Different selections and bases have independent histories. For `verify`, the release digest must match. A finding that disappears while another error still blocks a check has no confirmed resolution.
 
 ## Storage
 

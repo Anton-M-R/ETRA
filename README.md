@@ -102,7 +102,7 @@ Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means
 
 ## Inspect a work session
 
-Run `engtrace activity --since 4h` in the project. Set `ENGTRACE_ACTOR` to a short label for an agent or person. Use `--actor LABEL` to filter the history. See [local activity](docs/activity.md) for file changes, decision links, privacy and retention. Activity stays outside Git. Set `ENGTRACE_LOG=off` to disable it.
+Run `engtrace activity --summary --since 4h` for counts by operation, outcome and actor. Omit `--summary` to inspect the timeline. Use `engtrace activity --findings --status open` for outstanding failures. Set `ENGTRACE_ACTOR` to a short label for an agent or person. See [local activity](docs/activity.md) for file changes, decision links, comparable reruns and optional output capture. Activity stays outside Git. Set `ENGTRACE_LOG=off` to disable it.
 
 ## Limits
 

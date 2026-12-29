@@ -62,11 +62,17 @@ fn status(
         if let Some(reason) = run_comparison(store, row, last) {
             return ("unknown", reason);
         }
-    } else if !row["scope"].is_string()
-        || row["scope"] != last["scope"]
-        || row["mode"] != last["mode"]
-    {
-        return ("unknown", "scope-changed");
+    } else {
+        // A newly bound file changes the set of checked records. Its coverage
+        // decision still uses the same policy, configuration and Git base.
+        let key = if issue["code"] == "uncovered" {
+            "coverage"
+        } else {
+            "scope"
+        };
+        if !row[key].is_string() || row[key] != last[key] || row["mode"] != last["mode"] {
+            return ("unknown", "scope-changed");
+        }
     }
     if row["id"] == last["id"] {
         return ("open", "last-failure");
@@ -76,7 +82,7 @@ fn status(
     if !matches!((end,next),(Ok(a),Ok(b)) if a<=b) {
         return ("unknown", "overlap");
     }
-    if last["outcome"] == "pass" {
+    if matches!(text(last, "outcome"), "pass" | "ok") {
         return ("resolved", "passed");
     }
     if row["operation"] == "run" || items(last, "diagnostics").contains(issue) {
@@ -95,7 +101,7 @@ pub(super) fn list(events: &[Value], store: Option<&Store>) -> Vec<Value> {
         ) {
             continue;
         }
-        let last = if matches!(text(row, "outcome"), "pass" | "fail") {
+        let last = if matches!(text(row, "outcome"), "pass" | "fail" | "ok") {
             *latest.entry(target(row)).or_insert(row)
         } else {
             row
@@ -134,4 +140,27 @@ pub(super) fn list(events: &[Value], store: Option<&Store>) -> Vec<Value> {
     }
     rows.reverse();
     rows
+}
+
+/// Keep the latest matching occurrence of each issue after actor and time filters.
+pub(super) fn group(rows: Vec<Value>) -> Vec<Value> {
+    let mut index = BTreeMap::<_, usize>::new();
+    let mut result = Vec::<Value>::new();
+    for mut item in rows.into_iter().rev() {
+        let key = (
+            target(&item).map(str::to_owned),
+            ["status", "code", "pin", "path", "ref", "input", "current"]
+                .map(|k| text(&item, k).to_owned()),
+        );
+        if let Some(i) = index.get(&key) {
+            let count = &mut result[*i]["occurrences"];
+            *count = json!(count.as_u64().unwrap() + 1);
+        } else {
+            index.insert(key, result.len());
+            item["occurrences"] = json!(1);
+            result.push(item);
+        }
+    }
+    result.reverse();
+    result
 }
