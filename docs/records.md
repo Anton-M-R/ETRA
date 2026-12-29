@@ -89,6 +89,8 @@ Use a separate `position` with `ref` and a pinned `function` in `uses` when the 
 
 Use a numeric absolute tolerance or a percentage string such as `"1%"` if the native `Tolerance` is absent. Limits use inclusive bounds in the stated unit. Omit a side for an unbounded interval. Use `null` for an unresolved bound. `fit` requires the same unit and a numeric nominal in that unit. It checks the full interval. Here 1% fits and 2% fails. Check the coupled calculation, loading, ratings and package separately. A range check cannot authorize a substitute.
 
+For scaled native values, give the limits in base units. The reader accepts `4k7`, `0R1` and `10kΩ` with `ohm`, or `100nF` and `4µ7` with `F`. It keeps the original text. Use separate fields for value and tolerance. The range check rejects combined text such as `10k 1%`. It does not convert arbitrary unit expressions.
+
 ## Keep a physical board revision
 
 A `pcb` uses exactly one schematic pin. It has its own `goal`, `constraints` and native file links. A new reviewed schematic makes the old reference suspect. If the board still works, preserve the board record. For example, after a reviewed annotation change from `circuit@1` to `circuit@2`, a reviewer could record this claim.

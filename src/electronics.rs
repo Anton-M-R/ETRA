@@ -38,25 +38,9 @@ pub const COMPONENT: Shape = Shape {
     required: &["pins", "value"],
 };
 
-fn number(raw: &str, native: bool) -> Result<Decimal> {
+fn number(raw: &str, power: i16) -> Result<Decimal> {
     let bad = || Error::invalid(format!("Unsupported numeric value {raw:?}"));
-    let (mantissa, power) = match raw.chars().last() {
-        Some(suffix @ ('p' | 'n' | 'µ' | 'u' | 'm' | 'k' | 'K' | 'M' | 'G')) if native => {
-            let exponent = match suffix {
-                'p' => -12,
-                'n' => -9,
-                'µ' | 'u' => -6,
-                'm' => -3,
-                'k' | 'K' => 3,
-                'M' => 6,
-                'G' => 9,
-                _ => unreachable!(),
-            };
-            (&raw[..raw.len() - suffix.len_utf8()], exponent)
-        }
-        _ => (raw, 0),
-    };
-    let (base, exponent) = if let Some((base, e)) = mantissa.split_once(['e', 'E']) {
+    let (base, exponent) = if let Some((base, e)) = raw.split_once(['e', 'E']) {
         (
             base,
             e.parse::<i16>()
@@ -65,7 +49,7 @@ fn number(raw: &str, native: bool) -> Result<Decimal> {
                 .ok_or_else(bad)?,
         )
     } else {
-        (mantissa, power)
+        (raw, power)
     };
     ensure!(
         !base.contains('_'),
@@ -79,14 +63,63 @@ fn number(raw: &str, native: bool) -> Result<Decimal> {
     Decimal::from_scientific(&format!("{base}e{exponent}")).map_err(|_| bad())
 }
 
+/// Read a scale as a suffix (100nF) or a decimal marker (4k7).
+/// Only remove a unit when it agrees with the position.
+fn native_value(raw: &str, unit: &str) -> Result<Decimal> {
+    let ohms = matches!(unit, "ohm" | "Ohm" | "Ω" | "Ω");
+    let value = raw.trim();
+    let stripped = if ohms {
+        ["ohm", "Ohm", "Ω", "Ω"]
+            .iter()
+            .find_map(|s| value.strip_suffix(s))
+    } else {
+        value.strip_suffix(unit)
+    };
+    let value = stripped.unwrap_or(value).trim_end();
+    for (offset, marker) in value.char_indices() {
+        let power = match marker {
+            'p' => -12,
+            'n' => -9,
+            'µ' | 'μ' | 'u' => -6,
+            'm' => -3,
+            'R' if ohms => 0,
+            'k' | 'K' => 3,
+            'M' => 6,
+            'G' => 9,
+            _ => continue,
+        };
+        let whole = value[..offset].trim_end();
+        let fraction = &value[offset + marker.len_utf8()..];
+        if fraction.is_empty() {
+            return number(whole, power);
+        }
+        ensure!(
+            whole
+                .bytes()
+                .chain(fraction.bytes())
+                .all(|b| b.is_ascii_digit()),
+            "invalid",
+            "Unsupported component value {raw:?}"
+        );
+        return number(&format!("{whole}.{fraction}"), power);
+    }
+    number(value, 0)
+}
+
 fn decimal(v: &Value) -> Result<Decimal> {
     ensure!(v.is_number(), "invalid", "Expected a number");
-    number(&v.to_string(), false)
+    number(&v.to_string(), 0)
 }
 
 fn tolerance(raw: &str) -> Result<(Decimal, bool)> {
+    let raw = raw.trim();
+    let raw = raw
+        .strip_prefix('±')
+        .or_else(|| raw.strip_prefix("+/-"))
+        .unwrap_or(raw)
+        .trim_start();
     let percent = raw.strip_suffix('%');
-    let t = number(percent.unwrap_or(raw), false)?;
+    let t = number(percent.unwrap_or(raw).trim_end(), 0)?;
     ensure!(t >= Decimal::ZERO, "invalid", "Negative tolerance");
     Ok((t, percent.is_some()))
 }
@@ -318,7 +351,11 @@ pub fn screen(
         "Expected unit {}",
         text(role, "unit")
     );
-    let value = number(nominal, native)?;
+    let value = if native {
+        native_value(nominal, unit)?
+    } else {
+        number(nominal, 0)?
+    };
     let (amount, percent) = tolerance(spread)?;
     let overflow = || Error::invalid("Tolerance interval exceeds decimal precision");
     let delta = if percent {

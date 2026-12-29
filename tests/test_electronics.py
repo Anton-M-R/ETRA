@@ -266,3 +266,48 @@ class Electronics(Project):
         args = ["--unit", "ohm", "--nominal", "10000", "--tolerance", "2%", "--config", "unit"]
         self.run_cli("fit", "input:R1", *args, code=1)
         self.run_cli("fit", "input@1:R1", *args, code=2)
+
+    def test_native_value_notation_preserves_units_and_digit_positions(self):
+        examples = {
+            "R1": ("10kΩ", "ohm", 10000),
+            "R2": ("4k7", "ohm", 4700),
+            "R3": ("0R1", "ohm", 0.1),
+            "R4": ("10 k", "ohm", 10000),
+            "C1": ("100nF", "F", 1e-7),
+            "C2": ("4µ7", "F", 4.7e-6),
+            "C3": ("10pF", "ohm", 1e-11),
+            "R5": ("10k 1%", "ohm", 10000),
+        }
+        parts = {}
+        roles = []
+        for ref, (value, unit, nominal) in examples.items():
+            parts[ref] = {
+                "value": value,
+                "pins": {"1": "in", "2": "out"},
+                "fields": {"Role": "Input filter", "Tolerance": "±0.1%"},
+            }
+            roles.append(
+                {
+                    "refs": [ref],
+                    "unit": unit,
+                    "limits": {"min": nominal * 0.998, "max": nominal * 1.002},
+                    "conditions": "Initial",
+                }
+            )
+        self.write("design/net.json", json.dumps({"components": parts}))
+        save(
+            self,
+            "input",
+            "schematic",
+            "Reader",
+            uses=["divider@1"],
+            read={"path": "design/net.json"},
+            sources=["design/input.kicad_sch"],
+            roles=roles,
+        )
+        report = self.run_cli("check", code=1)
+        self.assertEqual(
+            [(d["ref"], d["code"]) for d in report["diagnostics"]],
+            [("C3", "invalid"), ("R5", "invalid")],
+        )
+        self.assertEqual(self.run_cli("why", "input:R2")["data"]["position"]["value"], "4k7")
