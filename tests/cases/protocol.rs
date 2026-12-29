@@ -1,0 +1,67 @@
+use crate::support::*;
+
+#[test]
+fn usage_errors_are_machine_readable() {
+    let p = Project::new();
+    for args in [&[][..], &["unknown"], &["save"], &["release", "v1"]] {
+        assert!(codes(&p.fail(args, 2)).contains("usage"));
+    }
+}
+
+#[test]
+fn dot_escapes_native_text_and_preserves_input_direction() {
+    let p = Project::new();
+    p.init();
+    p.save("move", "need", "Raise \"plate\"\nwithout impact", json!({}));
+    p.save("lift", "function", "Lift plate", json!({"uses":["move@1"]}));
+    let result = p
+        .command()
+        .args(["graph", "lift", "--dot"])
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    assert!(result.stderr.is_empty());
+    let text = String::from_utf8(result.stdout).unwrap();
+    assert!(text.contains(r#""lift@1" -> "move@1""#));
+    assert!(text.contains(r#"Raise \"plate\"\nwithout impact"#));
+}
+
+#[test]
+fn schema_distinguishes_operating_pins_and_history_before_initialization() {
+    let p = Project::new();
+    let schema = p.ok(&["schema"]);
+    let kinds = &schema["kinds"];
+    assert!(strings(&kinds["mechanical"]["relations"]["uses"]).contains("interface"));
+    assert!(!strings(&kinds["software"]["relations"]["uses"]).contains("evidence"));
+    assert_eq!(
+        kinds["decision"]["references"]["options"],
+        json!(["proposal"])
+    );
+    assert_eq!(
+        kinds["compatibility"]["references"]["previous"],
+        json!(["schematic"])
+    );
+    assert!(strings(&kinds["configuration"]["references"]["exclude"]).contains("constraint"));
+    assert_eq!(
+        kinds["configuration"]["relations"]["decisions"],
+        json!(["decision"])
+    );
+    assert_eq!(
+        kinds["schematic"]["relations"]["roles[].basis"],
+        json!(["calculation"])
+    );
+    assert!(strings(&kinds["bom"]["relations"]["lines[].item"]).contains("bom"));
+    assert!(strings(&kinds["bom"]["nested"]["lines"]["optional"]).contains("positions"));
+}
+
+#[test]
+fn record_discovery_includes_relevant_nested_types() {
+    let p = Project::new();
+    let schema = p.ok(&["schema", "schematic"]);
+    assert!(strings(&schema["nested"]["roles"]["required"]).contains("refs"));
+    assert!(strings(&schema["nested"]["roles"]["optional"]).contains("limits"));
+    assert!(strings(&schema["nested"]["read"]["required"]).contains("path"));
+    assert_eq!(schema["types"]["roles"], "array");
+    assert_eq!(schema["types"]["read"], "object");
+    assert!(strings(&p.ok(&["schema", "test"])["relations"]["uses"]).contains("quality"));
+}
