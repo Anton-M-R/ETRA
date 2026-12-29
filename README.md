@@ -104,7 +104,7 @@ Commands return JSON with `format`, `ok`, `data` and `diagnostics`. Exit 0 means
 
 A trace check finds inconsistencies in recorded work. It cannot prove that a requirement is necessary, that a named reviewer approved it or that hardware works. Inspect the rationale, assumptions, conditions and actual results. Git permissions and independent review protect the policy and history. Use a protected integration job with a trusted installation of the tool. Files outside declared coverage and dependencies that nobody recorded can escape detection.
 
-Read commands do not execute project code. Only `run` launches a command supplied by the caller. Inspect it first. Its exit status is only as meaningful as the command. The register keeps its arguments. Keep secrets out of them. Release inputs must match regular Git blobs byte for byte. Git LFS pointers and filters that change the bytes are unsupported.
+Read commands do not execute project code. Only `run` launches a command supplied by the caller. Inspect it first. Its exit status is only as meaningful as the command. Keep secrets out of the recorded arguments and optional captured output. Release inputs must match regular Git blobs byte for byte. Git LFS pointers and filters that change the bytes are unsupported.
 
 ## Development
 

@@ -451,9 +451,13 @@ impl Store {
         }
         let record = seal(record);
         if !dry_run {
-            publish(&self.root.join(file_for(&pin)?), &record)?;
+            self.publish_record(&record)?;
         }
         Ok(record)
+    }
+
+    pub(crate) fn publish_record(&self, record: &Value) -> Result<()> {
+        publish(&self.root.join(file_for(text(record, "pin"))?), record)
     }
 
     pub fn publish_release(&self, name: &str, data: &Value) -> Result<()> {

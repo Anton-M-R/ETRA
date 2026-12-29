@@ -106,7 +106,11 @@ Update the BOM placements to `circuit@2`. Save a draft configuration with `"comp
 
 ## Record evidence
 
-A `test` pins the obligations it checks in `uses`. Give the `method`, `conditions` and `mode`. The mode must match each claimed verification. Use `run` for `native`, `calculation` and `simulation`. Inspect the program first. Keep its source and test inputs under control. The record stores command arguments, tool description, input and output hashes and exit status. Save detailed reports separately when you need the actual readings.
+A `test` pins the obligations it checks in `uses`. Give the `method`, `conditions` and `mode`. The mode must match each claimed verification. Use `run` for `native`, `calculation` and `simulation`. Inspect the program first. The record stores command arguments, tool description, input and output hashes and exit status.
+
+The runner treats existing project files named as separate command arguments as inputs. It records any missing bindings on the evidence. Use fresh output paths. List imported modules, files opened inside the program, configuration files and other indirect inputs on the test or subjects. The runner cannot discover them from shell text, flags such as `--input=file`, the environment or an external tool installation.
+
+For a short report, use `--capture-stdout` before `--`. The observation includes up to 4,096 bytes of standard output as text. It marks truncated output. Check that the output is safe to commit. Standard error stays out of the text. Keep detailed reports as linked sources.
 
 For `measurement` or `inspection`, use `save` to record `evidence`. Give the test pin, the exact `subjects`, the observed result in `observed`, `conditions` and an `outcome` of `pass`, `fail` or `inconclusive`. Link the report in `sources` and add `uncertainty` where relevant. Check the conditions and the report against the criterion during review. A passing trace check cannot establish what happened on the bench.
 

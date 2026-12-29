@@ -63,12 +63,12 @@ A working check can now pass. There is still no configured or released design.
 
 ## Record a check and select the design
 
-Review the C test and the shell script before you run them. The program after `--` runs in the project root. Only the explicit `run` command launches it. The CLI records the arguments, tool description, input fingerprints, exit status and output hashes. Keep secrets out of the arguments.
+Review the C test and the shell script before you run them. The program after `--` runs in the project root. Only the explicit `run` command launches it. The CLI records the arguments, tool description, input fingerprints, exit status and output hashes. The example also stores the short output from the C program. Keep secrets out of the arguments and captured text.
 
 ```sh
 compiler=$(cc --version | head -n 1)
 engtrace run --test host@1 --subject levels@1 --id trial \
-  --tool "$compiler" -- sh checks/host.sh
+  --tool "$compiler" --capture-stdout -- sh checks/host.sh
 engtrace show trial@1
 engtrace approve trial@1 --reviewed-by Example
 engtrace save - --reviewed-by Example <<'JSON'
@@ -120,7 +120,7 @@ engtrace save - --reviewed-by Example <<'JSON'
 JSON
 engtrace diff levels@1 levels@2
 engtrace run --test host@1 --subject levels@2 --id trial --base trial@1 \
-  --tool "$compiler" --reviewed-by Example -- sh checks/host.sh
+  --tool "$compiler" --capture-stdout --reviewed-by Example -- sh checks/host.sh
 engtrace save - --reviewed-by Example <<'JSON'
 {
   "id":"kit","base":"kit@1","kind":"configuration","title":"Indicator prototype",

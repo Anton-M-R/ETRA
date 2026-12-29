@@ -86,6 +86,49 @@ class NativeChecks(Project):
         self.run_cli(*self.args, "--", sys.executable, "-c", "print(1)", code=2)
         self.run_cli("show", "observed", code=2)
 
+    def test_explicit_local_script_is_an_input_even_outside_discovery_patterns(self):
+        script = self.write("tools/check.sh", "#!/bin/sh\necho 'line returned 1'\n")
+        script.chmod(0o755)
+        run = self.run_cli(*self.args, "--", "./tools/check.sh")["data"]
+        self.assertIn("tools/check.sh", run["hashes"])
+        self.assertNotIn("line returned 1", run["spec"]["observed"])
+        save(
+            self,
+            "target",
+            "configuration",
+            "Host",
+            variant="one",
+            roots=["app@1"],
+            evidence=["observed@1"],
+        )
+        self.run_cli("check", "--config", "target")
+        script.write_text("#!/bin/sh\nexit 1\n")
+        report = self.run_cli("check", "--config", "target", code=1)
+        self.assertTrue({"changed", "stale"} <= self.codes(report))
+        self.assertEqual(self.run_cli("matrix", "target")["data"][0]["passes"], [])
+
+    def test_direct_script_must_stay_unchanged_during_execution(self):
+        self.write("tools/change.sh", 'echo "# new check" >> "$0"\n')
+        result = self.run_cli(*self.args, "--", "sh", "tools/change.sh", code=2)
+        self.assertIn("stale", self.codes(result))
+        self.run_cli("show", "observed", code=2)
+
+    def test_a_missing_test_after_a_checkout_change_returns_a_diagnostic(self):
+        command = (
+            "from pathlib import Path; Path('.engtrace/records/select/000000001.json').unlink()"
+        )
+        result = self.run_cli(*self.args, "--", sys.executable, "-c", command, code=2)
+        self.assertIn("unknown", self.codes(result))
+        self.run_cli("show", "observed", code=2)
+
+    def test_selective_stdout_capture_records_a_short_report_without_duplicate_bindings(self):
+        self.write("tools/check.sh", "echo 'line returned 1'\necho 'scratch' >&2\n")
+        run = self.run_cli(
+            *self.args, "--capture-stdout", "--", "sh", "tools/check.sh", "design/line.c"
+        )["data"]
+        self.assertEqual(run["spec"]["observed"], "line returned 1")
+        self.assertEqual(run["spec"]["sources"], ["tools/check.sh"])
+
     def test_dry_run_and_discovery_before_installation_in_a_project(self):
         fields = self.run_cli("schema", "evidence")["data"]
         self.assertIn("subjects", fields["required"])

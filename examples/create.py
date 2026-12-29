@@ -27,7 +27,18 @@ class Example:
             else ["checks", "electrical", "mechanical"]
         )
         self.cli(
-            "init", "--name", profile, *(word for f in folders for word in ("--control", f + "/**"))
+            "init",
+            "--name",
+            profile,
+            *(word for f in folders for word in ("--control", f + "/**")),
+            "--ignore",
+            "**/__pycache__/**",
+            "--ignore",
+            "**/*.kicad_prl",
+            "--ignore",
+            "**/*-backups/**",
+            "--ignore",
+            "**/.DS_Store",
         )
 
     def cli(self, *args, data=None):
@@ -59,6 +70,7 @@ class Example:
             test,
             "--tool",
             tool,
+            "--capture-stdout",
             "--reviewed-by",
             REVIEW,
             *(word for s in subjects for word in ("--subject", s)),

@@ -77,6 +77,8 @@ def native(work):
             raise SystemExit(finding["description"])
     if report["unconnected_items"] or report["schematic_parity"]:
         raise SystemExit("Connectivity or schematic mismatch")
+    print(f"DRC reported {len(report['violations'])} allowed footprint library warnings.")
+    print("No other violations. The exported components and nets match.")
 
 
 if "--kicad" in sys.argv:

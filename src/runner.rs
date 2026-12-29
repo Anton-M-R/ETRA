@@ -5,11 +5,13 @@ use crate::error::{Error, Result, ensure};
 use crate::fields::{array, fields, object, string, text};
 use crate::graph::{Graph, Pins};
 use crate::model::split_pin;
+use crate::sources;
 use crate::store::{Store, valid_digest};
 use clap::Args;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::io::{self, Seek};
+use std::collections::BTreeSet;
+use std::io::{self, Read, Seek};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 use wait_timeout::ChildExt;
@@ -32,6 +34,9 @@ pub struct Run {
     /// Identify the tool and version.
     #[arg(long)]
     tool: String,
+    /// Keep up to 4096 bytes of stdout as the observation. Exclude secrets.
+    #[arg(long)]
+    capture_stdout: bool,
     #[arg(long)]
     reviewed_by: Option<String>,
     #[arg(long,default_value_t=300,value_name="SECONDS",value_parser=clap::value_parser!(u32).range(1..))]
@@ -86,7 +91,52 @@ fn stream_hash(file: &mut std::fs::File) -> Result<String> {
     Ok(format!("{:x}", sha.finalize()))
 }
 
+fn observation(file: &mut std::fs::File, code: i32, capture: bool) -> Result<String> {
+    if capture {
+        file.rewind()?;
+        let mut bytes = Vec::new();
+        file.take(4097).read_to_end(&mut bytes)?;
+        let truncated = bytes.len() > 4096;
+        bytes.truncate(4096);
+        let text = String::from_utf8_lossy(&bytes);
+        if !text.trim().is_empty() {
+            let suffix = if truncated { "\n[truncated]" } else { "" };
+            return Ok(format!("{}{suffix}", text.trim()));
+        }
+    }
+    Ok(format!("Process exit {code}"))
+}
+
 impl Run {
+    /// Existing project files named directly on the command line are inputs.
+    /// A wrapper's own dependencies must still be declared on the test or subjects.
+    fn local_files(&self, store: &Store, inputs: &Value) -> Result<BTreeSet<String>> {
+        let mut files = BTreeSet::new();
+        let pins = object(inputs, "inputs")?;
+        for (index, arg) in self.argv.iter().enumerate() {
+            if index == 0 && !arg.contains(std::path::is_separator) {
+                continue; // The executable comes from PATH.
+            }
+            let path = store.root.join(arg);
+            if !path.is_file() {
+                continue;
+            }
+            let Ok(relative) = path.strip_prefix(&store.root) else {
+                continue;
+            };
+            let name = relative
+                .to_string_lossy()
+                .replace(std::path::MAIN_SEPARATOR, "/");
+            if !pins
+                .keys()
+                .any(|p| store.records[p]["hashes"].get(&name).is_some())
+            {
+                files.insert(name);
+            }
+        }
+        Ok(files)
+    }
+
     fn inputs(&self, store: &Store) -> Result<Value> {
         let graph = Graph::new(store, self.config.as_deref())?;
         let subjects: Vec<_> = self.subject.iter().map(String::as_str).collect();
@@ -123,6 +173,11 @@ impl Run {
         let reviewer = self.reviewed_by.as_deref();
         store.save(spec.clone(), reviewer, None, None, true)?;
         let before = self.inputs(store)?;
+        let extra = self.local_files(store, &before)?;
+        if !extra.is_empty() {
+            spec["sources"] = json!(extra);
+        }
+        let direct = sources::capture(&store.root, &spec)?;
 
         // Files prevent pipe deadlocks and avoid holding tool output in memory.
         let mut stdout = tempfile::tempfile()?;
@@ -153,18 +208,18 @@ impl Run {
             ));
         };
         let current = Store::load(&store.root)?;
-        current.save(spec.clone(), reviewer, None, None, true)?;
-        ensure!(
-            self.inputs(&current)? == before,
-            "stale",
-            "Inputs changed during check"
-        );
         let code = status.code().unwrap_or(-1);
         let result = json!({"argv":self.argv,"tool":self.tool,"exit":code,
             "stdout_sha256":stream_hash(&mut stdout)?,"stderr_sha256":stream_hash(&mut stderr)?,"inputs":before});
-        spec["observed"] = json!(format!("Process exit {code}"));
+        spec["observed"] = json!(observation(&mut stdout, code, self.capture_stdout)?);
         spec["outcome"] = json!(if status.success() { "pass" } else { "fail" });
-        let record = current.save(spec, reviewer, Some(result), None, false)?;
+        let record = current.save(spec, reviewer, Some(result), None, true)?;
+        ensure!(
+            record["hashes"] == direct["hashes"] && self.inputs(&current)? == before,
+            "stale",
+            "Inputs changed during check"
+        );
+        current.publish_record(&record)?;
         let mut findings = Vec::new();
         if !status.success() {
             findings.push(

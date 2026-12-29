@@ -32,11 +32,17 @@ class Examples(Project):
         self.create("firmware")
         result = self.run_cli("show", "host-run")["data"]
         self.assertEqual(result["execution"]["exit"], 0)
+        self.assertIn("4096 codes assigned", result["spec"]["observed"])
         self.write("firmware/levels.c", "/* changed */")
         self.assertIn("stale", self.codes(self.run_cli("check", "--config", "kit", code=1)))
 
     def test_reader(self):
         self.create("reader")
+        report = self.run_cli("show", "fit-run")["data"]
+        self.assertIn("0.1700 mm", report["spec"]["observed"])
+        self.write("mechanical/__pycache__/model.pyc", "temporary data")
+        self.write("electrical/sense_divider.kicad_prl", "editor state")
+        self.run_cli("check", "--config", "kit")
         high = self.run_cli("why", "circuit:R1", "--config", "kit")["data"]
         self.assertEqual(high["position"]["title"], "Divider high side")
         self.assertIn("architecture@1", {n["pin"] for n in high["nodes"]})
@@ -136,3 +142,4 @@ class Examples(Project):
         self.assertNotIn("rules-run@1", pins)
         result = self.run_cli("show", "rules-run")["data"]
         self.assertEqual(result["execution"]["exit"], 0)
+        self.assertIn("allowed footprint library warnings", result["spec"]["observed"])
