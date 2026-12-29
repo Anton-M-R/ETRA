@@ -429,7 +429,7 @@ impl Focus {
 
 // Keep names of trials and other selections separate from the current check.
 // They can explain a decision without supplying evidence to this selection.
-fn outside(g: &Graph, focus: &Focus, results: &[Value]) -> Result<Value> {
+fn outside(g: &Graph, focus: &Focus, results: &[Value], relevant: &Pins) -> Result<Value> {
     let store = g.store;
     let id = |pin: &str| text(g.spec(pin), "id");
     let checks: Pins = results.iter().map(|r| text(r, "pin").to_owned()).collect();
@@ -515,7 +515,24 @@ fn outside(g: &Graph, focus: &Focus, results: &[Value]) -> Result<Value> {
         .filter(|p| store.heads[id(p)] == **p && store.records[*p].get("retirement").is_none())
         .map(|p| g.node(p))
         .collect();
-    Ok(json!({"configurations":others,"revisions":history,"direct_consumers":consumers}))
+    // Saving another revision advances the head even when the caller
+    // started from a release. Show pending work before an agent edits it.
+    let mut drafts = Vec::new();
+    for selected in g.config.iter().chain(
+        relevant
+            .intersection(&g.active)
+            .filter(|p| Some(*p) != g.config.as_ref()),
+    ) {
+        let head = &store.heads[id(selected)];
+        let record = &store.records[head];
+        if head != selected && record["state"] == "draft" && record.get("retirement").is_none() {
+            let spec = g.spec(head);
+            drafts.push(json!({"selected":selected,"pin":head,"title":spec["title"],"reason":spec["reason"]}));
+        }
+    }
+    Ok(
+        json!({"configurations":others,"revisions":history,"direct_consumers":consumers,"current_drafts":drafts}),
+    )
 }
 
 fn pin_in(row: &Value, pins: &Pins) -> bool {
@@ -714,13 +731,18 @@ impl Context {
             "clarifications":g.clarifications(&pins),"excluded":excluded,"placements":focus.placements,
             "omissions":focus.omissions(&g,&review),"coupled_positions":focus.coupled,
             "alternative_for":focus.alternative_for,
-            "outside":outside(&g,&focus,&results)?,
+            "outside":outside(&g,&focus,&results,&pins)?,
             "coverage":{"configuration_findings":findings.len(),"uncovered":items(&check,"uncovered").len(),
                "other_edits":relevant("other_edits"),"export_reviews":relevant("export_reviews"),
                "physical_verification":false,"scope":"Recorded links and saved values only. Unlisted dependencies may exist. Release names are unverified."},
             "next":{"show":["show",focus.pin],"releases":["releases"],"across":["impact",focus.pin],
                "check":["check","--config",config],"matrix":["matrix",config],"history":["history",focus.pin]}
         });
+        if let Some(head) = data["configuration"]["latest"].as_str()
+            && head != config
+        {
+            data["next"]["compare_configuration"] = json!(["diff", config, head]);
+        }
         if g.active.contains(&focus.pin) {
             data["next"]["why"] = json!(["why", focus.key, "--config", config]);
             data["next"]["impact"] = json!(["impact", focus.key, "--config", config]);
@@ -732,6 +754,17 @@ impl Context {
                 args.extend(["--stock", stock]);
             }
             data["next"]["bom"] = json!(args);
+        }
+        if let [line] = focus.alternative_for.as_slice() {
+            let key = line["position"]
+                .as_str()
+                .filter(|k| electronics::position(&g, k).is_ok())
+                .unwrap_or_else(|| text(line, "item"));
+            let mut args = vec!["context", key, "--config", config, "--cost"];
+            if let Some(stock) = data["cost"]["stock"].as_str() {
+                args.extend(["--stock", stock]);
+            }
+            data["next"]["installed"] = json!(args);
         }
         Ok((bounded(data, self.limit, &mut diagnostics), diagnostics))
     }

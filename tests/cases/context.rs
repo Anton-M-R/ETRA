@@ -165,12 +165,30 @@ fn a_draft_trial_outside_the_selection_stays_visible_without_claiming_credit() {
     p.cli(&["save", "-"], Some(trial), 0);
     p.cli(
         &["save", "-"],
-        Some(merge(p.edit("kit"), json!({"title":"Unreviewed option"}))),
+        Some(merge(
+            p.edit("kit"),
+            json!({"title":"Unreviewed option","reason":"Order planning"}),
+        )),
         0,
     );
     let data = p.ok(&["context", "cover", "--config", "kit@1"]);
     assert_eq!(data["configuration"]["latest"], "kit@2");
     assert_eq!(data["configuration"]["latest_reviewed"], "kit@1");
+    let planning = &data["outside"]["current_drafts"][0];
+    assert_eq!(planning["selected"], "kit@1");
+    assert_eq!(planning["pin"], "kit@2");
+    assert_eq!(planning["title"], "Unreviewed option");
+    assert_eq!(planning["reason"], "Order planning");
+    assert_eq!(
+        row(&data["outside"]["current_drafts"], "pin", "cover@2")["selected"],
+        "cover@1"
+    );
+    let next = p.ok(&["context", "cover", "--config", "kit@1", "--limit", "1"]);
+    assert_eq!(
+        next["next"]["compare_configuration"],
+        json!(["diff", "kit@1", "kit@2"])
+    );
+    assert_eq!(next["outside"]["current_drafts"][0]["pin"], "kit@2");
     assert_eq!(data["target"]["key"], "cover@1");
     let failure = row(&data["outside"]["revisions"], "pin", "fit-run@2");
     assert_eq!(failure["state"], "draft");
@@ -178,9 +196,14 @@ fn a_draft_trial_outside_the_selection_stays_visible_without_claiming_credit() {
     assert_eq!(failure["test"], "fit@1");
     assert_eq!(data["checks"][0]["pin"], "fit-run@1");
     assert!(strings(&data["outside"]["configurations"]).contains("kit@2"));
-    assert_eq!(
-        p.fail(&["context", "cover", "--config", "kit"], 1)["data"]["configuration"]["state"],
-        "draft"
+    let trial = p.fail(&["context", "cover", "--config", "kit"], 1);
+    assert_eq!(trial["data"]["configuration"]["state"], "draft");
+    assert!(
+        !trial["data"]["outside"]["current_drafts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["pin"] == "kit@2")
     );
     p.ok(&["verify", "baseline"]);
 }
@@ -782,6 +805,18 @@ fn an_alternative_links_back_to_its_own_slots_and_counts_without_being_installed
     assert_eq!(d["alternative_for"][0]["source"], "populated@2");
     assert_eq!(d["alternative_for"][0]["position"], "circuit@1:R2");
     assert_eq!(d["alternative_for"][0]["item"], "film@1");
+    assert_eq!(
+        d["next"]["installed"],
+        json!([
+            "context",
+            "circuit@1:R2",
+            "--config",
+            "kit@2",
+            "--cost",
+            "--stock",
+            "stock@1"
+        ])
+    );
     assert_eq!(d["cost"]["status"], "alternative");
     assert_eq!(d["cost"]["lines"], json!([]));
     assert_eq!(d["cost"]["configuration_totals"], json!([]));
