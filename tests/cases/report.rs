@@ -93,6 +93,52 @@ fn a_new_register_and_partial_adoption_are_inspectable_without_a_selection() {
 }
 
 #[test]
+fn a_blocked_pass_links_to_the_other_result_and_its_test() {
+    let p = Project::new();
+    p.save("unit", "configuration", "Dial", software(&p));
+    p.save("bench", "test", "Count actual digits", json!({
+        "uses":["read@1"],"mode":"inspection","method":"Observe the display","conditions":"Powered"
+    }));
+    p.write("design/bench.txt", "Two digits");
+    p.cli(
+        &["save", "-", "--reviewed-by", "PRIVATE_OBSERVER"],
+        Some(json!({
+            "id":"inspection","kind":"evidence","title":"Counted digits",
+            "test":"bench@1","subjects":["firmware@1"],"conditions":"Powered",
+            "outcome":"fail","observed":"PRIVATE_READING","sources":["design/bench.txt"]
+        })),
+        0,
+    );
+
+    let dest = p.root.join("report.html");
+    let cmd = ["report", "unit", "--output", dest.to_str().unwrap()];
+    let failure = p.fail(&cmd, 1);
+    let conflict = failure["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "conflicting-evidence")
+        .unwrap();
+    assert_eq!(conflict["conflicts"], json!(["run@1"]));
+    assert!(!fs::read_to_string(&dest).unwrap().contains("PRIVATE_"));
+    let related = |pin: &str| {
+        payload(&dest)["related"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["pin"] == pin)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(related("inspection@1")["evidence"]["test"], "bench@1");
+    assert_eq!(related("bench@1")["method"], "Observe the display");
+    p.fail(&[&cmd[..], &["--evidence-details"]].concat(), 1);
+    let full = related("inspection@1");
+    assert_eq!(full["evidence"]["observed"], "PRIVATE_READING");
+    assert_eq!(full["evidence"]["reviewer"], "PRIVATE_OBSERVER");
+}
+
+#[test]
 fn a_clarification_names_its_reviewer_only_in_a_detailed_export() {
     let p = Project::new();
     p.save("unit", "configuration", "Dial", software(&p));

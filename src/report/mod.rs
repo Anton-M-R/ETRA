@@ -142,7 +142,7 @@ fn write_file(path: &Path, existing: bool, html: &str) -> Result<()> {
     Ok(())
 }
 
-fn context(graph: &Graph, check: &Value, diagnostics: &[Value]) -> Vec<Value> {
+fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -> Vec<Value> {
     let mut pins = Pins::new();
     if let Some(config) = &graph.config {
         let selection = graph.spec(config);
@@ -154,7 +154,7 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value]) -> Vec<Value> {
         }
     }
     for row in diagnostics.iter().chain(items(check, "retests")) {
-        for key in ["pin", "current", "failure"] {
+        for key in ["pin", "current", "failure", "test"] {
             if let Some(pin) = row[key].as_str() {
                 pins.insert(pin.into());
             }
@@ -162,7 +162,13 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value]) -> Vec<Value> {
     }
     pins.difference(&graph.active)
         .filter(|p| graph.store.records.contains_key(*p))
-        .map(|p| graph.node(p))
+        .map(|p| {
+            let mut node = graph.node(p);
+            if node["kind"] == "evidence" && graph.config.is_some() {
+                node["evidence"] = graph.evidence_review(p, details);
+            }
+            node
+        })
         .collect()
 }
 
@@ -235,7 +241,7 @@ impl Report {
         let mut model = json!({
             "version":env!("CARGO_PKG_VERSION"),"project":store.policy.name,
             "configuration":graph.config,"graph":graph.query("graph",None)?,
-            "related":context(&graph,&check,&diagnostics),"positions":other_positions(&graph,&bill),
+            "related":context(&graph,&check,&diagnostics,self.evidence_details),"positions":other_positions(&graph,&bill),
             "check":check,"review":review,"diagnostics":diagnostics,
             "bill":bill,"branches":branches,"bill_error":bill_error,
             "activity":self.activity.then(||activity::report(store)),

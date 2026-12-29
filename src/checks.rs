@@ -275,11 +275,17 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         let mut causes = Vec::new();
         for input in graph.upstream(pin) {
             if let Some(codes) = issues.get(input.as_str()) {
-                causes.extend(codes.iter().map(|code| json!({"pin":input,"code":code})));
+                for &code in codes {
+                    if input != *pin || code != "failed" {
+                        causes.push(json!({"pin":input,"code":code}));
+                    }
+                }
             }
         }
-        stale.push(json!({"code":"stale","pin":pin,"causes":causes,
-            "message":"Resolve the listed findings before using this result"}));
+        if !causes.is_empty() {
+            stale.push(json!({"code":"stale","pin":pin,"causes":causes,
+                "message":"Resolve the listed findings before using this result"}));
+        }
     }
     out.extend(stale);
     let mut matrix = Vec::new();

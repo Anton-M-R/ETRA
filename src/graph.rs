@@ -569,7 +569,7 @@ impl<'a> Graph<'a> {
             .collect()
     }
 
-    fn evidence_review(&self, pin: &str, details: bool) -> Value {
+    pub(crate) fn evidence_review(&self, pin: &str, details: bool) -> Value {
         let record = &self.store.records[pin];
         let spec = self.spec(pin);
         let test = self.spec(text(spec, "test"));
@@ -625,10 +625,20 @@ impl<'a> Graph<'a> {
             })
             .map(|p| self.node(p))
             .collect();
+        let implemented = crate::evidence::source_designs(self, &design);
         let evidence: Vec<_> = pins
             .iter()
             .filter(|p| self.spec(p)["kind"] == "evidence")
-            .map(|p| self.evidence_review(p, evidence_details))
+            .map(|p| {
+                let mut row = self.evidence_review(p, evidence_details);
+                row["subject_designs"] = json!(crate::evidence::tested_designs(
+                    self,
+                    &design,
+                    &implemented,
+                    self.spec(p)
+                ));
+                row
+            })
             .collect();
         Ok(
             json!({"questions":model::questions(),"clarifications":self.clarifications(pins),"exclude":selection.get("exclude").unwrap_or(&json!({})),

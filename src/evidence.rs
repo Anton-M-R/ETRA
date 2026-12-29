@@ -370,9 +370,31 @@ fn implementations<'a>(
     subjects
 }
 
+/// Inputs precede their consumers. An assembly can rely on its members'
+/// sources, but not on an unrelated device elsewhere in the selection.
+pub(crate) fn source_designs(graph: &Graph, design: &Pins) -> Pins {
+    let mut implemented = Pins::new();
+    for pin in &graph.order {
+        let kind = text(graph.spec(pin), "kind");
+        if DESIGNS.contains(&kind)
+            && design.contains(pin)
+            && (graph.store.records[pin]["hashes"] != json!({})
+                || (kind == "assembly" && !graph.inputs[pin].is_disjoint(&implemented)))
+        {
+            implemented.insert(pin.clone());
+        }
+    }
+    implemented
+}
+
 /// A dependency explains why a test applies. Only the subject, its assembly
 /// members and the schematic realized by a board receive implementation credit.
-fn tested_designs(graph: &Graph, design: &Pins, implemented: &Pins, claim: &Value) -> Pins {
+pub(crate) fn tested_designs(
+    graph: &Graph,
+    design: &Pins,
+    implemented: &Pins,
+    claim: &Value,
+) -> Pins {
     let subjects = names(claim, "subjects").filter(|p| design.contains(*p));
     if let Some(format) = graph.historical_format {
         return walk(
@@ -569,19 +591,7 @@ pub fn evaluate(
             ));
         }
     }
-    // Inputs precede their consumers. An assembly can rely on its members'
-    // sources, but not on an unrelated device elsewhere in the selection.
-    let mut implemented = Pins::new();
-    for pin in &graph.order {
-        let kind = text(graph.spec(pin), "kind");
-        if DESIGNS.contains(&kind)
-            && design.contains(pin)
-            && (graph.store.records[pin]["hashes"] != json!({})
-                || (kind == "assembly" && !graph.inputs[pin].is_disjoint(&implemented)))
-        {
-            implemented.insert(pin.clone());
-        }
-    }
+    let implemented = source_designs(graph, design);
     let (matrix, covered) = verification_matrix(graph, design, &implemented, &evidence, review);
     if (implemented.is_empty() && covered.is_empty())
         || !design.iter().any(|p| graph.spec(p)["kind"] == "need")

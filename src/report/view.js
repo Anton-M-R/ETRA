@@ -5,6 +5,7 @@ const report = JSON.parse($("#snapshot").textContent, (_,v,raw) =>
   Number.isInteger(v) && !Number.isSafeInteger(v) ? raw?.source || "See CLI for exact value" : v);
 const {configuration, check, diagnostics, review, graph, bill, branches, activity} = report;
 const records = new Map([...report.related, ...graph.nodes].map(row => [row.pin, row]));
+const evidence = new Map((review?.evidence || []).map(row => [row.pin,row]));
 const active = new Set(check.pins), pending = new Set(check.needs_review);
 const selected = records.get(configuration);
 const inputs = new Map(), consumers = new Map(), placements = new Map();
@@ -162,7 +163,7 @@ function detailsFor(n) {
     origin:"Origin",reason:"Rationale",goal:"Goal",constraints:"Constraints",reopen:"Revisit when",
     datum:"Datum",envelope:"Envelope",open:"Open questions",sku:"SKU"};
   const detail=el("dl","",Object.entries(fields).map(([k,title])=>note(title,n[k])));
-  const result=n.kind==="evidence" && review?.evidence.find(r=>r.pin===n.pin);
+  const result=evidence.get(n.pin) || n.evidence;
   if (result) {
     detail.append(note("Recording",recording(result)),
       note("Test",div("flex",traceLink(result.test),badge(result.mode))),
@@ -220,8 +221,9 @@ function finding(row,detail=false) {
   for (const x of row.rejected_retests||[]) {
     b.append(div("flex",small("Repeat rejected"),traceLink(x.pin),small(x.reason)));
   }
-  for (const k of ["subjects","targets"]) if(row[k]?.length) {
-    b.append(div("flex",small(k),row[k].map(p=>traceLink(p))));
+  if(row.test && !detail) b.append(div("flex",small("Test"),traceLink(row.test)));
+  for (const k of ["subjects","targets","conflicts"]) if(row[k]?.length) {
+    b.append(div("flex",small(k==="conflicts" ? "Conflicts with" : k),row[k].map(p=>traceLink(p))));
   }
   b.dataset.code=row.code;
   return b;
@@ -231,7 +233,11 @@ function credits(row,key,shared=false,scope) {
   if(missing.includes(key)) return [badge("No coverage for "+key,"bad")];
   // The matrix decides credit. In the detail panel, focus on subjects
   // that include this design, including tests of a containing assembly.
-  const relevant=pin=>!scope || (inputs.get(pin)||[]).some(e=>e.relation==="subjects" && scope.has(e.to));
+  const relevant=pin=>{
+    if(!scope) return true;
+    const result=evidence.get(pin);
+    return result?.subject_designs.some(p=>scope.has(p)) || result?.subjects.some(p=>scope.has(p));
+  };
   const results=row.passes.length ? [
     ...missing.filter(p=>!scope || scope.has(p)).map(pin=>button("result bad",()=>inspect(pin),"Missing · "+pin)),
     ...row.passes.filter(relevant).map(p=>shared && !pending.has(p) ? traceLink(p) : evidenceLink(p)),
@@ -281,6 +287,8 @@ function inspect(key,push=true,open=true) {
   const upstream=selectedReasons(key);
   const ownIssues=diagnostics.filter(d=>d.pin===key || (r && (d.pin===owner||d.pin===r.pin) && d.ref===r.ref));
   if (ownIssues.length) trace.append(facts("Findings",chunk(ownIssues,d=>finding(d,true),5)));
+  const conflicts=diagnostics.filter(d=>d.conflicts?.includes(key));
+  if (conflicts.length) trace.append(facts("Conflicting evidence",div("flex",conflicts.map(d=>traceLink(d.pin)))));
   const requires=[...upstream].filter(p=>p!==key &&
     ["need","function","quality","constraint","preference","assumption","decision","compatibility"].includes(records.get(p)?.kind));
   const results=check.matrix.filter(row=>upstream.has(row.requirement) || row.passes.includes(key) || row.rejected?.some(x=>x.pin===key));
@@ -300,7 +308,7 @@ function inspect(key,push=true,open=true) {
   const shared=kind==="part" && rows?.some(line=>line.role && !line.position && !line.design);
   const designs=kind==="part" && !shared ? (rows||[]).map(l=>l.design||l.details?.schematic).filter(Boolean)
     : ["position","interface","mechanical","software","schematic","pcb"].includes(kind) ? [owner] : [];
-  const scope=designs.length ? walk(designs,true) : null;
+  const scope=kind==="interface" ? walk(designs,true) : designs.length ? new Set(designs) : null;
   if (rows) section(facts("Placements",chunk(rows,placement,4)));
   if (shared) section(div("hint","A role without a design or position inherits the assembly purpose. These results do not establish a test of the part."));
   if (kind!=="configuration" && kind!=="bom") section(links(shared?"Assembly purpose and decisions":"Purpose and decisions",requires));

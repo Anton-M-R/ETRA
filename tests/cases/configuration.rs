@@ -71,6 +71,31 @@ fn saving_an_unchanged_reviewed_input_does_not_invalidate_its_consumers() {
 }
 
 #[test]
+fn a_failed_result_only_goes_stale_when_its_inputs_change() {
+    let p = Project::new();
+    software(&p);
+    p.revise("run", json!({"outcome":"fail","observed":"Wrong digit"}));
+    let current = p.fail(&["check"], 1);
+    assert_eq!(codes(&current), BTreeSet::from(["failed"]));
+    assert!(strings(&current["data"]["needs_review"]).contains("run@2"));
+
+    p.write("design/main.c", "int channel(void) {return 2;}\n");
+    let changed = p.fail(&["check"], 1);
+    assert!(codes(&changed).contains("failed"));
+    let stale = changed["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "stale")
+        .unwrap();
+    assert_eq!(stale["pin"], "run@2");
+    assert_eq!(
+        stale["causes"],
+        json!([{"pin":"firmware@1","code":"changed"}])
+    );
+}
+
+#[test]
 fn trace_a_stale_pass_to_an_open_input_without_bisecting_the_graph() {
     let p = configured(json!({}));
     p.revise("lookup", json!({"open":["Confirm available memory"]}));
@@ -356,6 +381,10 @@ fn a_supporting_calculation_cannot_credit_a_second_implementation() {
         );
         let row = &p.fail(CHECK, 1)["data"]["matrix"][0];
         assert_eq!(row["missing_subjects"], json!(["firmware@1"]));
+        assert_eq!(
+            p.ok(&["review", "unit"])["evidence"][0]["subject_designs"],
+            json!([display])
+        );
     }
     p.revise(
         "run",
@@ -363,6 +392,10 @@ fn a_supporting_calculation_cannot_credit_a_second_implementation() {
     );
     p.revise("unit", json!({"evidence":["run@5"]}));
     p.ok(CHECK);
+    assert_eq!(
+        p.ok(&["review", "unit"])["evidence"][0]["subject_designs"],
+        json!(["firmware@1", "reader@1", "remote@3"])
+    );
 }
 
 #[test]

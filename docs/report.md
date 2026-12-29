@@ -14,6 +14,8 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 **Review** shows the result of `check --config kit`. Start at a blocker or a requirement. Expand a group of findings to inspect each affected revision. Select a result to inspect its recorded outcome, subjects and inputs. A recorded pass can be stale. Use the matrix to see which passes apply. Select a stale result to see its causes. Follow an affected record to its direct consumers and further impact in this selection.
 
+Follow **Conflicting evidence** from a blocked pass to the result that contradicts it. You can inspect its test even if the configuration omits the failure.
+
 Open **Recorded results** to distinguish a command run from an attestation. The default HTML omits the reviewer fields on results and title corrections. Names in free text remain visible. For a private review, add `--evidence-details` to include saved observations, uncertainties, command arguments, tool and reviewer names. Compare the command and observations with the procedure. A successful process can run the wrong check. A linked report can describe different conditions.
 
 Select a decision to see the chosen proposal, alternatives and rationale. Check the answers about removal, existing work and simpler designs. An unanswered question on a selected decision blocks release. A human must judge the answers.

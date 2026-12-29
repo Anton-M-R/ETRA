@@ -142,6 +142,8 @@ When two implementations share a requirement, check both. A display can use a se
 
 An assembly check includes its direct design members and their members. A board check includes its selected schematic. Other dependencies explain why a check applies. They do not transfer credit between devices.
 
+Use `review CONFIG` to compare each result's `subjects` with `subject_designs`. The latter lists the selected designs within the scope of the test. Use `matrix CONFIG` to see whether the result counts for each requirement.
+
 For a purchased assembly with no drawing or source files, pin the selected bill in the test. For example, `list@1` uses `lead@1`. The inspection has `"uses":["route@1","list@1"]` and the result has `"subjects":["lead@1"]`. Check the lead against that list. A new list revision requires a new inspection.
 
 For a shared interface, check the requirement on at least one implementation. Checking the pin map alone cannot establish temperature accuracy. After a sensor passes the accuracy test, a joint pin-map check covers the link to firmware that only selects the ADC channel. If the firmware also implements the transfer function directly, check that behavior too.
