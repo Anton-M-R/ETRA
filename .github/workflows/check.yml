@@ -20,7 +20,9 @@ jobs:
         include:
           - os: ubuntu-latest
             python: "3.11"
-          - os: macos-latest
+          # Keep the macOS check on the Intel runner pool. The Arm pool can
+          # time out before GitHub assigns a runner.
+          - os: macos-26-intel
             python: "3.12"
     runs-on: ${{ matrix.os }}
     steps:

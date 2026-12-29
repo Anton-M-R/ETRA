@@ -61,4 +61,4 @@ cargo test --locked --test cli arm_firmware -- --ignored
 cargo test --locked --test cli native_scope -- --ignored
 ```
 
-Run all three with `cargo test --locked --test cli -- --ignored`. CI tests the installed CLI and the regular example generator on Linux and macOS. The ARM, KiCad and solid checks are local integrations. None of these tests measures a physical product.
+Run all three with `cargo test --locked --test cli -- --ignored`. Push and pull request jobs test the installed CLI and the regular example generator on Linux and Intel macOS. The Cortex-M0, KiCad and solid checks are local integrations. None of these tests measures a physical product.
