@@ -46,6 +46,7 @@ class Parallel(Project):
         result = self.run_cli("check", "--base", base, code=2)
         self.assertIn("pin-content", self.codes(result))
         self.assertIn("face@1", result["diagnostics"][0]["message"])
+        self.assertIn("view@2", result["diagnostics"][0]["message"])
 
     def test_concurrent_appends_publish_one_complete_revision(self):
         def append(title):

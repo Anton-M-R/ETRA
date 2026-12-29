@@ -116,10 +116,11 @@ impl Tree {
     }
 
     pub fn register(&self) -> impl Iterator<Item = &str> {
-        self.entries
-            .keys()
-            .map(String::as_str)
-            .filter(|s| *s == POLICY || s.starts_with(".engtrace/records/"))
+        self.entries.keys().map(String::as_str).filter(|s| {
+            *s == POLICY
+                || s.starts_with(".engtrace/records/")
+                || s.starts_with(".engtrace/reviews/")
+        })
     }
 
     pub fn restore<'a>(

@@ -57,6 +57,15 @@ enum Action {
         #[arg(long)]
         dry_run: bool,
     },
+    /// Record one review of specific unchanged drafts. This keeps all pins and runs.
+    Approve {
+        #[arg(required = true, value_name = "ID@REV")]
+        pins: Vec<String>,
+        #[arg(long, value_name = "NAME")]
+        reviewed_by: String,
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// List current revisions.
     List {
         #[arg(long)]
@@ -188,6 +197,7 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
             };
             store.save(parse(&raw)?, reviewed_by.as_deref(), None, clarification.as_deref(), *dry_run)?
         }
+        Action::Approve { pins, reviewed_by, dry_run } => store.approve(pins, reviewed_by, *dry_run)?,
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
         Action::Edit { key } => {
             let pin = store.resolve(key)?;

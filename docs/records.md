@@ -25,6 +25,10 @@ Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix
 
 An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digits, hyphens or underscores. Links require exact pins such as `carrier@1`. A bare ID in an ordinary read means the latest revision, which may be a draft. Under `--config` it means the unique selected revision. `show` returns a saved record. `history` returns all revisions. `diff` compares two pins of one ID.
 
+For drafts that did not change during review, use `approve PIN... --reviewed-by NAME`. Give only the exact revisions you reviewed. The optional `--dry-run` returns the proposed review and its input digests. The CLI writes one file in `.engtrace/reviews/` for the whole set. Commit that file. No consumer needs a new revision. Repeat a process with `run` if its inputs changed.
+
+`show` and `history` report the effective `state` and `reviewer`. If a separate review exists, `approvals` maps its digest to the reviewer's name. A merge can bring more than one review of the same draft. The record's `digest` still identifies the original file. Changing the content under the same pin invalidates the review.
+
 ## Follow an engineering need
 
 | Kind | What belongs here |

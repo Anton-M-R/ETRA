@@ -53,6 +53,8 @@ Keep the job definition, executable, base choice and branch rules under independ
 
 Run `engtrace release NAME CONFIG@REV --base "$BASE_SHA"` after committing the configuration, its inputs, policy and controlled files. The CLI checks a separate reconstruction of HEAD before publishing the manifest. An unrelated uncommitted draft without new controlled files can stay outside the release. Commit the new file in `.engtrace/releases/`. Keep its source commit reachable. Use a new name for each baseline.
 
+Create the release on a commit you will retain. If the team squash-merges a branch, release from the resulting commit or keep a protected tag on the original input commit. Otherwise branch deletion and garbage collection can remove the only copy of the inputs needed for verification.
+
 | Symptom | Recovery |
 | --- | --- |
 | `changed`, `missing` or `stale` | Restore the intended bytes from a trusted copy, or save a revision, review affected consumers and repeat the applicable checks. |

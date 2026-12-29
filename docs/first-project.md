@@ -68,7 +68,9 @@ Review the C test and the shell script before you run them. The program after `-
 ```sh
 compiler=$(cc --version | head -n 1)
 engtrace run --test host@1 --subject levels@1 --id trial \
-  --tool "$compiler" --reviewed-by Example -- sh checks/host.sh
+  --tool "$compiler" -- sh checks/host.sh
+engtrace show trial@1
+engtrace approve trial@1 --reviewed-by Example
 engtrace save - --reviewed-by Example <<'JSON'
 {
   "id":"kit","kind":"configuration","title":"Indicator prototype",

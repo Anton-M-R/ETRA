@@ -129,8 +129,10 @@ class NativeChecks(Project):
             evidence=["observed@1"],
         )
         self.run_cli("check", "--config", "target")
+        edit = self.run_cli("edit", "observed")["data"]
+        self.run_cli("save", "-", "--reviewed-by", "operator", spec=edit, code=2)
         self.run_cli(
-            "save", "-", "--reviewed-by", "operator", spec=self.run_cli("edit", "observed")["data"]
+            "save", "-", "--reviewed-by", "operator", spec=dict(edit, observed="New result")
         )
         save(
             self,

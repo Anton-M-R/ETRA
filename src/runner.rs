@@ -1,6 +1,6 @@
 //! Run only a command supplied directly after --. Never evaluate commands from records.
 
-use crate::checks::{execution_inputs, sources_current};
+use crate::checks::{execution_inputs, require_current};
 use crate::error::{Error, Result, ensure};
 use crate::fields::{array, fields, object, string, text};
 use crate::graph::{Graph, Pins};
@@ -100,25 +100,7 @@ impl Run {
         }
         let inputs = execution_inputs(&graph, &self.test, &subjects);
         let pins = object(&inputs, "inputs")?.keys().cloned().collect::<Pins>();
-        for pin in &pins {
-            ensure!(
-                graph.latest(pin) == pin,
-                "stale",
-                "Review superseded input {pin}"
-            );
-        }
-        let mut findings = Vec::new();
-        sources_current(&graph, &pins, &mut Vec::new(), &mut findings)?;
-        if let Some(first) = findings.first() {
-            return Err(Error::new(
-                "stale",
-                format!(
-                    "Check input {} at {}",
-                    text(first, "pin"),
-                    text(first, "path")
-                ),
-            ));
-        }
+        require_current(&graph, &pins)?;
         Ok(inputs)
     }
 

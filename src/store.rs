@@ -2,6 +2,7 @@
 
 use crate::error::{Error, Result, ensure};
 use crate::fields::{fields, object, string, text};
+use crate::graph::{Graph, Pins};
 use crate::json::{encode, read, seal, unseal};
 use crate::model::{identifier, split_pin, validate, validate_links};
 use crate::sources::{self, Policy};
@@ -65,6 +66,10 @@ pub fn init(root: &Path, name: &str, control: &[String], ignore: &[String]) -> R
 pub fn file_for(pin: &str) -> Result<String> {
     let (id, rev) = split_pin(pin)?;
     Ok(format!(".engtrace/records/{id}/{rev:09}.json"))
+}
+
+pub fn review_path(digest: &str) -> String {
+    format!(".engtrace/reviews/{digest}.json")
 }
 
 pub fn register_files(root: &Path) -> Result<Vec<PathBuf>> {
@@ -173,6 +178,11 @@ impl Store {
             let data = read(&path)?;
             let label = path.strip_prefix(root).unwrap().to_string_lossy();
             unseal(&data, &label)?;
+            // Sorted paths place the immutable records before their reviews.
+            if path.parent() == Some(folder.join("reviews").as_path()) {
+                store.apply_review(&data, &label)?;
+                continue;
+            }
             if path.parent() == Some(folder.join("releases").as_path()) {
                 let name = identifier(string(&data["name"], "release name")?)?;
                 ensure!(
@@ -238,32 +248,124 @@ impl Store {
                 "draft" if data["reviewer"].is_null() => (),
                 _ => return Err(Error::invalid(format!("Invalid state for {pin}"))),
             }
-            validate_clarification(&data, previous.map(|p| &store.records[p]))?;
             store.heads.insert(id.into(), pin.into());
             store.specs.insert(pin.into(), spec);
             store.records.insert(pin.into(), data);
         }
         for (pin, spec) in &store.specs {
+            let record = &store.records[pin];
+            if record.get("clarification").is_some() {
+                let (id, rev) = split_pin(pin)?;
+                validate_clarification(record, store.records.get(&format!("{id}@{}", rev - 1)))?;
+            }
             let expected = store.pinned(spec)?;
-            if let Some(execution) = store.records[pin].get("execution") {
+            if let Some(execution) = record.get("execution") {
                 ensure!(
                     spec["kind"] == "evidence",
                     "invalid",
                     "Only evidence can record a process"
                 );
                 crate::runner::validate(execution, spec, &store.specs[text(spec, "test")])?;
+                for (input, digest) in object(&execution["inputs"], "execution inputs")? {
+                    ensure!(
+                        store
+                            .records
+                            .get(input)
+                            .is_some_and(|r| r["digest"] == *digest),
+                        "pin-content",
+                        "{pin} was run against different content for {input}"
+                    );
+                }
             }
-            if let Some(inputs) = store.records[pin].get("inputs") {
-                ensure!(
-                    inputs == &expected,
-                    "pin-content",
-                    "{pin} was saved against different input content. Reconcile the Git conflict before review."
-                );
+            if let Some(inputs) = record.get("inputs") {
+                if inputs != &expected {
+                    let changed = object(inputs, "inputs")?
+                        .keys()
+                        .chain(object(&expected, "inputs")?.keys())
+                        .find(|key| inputs.get(*key) != expected.get(*key))
+                        .unwrap();
+                    return Err(Error::new(
+                        "pin-content",
+                        format!(
+                            "{pin} was saved against different content for {changed}. Reconcile the Git conflict before review."
+                        ),
+                    ));
+                }
             } else if expected != json!({}) {
                 store.unbound.insert(pin.clone());
             }
         }
         Ok(store)
+    }
+
+    /// Overlay review metadata after validating the original sealed revision.
+    /// The digest still identifies the untouched file, including its initial draft state.
+    fn apply_review(&mut self, data: &Value, path: &str) -> Result<()> {
+        let keys = ["digest", "records", "reviewer"];
+        fields(data, &keys, &keys, "review")?;
+        let digest = text(data, "digest");
+        ensure!(
+            path == review_path(digest),
+            "modified",
+            "Wrong review path: {path}"
+        );
+        let reviewer = string(&data["reviewer"], "reviewer")?;
+        let records = object(&data["records"], "reviewed records")?;
+        ensure!(!records.is_empty(), "invalid", "Empty review");
+        for (pin, expected) in records {
+            let record = self
+                .records
+                .get_mut(pin)
+                .ok_or_else(|| Error::new("unknown", format!("Review refers to missing {pin}")))?;
+            ensure!(
+                &record["digest"] == expected,
+                "pin-content",
+                "The review of {pin} belongs to different content. Reconcile the Git conflict."
+            );
+            // Independent reviewers may have attested the same draft on separate branches.
+            if record.get("approvals").is_none() {
+                ensure!(
+                    record["state"] == "draft",
+                    "invalid",
+                    "Expected an original draft: {pin}"
+                );
+                record["state"] = json!("reviewed");
+                record["reviewer"] = json!(reviewer);
+            }
+            record["approvals"][digest] = json!(reviewer);
+        }
+        Ok(())
+    }
+
+    pub fn approve(&self, pins: &[String], reviewer: &str, dry_run: bool) -> Result<Value> {
+        ensure!(
+            !reviewer.trim().is_empty() && !pins.is_empty(),
+            "invalid",
+            "Name a reviewer and at least one draft"
+        );
+        let graph = Graph::new(self, None)?;
+        let mut records = json!({});
+        let mut inputs = Pins::new();
+        for pin in pins {
+            split_pin(pin)?;
+            let record = &self.records[&self.resolve(pin)?];
+            ensure!(
+                records.get(pin).is_none() && record["state"] == "draft",
+                "conflict",
+                "Expected a distinct unreviewed pin: {pin}"
+            );
+            records[pin] = record["digest"].clone();
+            inputs.insert(pin.clone());
+            if let Some(run) = record["execution"]["inputs"].as_object() {
+                inputs.extend(run.keys().cloned());
+            }
+        }
+        crate::checks::require_current(&graph, &inputs)?;
+        let event = seal(json!({"reviewer":reviewer,"records":records}));
+        if !dry_run {
+            publish(&self.root.join(review_path(text(&event, "digest"))), &event)?;
+        }
+        Ok(event)
     }
 
     fn pinned(&self, spec: &Value) -> Result<Value> {
@@ -306,6 +408,16 @@ impl Store {
         );
         if let Some(name) = reviewer {
             ensure!(!name.trim().is_empty(), "invalid", "Expected a reviewer");
+        }
+        if let Some(pin) = previous
+            && execution.is_none()
+        {
+            let prior = &self.records[pin];
+            ensure!(
+                prior.get("execution").is_none() || prior["spec"] != data,
+                "invalid",
+                "Use approve for an unchanged draft run or run to repeat {pin}"
+            );
         }
         let mut record = sources::capture(&self.root, &data)?;
         let merged = sources::effective(&record)?;

@@ -1,6 +1,6 @@
 //! Inspect trace consistency without executing project code.
 
-use crate::error::Result;
+use crate::error::{Error, Result, ensure};
 use crate::fields::{names, text};
 use crate::graph::{Graph, Pins, walk};
 use crate::json::inspect_file;
@@ -42,7 +42,7 @@ fn purposes(graph: &Graph, active: &Pins, out: &mut Vec<Value>) {
 }
 
 /// A selected JSON object may be unchanged when another object in the same file changes.
-pub(crate) fn sources_current(
+fn sources_current(
     graph: &Graph,
     active: &Pins,
     other_edits: &mut Vec<Value>,
@@ -84,6 +84,29 @@ pub(crate) fn sources_current(
             }
             out.push(json!({"code":"changed","pin":pin,"path":name,"message":"Source no longer matches this revision"}));
         }
+    }
+    Ok(())
+}
+
+pub(crate) fn require_current(graph: &Graph, pins: &Pins) -> Result<()> {
+    for pin in pins {
+        ensure!(
+            graph.latest(pin) == pin,
+            "stale",
+            "Review superseded input {pin}"
+        );
+    }
+    let mut findings = Vec::new();
+    sources_current(graph, pins, &mut Vec::new(), &mut findings)?;
+    if let Some(first) = findings.first() {
+        return Err(Error::new(
+            "stale",
+            format!(
+                "Check input {} at {}",
+                text(first, "pin"),
+                text(first, "path")
+            ),
+        ));
     }
     Ok(())
 }

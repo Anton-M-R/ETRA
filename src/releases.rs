@@ -7,7 +7,7 @@ use crate::graph::{Graph, Pins};
 use crate::json::seal;
 use crate::model::{identifier, split_pin};
 use crate::repository::{POLICY, Tree, history};
-use crate::store::{Store, file_for};
+use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
@@ -42,12 +42,16 @@ fn manifest(
 ) -> Result<Value> {
     let mut records = json!({});
     let mut reviews = json!({});
+    let mut approvals = json!({});
     let mut native = json!({});
     let mut has_bom = false;
     for pin in names(report, "pins") {
         let record = &store.records[pin];
         records[pin] = record["digest"].clone();
         reviews[pin] = record["reviewer"].clone();
+        if let Some(events) = record.get("approvals") {
+            approvals[pin] = events.clone();
+        }
         for path in record["hashes"].as_object().unwrap().keys() {
             native[path] = json!(tree.entries[path].oid);
         }
@@ -69,6 +73,9 @@ fn manifest(
         "policy":tree.entries[POLICY].oid,"records":records,"reviews":reviews,"native":native,
         "matrix":report["matrix"],"physical_verification":false,"bom":bom});
     if format >= 2 {
+        if approvals != json!({}) {
+            body["approvals"] = approvals;
+        }
         if !items(report, "clarifications").is_empty() {
             body["clarifications"] = report["clarifications"].clone();
         }
@@ -134,6 +141,9 @@ pub fn release(
     paths.insert(POLICY.into());
     for pin in &pins {
         paths.insert(file_for(pin)?);
+        if let Some(events) = store.records[pin]["approvals"].as_object() {
+            paths.extend(events.keys().map(|id| review_path(id)));
+        }
     }
     for note in items(&report, "clarifications") {
         paths.insert(file_for(text(note, "pin"))?);
