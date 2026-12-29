@@ -211,6 +211,19 @@ impl<'a> Graph<'a> {
     pub fn upstream(&self, pin: &str) -> Pins {
         walk(&self.inputs, [pin])
     }
+
+    /// Old writers could omit an inferred repeat. Never omit an explicit
+    /// dependency or infer the contents of any record from the manifest.
+    pub(crate) fn legacy_pins(&self, config: &str, records: &Value) -> Pins {
+        let roots = self.relations[config]
+            .iter()
+            .filter(|(link, pin)| link != "retest" || records.get(pin).is_some())
+            .map(|(_, pin)| pin.as_str());
+        let mut pins = walk(&self.inputs, roots);
+        pins.insert(config.into());
+        pins
+    }
+
     pub fn resolve(&self, key: &str) -> Result<String> {
         if self.config.is_none() {
             return self.store.resolve(key);

@@ -38,7 +38,7 @@ The [format 1 fixture](../tests/fixtures/python-v1.json) contains synthetic file
 
 The [format 3 fixture](../tests/fixtures/format-3.json) leaves a critical resistor unpopulated. Its old bill verifies. A new release must explain the omission. The test checks that the new bill distinguishes this resistor from a mounting hole excluded from purchasing.
 
-The [format 4 fixture](../tests/fixtures/format-4.json) renumbers a drawing after a failed measurement. The test recovers the historical bill, reports the contradiction and rejects a new release. It also checks that a changed bill with a new digest cannot pass reconstruction.
+The [format 4 fixture](../tests/fixtures/format-4.json) renumbers a drawing after a failed measurement. The test recovers the historical bill, reports the contradiction and rejects a new release. A second commit adds a passing repeat that the earlier writer omitted from the manifest. The tests reproduce that release and check that format 5 binds the correction. A changed bill or a missing selected record fails reconstruction even with a new digest.
 
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 

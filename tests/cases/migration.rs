@@ -157,7 +157,8 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     p.revise("kit", json!({"roots":["parts@2"]}));
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 4);
+    assert_eq!(current["format"], 5);
+    assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
     assert_eq!(&bill["native_omissions"], flags);
     assert_eq!(bill["omissions"][0]["position"], "circuit@1:R2");
@@ -196,4 +197,56 @@ fn a_contradicted_baseline_is_recoverable_without_qualifying_the_design() {
     let rejected = p.fail(&["bom", "--release", "door"], 2);
     assert!(codes(&rejected).contains("modified"));
     assert!(rejected["data"].is_null());
+}
+
+#[test]
+fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
+    // At 0338229 the renumbered drawing needed no repeat. The original source
+    // commit still has a reviewed repeat against the current drawing.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-4.json")).unwrap();
+    let files = merge(old["files"].clone(), old["resolved"]["files"].clone());
+    let release = &old["resolved"]["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &files), release["commit"]);
+    p.write(".engtrace/releases/resolved.json", release.to_string());
+    assert!(release["records"].get("probe@2").is_none());
+    assert_eq!(p.ok(&["verify", "resolved"]), *release);
+    assert_eq!(p.ok(&["bom", "--release", "resolved"]), release["bom"]);
+    // The configuration explicitly selects reading@1 in every format.
+    let mut missing = release.clone();
+    missing.as_object_mut().unwrap().remove("digest");
+    for key in ["records", "reviews"] {
+        missing[key].as_object_mut().unwrap().remove("reading@1");
+    }
+    missing["digest"] = super::release::seal(&missing).into();
+    p.write(".engtrace/releases/resolved.json", missing.to_string());
+    assert!(codes(&p.fail(&["verify", "resolved"], 2)).contains("modified"));
+    p.write(".engtrace/releases/resolved.json", release.to_string());
+
+    let current = p.ok(&["release", "updated", "kit@1"]);
+    assert_eq!(current["format"], 5);
+    assert!(current["records"]["probe@2"].is_string());
+    let failed = p.ok(&["show", "probe@1"]);
+    assert_eq!(
+        current["retests"],
+        json!([{
+            "failure":"probe@1","failure_digest":failed["digest"],"repeat":"probe@2"
+        }])
+    );
+    assert_eq!(
+        p.ok(&["check", "--config", "kit"])["retests"],
+        current["retests"]
+    );
+    assert_eq!(current["bom"], release["bom"]);
+    assert_eq!(p.ok(&["verify", "updated"]), current);
+
+    // Re-sealing an old selection under the new format cannot drop the repeat.
+    let mut forged = release.clone();
+    forged.as_object_mut().unwrap().remove("digest");
+    forged["name"] = json!("updated");
+    forged["format"] = json!(5);
+    forged["retests"] = json!([]);
+    forged["digest"] = super::release::seal(&forged).into();
+    p.write(".engtrace/releases/updated.json", forged.to_string());
+    assert!(codes(&p.fail(&["verify", "updated"], 2)).contains("modified"));
 }

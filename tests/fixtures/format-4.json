@@ -311,5 +311,120 @@
       "parts@1": "tester",
       "reading@1": "tester"
     }
+  },
+  "resolved": {
+    "files": {
+      ".engtrace/records/probe/000000002.json": {
+        "digest": "06369baec10e457e55f02c8f7dc7e86875ef88d5f0dac768cab05ec21db2a051",
+        "hashes": {
+          "fixture/test.txt": "c45e123a24f8eebccc1450de0739e1a4bea19cb193570e675414d14377343ca2"
+        },
+        "inputs": {
+          "block@1": "7c0509619dfe4e058200a3a2e7c31e2db124351df61f8165ed6e58a9561cd98f",
+          "gap@1": "c31144f0fb2c10c39bee560a4b5ef3d2932e12750f2711eab163847ad372ccc1"
+        },
+        "pin": "probe@2",
+        "previous": "c5144e52f5844aa9c0fea2db741d0e82d38406b07009df70a00272f7aba4b62f",
+        "reviewer": "tester",
+        "spec": {
+          "conditions": "Latched",
+          "id": "probe",
+          "kind": "evidence",
+          "observed": "0.5 mm",
+          "outcome": "pass",
+          "sources": [
+            "fixture/test.txt"
+          ],
+          "subjects": [
+            "block@1"
+          ],
+          "test": "gap@1",
+          "title": "Gap"
+        },
+        "state": "reviewed"
+      },
+      "fixture/test.txt": "0.5 mm\n"
+    },
+    "release": {
+      "assumptions": [],
+      "bom": {
+        "bom": "parts@1",
+        "configuration": "kit@1",
+        "estimated": true,
+        "installed_cost": {},
+        "lines": [
+          {
+            "design": "block@1",
+            "item": "blank@1",
+            "origin": null,
+            "path": "stop",
+            "quantity": 1,
+            "role": "Block",
+            "sku": "B",
+            "source": "parts@1"
+          }
+        ],
+        "native_omissions": [],
+        "omissions": [],
+        "purchase_cost": {},
+        "stock": null,
+        "totals": [
+          {
+            "installed": 1,
+            "item": "blank@1",
+            "on_hand": null,
+            "pack": 1,
+            "sku": "B",
+            "to_buy": 1
+          }
+        ],
+        "unpriced": [
+          "blank@1"
+        ],
+        "variant": "a"
+      },
+      "commit": "db1dc1bdf24722261e14ae0a182fa8b9de27a2b8",
+      "configuration": "kit@1",
+      "digest": "e7ed63bd0380c15a5edd1da75be990ab5b67e563d15102cd7d3b280166ff0eaa",
+      "format": 4,
+      "matrix": [
+        {
+          "criterion": "Gap less than 1 mm",
+          "fit_subjects": [],
+          "passes": [
+            "reading@1"
+          ],
+          "requirement": "close@1",
+          "title": "Close the door",
+          "verification": "measurement"
+        }
+      ],
+      "name": "resolved",
+      "native": {
+        "fixture/new.txt": "4d244b128775290317bdd0a85baf33fb7e448e13",
+        "fixture/part.scad": "e12b582f30b7a0ad57115c511e3b01dcc41e0aa9"
+      },
+      "necessity_verified": false,
+      "physical_verification": false,
+      "policy": "c0df32b29d13a2be2024219f36dff488c72d2910",
+      "records": {
+        "blank@1": "a97db8c1aea47fc5ec5bb0b55462b0d5af758d574893401a649dea3a2eb73158",
+        "block@1": "7c0509619dfe4e058200a3a2e7c31e2db124351df61f8165ed6e58a9561cd98f",
+        "close@1": "62033f17134dfa889e72fffea21bca052ced951f9d34e8b74ef107461da37ef3",
+        "gap@1": "c31144f0fb2c10c39bee560a4b5ef3d2932e12750f2711eab163847ad372ccc1",
+        "kit@1": "1ccb648a413ca8b0ed255f2a9c6c104e9d900169668cadb174e9051abb371f23",
+        "parts@1": "cf731ec28fcad4ffbc55cda993865bee7d944a4833181d18dc52e541583bea77",
+        "reading@1": "632f869c0dd4b8c83b4fb7153528197ff4232ed34223899cf65bc1faa7f80553"
+      },
+      "reviews": {
+        "blank@1": "tester",
+        "block@1": "tester",
+        "close@1": "tester",
+        "gap@1": "tester",
+        "kit@1": "tester",
+        "parts@1": "tester",
+        "reading@1": "tester"
+      }
+    }
   }
 }

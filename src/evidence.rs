@@ -13,7 +13,7 @@ fn issue(code: &str, pin: &str, message: &str) -> Value {
 }
 
 pub(crate) struct Adverse {
-    pin: String,
+    pub(crate) pin: String,
     targets: Pins,
     subjects: Pins,
     pub retest: Option<String>,

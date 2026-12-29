@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 4;
+const FORMAT: u64 = 5;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -87,10 +87,19 @@ fn manifest(
         body["necessity_verified"] = json!(false);
         body["assumptions"] = report["assumptions"].clone();
     }
+    if format >= 5 {
+        body["retests"] = report["retests"].clone();
+    }
     Ok(seal(body))
 }
 
-fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value, Vec<Value>)> {
+fn rebuild(
+    tree: &Tree,
+    name: &str,
+    config: &str,
+    format: u64,
+    previous: Option<&Value>,
+) -> Result<(Value, Vec<Value>)> {
     let temp = tempfile::tempdir()?;
     let mut blobs = tree.blobs()?;
     tree.restore(&mut blobs, temp.path(), tree.register())?;
@@ -126,6 +135,20 @@ fn rebuild(tree: &Tree, name: &str, config: &str, format: u64) -> Result<(Value,
     if !findings.is_empty() {
         findings.extend(conflicts);
         return Ok((Value::Null, findings));
+    }
+    if format < 5
+        && let Some(previous) = previous
+        && !items(&report, "retests").is_empty()
+    {
+        // Validate every repeat against the commit first. Only the historical
+        // list of frozen records can differ from a newly issued release.
+        let pins = graph.legacy_pins(config, &previous["records"]);
+        report["pins"] = json!(pins);
+        report["clarifications"] = json!(graph.clarifications(&pins));
+        report["assumptions"]
+            .as_array_mut()
+            .unwrap()
+            .retain(|a| pins.contains(text(a, "pin")));
     }
     Ok((
         manifest(&archived, tree, name, config, &report, format)?,
@@ -181,7 +204,7 @@ pub fn release(
         return Ok((Value::Null, findings));
     }
     let expected = manifest(store, &tree, name, config, &report, FORMAT)?;
-    let (archived, findings) = rebuild(&tree, name, config, FORMAT)?;
+    let (archived, findings) = rebuild(&tree, name, config, FORMAT, None)?;
     if !findings.is_empty() {
         return Ok((Value::Null, findings));
     }
@@ -214,7 +237,13 @@ pub fn verify(store: &Store, name: &str) -> Result<(Value, Vec<Value>)> {
         "modified",
         "Expected an exact Git commit"
     );
-    let (mut expected, findings) = rebuild(&tree, name, text(result, "configuration"), format)?;
+    let (mut expected, findings) = rebuild(
+        &tree,
+        name,
+        text(result, "configuration"),
+        format,
+        Some(result),
+    )?;
     if expected.is_null() {
         return Ok((Value::Null, findings));
     }

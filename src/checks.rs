@@ -281,9 +281,13 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         review.retain(|p| heads.contains(p));
         "working"
     };
+    let retests: Vec<_> = graph.adverse.iter().filter_map(|a| {
+        let repeat = a.retest.as_ref().filter(|p| !review.contains(*p))?;
+        Some(json!({"failure":a.pin,"failure_digest":store.records[&a.pin]["digest"],"repeat":repeat}))
+    }).collect();
     Ok((
         json!({"needs_review":review,"other_edits":other_edits,"uncovered":gaps,"drafts":drafts,
-        "export_reviews":graph.export_reviews(&active),
+        "export_reviews":graph.export_reviews(&active),"retests":retests,
         "pins":active,"clarifications":graph.clarifications(&active),"mode":mode,"matrix":matrix,"assumptions":assumptions,
         "physical_verification":false,"necessity_verified":false}),
         out,

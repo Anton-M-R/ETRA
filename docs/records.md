@@ -140,7 +140,7 @@ Use a distinct result ID for each procedure and variant. If two variants share a
 
 The link preserves the earlier digest without making the failed input part of the current design. The same test, subject and target checks still apply. If the unused failure remains a working head, retire it after review.
 
-The graph shows a `retest` link when the configuration depends on a corrective report outside its evidence list. The release includes the report and its inputs. Changing the report invalidates that resolution. Only explicitly selected passes earn credit in the matrix. The [activity log](activity.md) can show a successful rerun before a reviewer accepts it.
+The graph shows a `retest` link when the configuration depends on a corrective report outside its evidence list. Read `data.retests` in the configuration check or release for the exact failures and accepted repeats. The release includes the report and its inputs. Changing the report invalidates that resolution. Only explicitly selected passes earn credit in the matrix. The [activity log](activity.md) can show a successful rerun before a reviewer accepts it.
 
 ## Distinguish the plan, purchase and build
 
