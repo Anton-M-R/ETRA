@@ -3,6 +3,7 @@
 pub mod activity;
 pub mod bom;
 pub mod checks;
+pub mod context;
 pub mod electronics;
 pub mod error;
 pub mod evidence;

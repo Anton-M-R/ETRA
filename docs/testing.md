@@ -27,6 +27,7 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 | Cases in [tests/cases](../tests/cases) | Checks |
 | --- | --- |
 | `activity` | Concurrent history, lookup after a broken merge, artifact changes, disabled storage, deadlines and private output |
+| `context` | Search, ambiguous selections, configuration history, earlier failures, cross-system constraints, limits, stale results, cost scope and omitted rows |
 | `report` | The exported check, graph, review and bill against CLI results, snapshots with blockers, text escaping, private activity and output file protection |
 | `adoption`, `cli`, `parallel`, `sources` | Existing work, external edits, deleted history, concurrent writers, merge conflicts, authoritative data and generated files |
 | `protocol`, `purpose`, `configuration` | Structured errors, graph direction, role groups, reasons, decisions, scope, joint checks, contradictions and limited clarifications |
@@ -58,6 +59,12 @@ The standard reader fixture uses the example KiCad export, the shared interface 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.
 
 Compare the purposes of positions, parts and shared roles with `why` for the same selection. Check that the fastener shows assembly context. In a disposable reader project, change the exported tolerance to 2% and save the schematic. Repin the bill to that schematic while the board still uses the old pin. Check that the source change and the stale result appear before grouped position findings. Open R1. Its tolerance interval is 9800 to 10200 ohm. Its working limits are 9900 to 10100 ohm.
+
+## Check a handoff
+
+A new agent should reach a reviewable contribution within minutes from a short engineering assignment. Use a disposable project with committed releases, multiple options, a failed trial and unrelated work in progress. Give the agent the installed tool, the project and its normal [instructions](agent-guidance.md). Give one sentence without commands, record IDs or clues about related systems.
+
+Write the expected dependencies and limits before the trial. Time the first useful finding and the first checked draft or recommendation. Compare the selected pins, earlier choices, affected consumers, repeat checks and uncertainties with the expected answers. Verify the original release. Compare the unrelated files and saved records byte for byte. A guessed selection, an unauthorized approval or a claim based on missing evidence fails the trial.
 
 ## Run optional integrations
 

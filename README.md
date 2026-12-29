@@ -57,28 +57,18 @@ engtrace matrix kit@1
 
 ## Give an agent a task
 
-Start the agent in the fresh reader directory with access to `engtrace`. Give it this read-only task.
+Start the agent in the fresh reader directory with `engtrace` on its path. Point it to the [project instructions](docs/agent-guidance.md). The project carries the design history, so a new agent can start with one sentence.
 
-```text
-Review kit@1. We plan to
-reduce the cover holes
-from 3.6 to 3.4 mm.
+> Can we reduce the cover holes to 3.4 mm, and which checks would we need to repeat?
 
-Use engtrace why, impact
-and matrix. Start with
-mechanical/interface.json.
+Try the [read-only briefing](docs/context.md) yourself. It uses the same records as the report.
 
-Name the affected parts
-and the clearance limit.
-Which results still apply?
-Which tests need a rerun?
-Cite exact revision IDs.
-
-Do not edit or approve.
-Do not run project code.
+```sh
+engtrace find cover hole
+engtrace context cover --config kit@1
 ```
 
-Adapt the [instructions for AGENTS.md](docs/agent-guidance.md) to your project. Run `engtrace schema` to list record kinds and `engtrace schema interface` for the [fields and link targets](docs/records.md).
+Check the clearance limit, both sides of the fit and the exact test result. Use `--cost` for the relevant bill lines and order quantities. Run `engtrace schema` to list record kinds and `engtrace schema interface` for the [fields and link targets](docs/records.md).
 
 Commands normally return JSON with `ok`, `data`, `diagnostics` and `format`. Use `engtrace --compact check` for one line of JSON. Check the exit status even when data is present. Exit 0 means success, 1 means findings and 2 means invalid input or an operation that could not finish.
 

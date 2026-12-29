@@ -17,6 +17,12 @@ struct Line {
     view: Value,
 }
 
+impl Line {
+    fn amount(&self) -> (&str, [u64; 2]) {
+        (&self.item, self.quantity)
+    }
+}
+
 fn compact<T: PartialEq + Into<Value>>([low, high]: [T; 2]) -> Value {
     if low == high {
         low.into()
@@ -205,28 +211,23 @@ fn money(costs: BTreeMap<&str, [Decimal; 2]>) -> Value {
 /// Total each offer before rounding to packs. Each stock unit serves only one item.
 fn rollup<'a>(
     graph: &Graph,
-    lines: impl IntoIterator<Item = &'a Line>,
+    lines: impl IntoIterator<Item = (&'a str, [u64; 2])>,
     stock: Option<&str>,
     reprice: bool,
 ) -> Result<Value> {
     let mut amounts: BTreeMap<&str, [u64; 2]> = BTreeMap::new();
     let mut originals: BTreeMap<_, BTreeSet<_>> = BTreeMap::new();
-    for line in lines {
+    for (item, quantity) in lines {
         let basis = if reprice {
-            let basis = graph.price_basis(&line.item);
-            originals
-                .entry(basis)
-                .or_default()
-                .insert(line.item.as_str());
+            let basis = graph.price_basis(item);
+            originals.entry(basis).or_default().insert(item);
             basis
         } else {
-            line.item.as_str()
+            item
         };
         let amount = amounts.entry(basis).or_default();
         for i in 0..2 {
-            amount[i] = amount[i]
-                .checked_add(line.quantity[i])
-                .ok_or_else(overflow)?;
+            amount[i] = amount[i].checked_add(quantity[i]).ok_or_else(overflow)?;
         }
     }
     // Each entry keeps one remainder for the low and one for the high estimate.
@@ -330,6 +331,20 @@ fn rollup<'a>(
     }))
 }
 
+/// Price a subset of expanded paths. Keep stock and order rounding at the root.
+pub(crate) fn subtotal(graph: &Graph, lines: &[Value]) -> Result<Value> {
+    let rows: Vec<_> = lines
+        .iter()
+        .map(|line| {
+            Ok((
+                text(line, "item"),
+                crate::materials::counts(&line["quantity"])?,
+            ))
+        })
+        .collect::<Result<_>>()?;
+    rollup(graph, rows, None, false)
+}
+
 /// Compare one unit with its plan. Another offer for the planned part is not a deviation.
 fn observed(graph: &Graph, lines: &[Line], pin: &str) -> Result<Value> {
     let build = graph.spec(pin);
@@ -395,7 +410,7 @@ pub(crate) fn bill(
         omissions,
         designs,
     } = flatten(graph, root, variant, branches.as_deref_mut())?;
-    let mut result = rollup(graph, &lines, stock, reprice)?;
+    let mut result = rollup(graph, lines.iter().map(Line::amount), stock, reprice)?;
     // Branches are a display aid only. Stock and order packs apply once at the root.
     if let Some(tree) = branches {
         let mut contents = BTreeMap::<&str, Vec<&Line>>::new();
@@ -407,7 +422,11 @@ pub(crate) fn bill(
         for (path, branch) in tree {
             let mut subtotal = rollup(
                 graph,
-                contents.remove(path.as_str()).unwrap_or_default(),
+                contents
+                    .remove(path.as_str())
+                    .unwrap_or_default()
+                    .into_iter()
+                    .map(Line::amount),
                 None,
                 reprice,
             )?;

@@ -1,14 +1,16 @@
 # Engineering Trace in an existing repository
 
-If your team adopts Engineering Trace, copy the relevant lines below into `AGENTS.md`. Set the project root, selected configuration and trusted integration base there. Keep local approval rules. Installation and `init` never edit agent instructions.
+If your team adopts Engineering Trace, copy the relevant lines below into `AGENTS.md`. Specify the project root, how to identify a released configuration and the trusted integration base. Keep local approval rules. Installation and `init` never edit agent instructions. See the [briefing guide](context.md).
 
 ## Engineering changes
 
 - Start at the engineering index and `.engtrace/project.json`. Without a register, inventory the native sources, generators, outputs and checks. Agree on coverage before initialization or migration.
-- Before edits, trace the need with `engtrace why ID --config CONFIG`. Use `SCHEMATIC:REF` for a position. Inspect `engtrace impact ID_OR_PATH` across configurations. Use `check` to locate existing gaps and `review CONFIG` for decisions or evidence when relevant.
+- Before edits, check the working tree. Preserve unrelated work. Use `engtrace find WORDS` for candidate records and configurations. Check `engtrace releases` and verify the relevant baseline with `engtrace verify NAME`. A newer revision can be a draft.
+- Read `engtrace context KEY --config ID@REV`. Use `SCHEMATIC@REV:REF` for a position. Add `--cost` for purchasing and `--stock PIN` only for an applicable count. Inspect diagnostics, `omitted` counts and earlier trials in `outside`. Resolve ambiguous targets before edits.
+- Follow exact links with `why`, `show` and `engtrace impact ID_OR_PATH` across configurations. Check the actual sources and evidence. A missing link leaves the effect unknown.
 - Separate functions, measurable qualities, constraints, preferences and assumptions. For a consequential choice, explain what fails without it, whether existing work suffices and whether a simpler solution removes the need.
 - Read values from the controlling source. Share a reason across equivalent items. Keep distinct positions, roles, pins and critical limits. Leave incidental geometry in the model.
 - Propose drafts. Preserve `base` from `edit` and pin exact inputs. Reconcile concurrent edits. Only a configuration selects a proposal through a decision. Never rewrite saved records or assume review authority.
 - Revise a changed requirement at its source. Revisit affected designs, selections and evidence. Inspect commands before execution. Bind indirect inputs. Repeat affected checks, including both sides of a fit.
 - Before committing, inspect the native and register diffs. Run project checks and `engtrace check --base BASE`. For a release candidate, add `engtrace check --config CONFIG@REV --base BASE`. During adoption, use `engtrace check --incremental --base BASE`. Deferred gaps remain unapproved.
-- Report the selection, evidence, failed or skipped checks and remaining physical verification. Keep secrets out of recorded arguments and captured text.
+- Recheck the baseline and unrelated work. Report the selection, evidence, failed or skipped checks and remaining physical verification. Keep secrets out of recorded arguments and captured text.

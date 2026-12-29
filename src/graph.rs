@@ -405,7 +405,7 @@ impl<'a> Graph<'a> {
         }
         related
     }
-    fn impact(&self, key: &str, role: Option<&Value>) -> Result<Pins> {
+    pub(crate) fn impact(&self, key: &str, role: Option<&Value>) -> Result<Pins> {
         let active = &self.active;
         let seeds = if self.store.records.contains_key(key) {
             Pins::from([key.into()])
@@ -438,7 +438,7 @@ impl<'a> Graph<'a> {
         affected.extend(seeds);
         Ok(affected)
     }
-    fn position_reasons(&self, role: &Value, found: &mut Pins) {
+    pub(crate) fn position_reasons(&self, role: &Value, found: &mut Pins) {
         let owner = text(role, "schematic");
         let pin = text(role, "pin");
         if pin != owner {

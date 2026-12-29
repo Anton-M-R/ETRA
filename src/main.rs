@@ -53,6 +53,10 @@ enum Action {
     },
     /// List record fields and accepted link targets.
     Schema { kind: Option<String> },
+    /// Find a task by words, file, SKU, position or net. Show configuration candidates.
+    Find(engtrace::context::Find),
+    /// Brief an agent on a record or SCHEMATIC:REF. Use find to locate a target.
+    Context(engtrace::context::Context),
     /// Read a project-relative KiCad XML netlist.
     Kicad { file: String },
     /// Save a new revision from a JSON file or stdin (-).
@@ -299,6 +303,8 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             dry_run,
         } => store.review(pins, store::Review::Retire(reason), *dry_run)?,
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
+        Action::Find(query) => query.read(&store)?,
+        Action::Context(query) => return query.read(&store),
         Action::Repin {
             replace,
             pins,

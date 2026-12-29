@@ -3,6 +3,7 @@ mod adoption;
 mod bom;
 mod cli;
 mod configuration;
+mod context;
 mod electronics;
 mod examples;
 mod kicad;

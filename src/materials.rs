@@ -49,6 +49,10 @@ pub(crate) fn quantity(line: &Value) -> Result<[u64; 2]> {
     let Some(value) = line.get("qty") else {
         return Ok([1, 1]);
     };
+    counts(value)
+}
+
+pub(crate) fn counts(value: &Value) -> Result<[u64; 2]> {
     match bounds(value)?.map(|bound| bound.as_u64().filter(|&count| count > 0)) {
         [Some(low), Some(high)] if low <= high => Ok([low, high]),
         [Some(_), Some(_)] => Err(Error::invalid("Inverted range")),
