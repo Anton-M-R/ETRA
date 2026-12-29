@@ -340,11 +340,28 @@ fn a_supporting_calculation_cannot_credit_a_second_implementation() {
     assert_eq!(row["passes"], json!(["run@2"]));
     assert_eq!(row["missing_subjects"], json!(["firmware@1"]));
 
+    p.save(
+        "map",
+        "interface",
+        "Display map",
+        json!({"uses":["firmware@1"]}),
+    );
+    for (n, dependency) in ["map@1", "firmware@1"].into_iter().enumerate() {
+        p.revise("remote", json!({"uses":["lookup@1",dependency]}));
+        let display = format!("remote@{}", n + 2);
+        p.revise("run", json!({"subjects":[display]}));
+        p.revise(
+            "unit",
+            json!({"roots":["reader@1",display],"evidence":[format!("run@{}",n+3)]}),
+        );
+        let row = &p.fail(CHECK, 1)["data"]["matrix"][0];
+        assert_eq!(row["missing_subjects"], json!(["firmware@1"]));
+    }
     p.revise(
         "run",
-        json!({"subjects":["remote@1","budget@1","reader@1"]}),
+        json!({"subjects":["remote@3","budget@1","reader@1"]}),
     );
-    p.revise("unit", json!({"evidence":["run@3"]}));
+    p.revise("unit", json!({"evidence":["run@5"]}));
     p.ok(CHECK);
 }
 
@@ -390,6 +407,91 @@ fn an_empty_assembly_cannot_stand_in_for_the_device_under_test() {
         check["data"]["matrix"][1]["rejected"][0]["reason"],
         "no-implementation"
     );
+    p.save(
+        "case",
+        "assembly",
+        "Complete product",
+        json!({"uses":["firmware@1","recorder@1"]}),
+    );
+    p.revise("run", json!({"subjects":["case@1"]}));
+    p.revise("unit", json!({"roots":["case@1"],"evidence":["run@3"]}));
+    let check = p.fail(CHECK, 1);
+    assert_eq!(
+        check["data"]["matrix"][1]["missing_subjects"],
+        json!(["recorder@1"])
+    );
+}
+
+#[test]
+fn a_purchased_assembly_can_be_inspected_against_its_exact_bill() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    p.init();
+    p.save("route","need","Reach both panels",json!({
+        "criterion":"One metre between ends","conditions":"Straight","verification":"inspection","origin":"Plan"
+    }));
+    p.save(
+        "lead",
+        "assembly",
+        "Patch lead",
+        json!({"uses":["route@1"]}),
+    );
+    p.save(
+        "cord",
+        "part",
+        "One metre cord",
+        json!({"sku":"LEAD","currency":"EUR","unit_cost":"2.00","origin":"Estimate"}),
+    );
+    p.save(
+        "clip",
+        "part",
+        "Mounting clip",
+        json!({"sku":"CLIP","currency":"EUR","unit_cost":"0.20","origin":"Estimate"}),
+    );
+    p.save(
+        "list",
+        "bom",
+        "Patch kit",
+        json!({"uses":["lead@1"],"lines":[
+            {"slot":"line","item":"cord@1","role":"Bridge the panels"},
+            {"slot":"end","item":"clip@1","role":"Retain each end","qty":2}
+        ]}),
+    );
+    p.save("measure","test","Inspect the lead",json!({
+        "uses":["route@1"],"mode":"inspection","method":"Compare with scale","conditions":"Straight"
+    }));
+    p.write("design/log", "One metre");
+    p.save(
+        "result",
+        "evidence",
+        "Lead check",
+        json!({
+            "test":"measure@1","subjects":["lead@1"],"sources":["design/log"],
+            "conditions":"Straight","outcome":"pass","observed":"One metre"
+        }),
+    );
+    p.save(
+        "unit",
+        "configuration",
+        "Lead",
+        json!({"roots":["list@1"],"evidence":["result@1"]}),
+    );
+    assert!(codes(&p.fail(CHECK, 1)).contains("unverified"));
+    p.revise("measure", json!({"uses":["route@1","list@1"]}));
+    p.revise("result", json!({"test":"measure@2"}));
+    p.revise("unit", json!({"evidence":["result@2"]}));
+    p.commit("Inspect the lead against the selected bill");
+    let release = p.ok(&["release", "original", "unit@2"]);
+    assert_eq!(release["bom"]["installed_cost"]["EUR"], "2.40");
+
+    let mut list = p.edit("list");
+    list["lines"][1]["qty"] = json!(1);
+    p.review(list);
+    p.revise("unit", json!({"roots":["list@2"]}));
+    let changed = p.fail(CHECK, 1);
+    assert!(codes(&changed).contains("stale"));
+    assert_eq!(changed["data"]["matrix"][0]["passes"], json!([]));
+    assert_eq!(p.ok(&["verify", "original"]), release);
 }
 
 #[test]

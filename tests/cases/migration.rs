@@ -165,7 +165,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 8);
+    assert_eq!(current["format"], 9);
     assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
@@ -233,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 8);
+    assert_eq!(current["format"], 9);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -377,9 +377,43 @@ fn a_derived_constraint_does_not_make_an_interface_an_implementation() {
     );
     p.commit("Check the reading on a sensor");
     let corrected = p.ok(&["release", "tested", "unit@2"]);
-    assert_eq!(corrected["format"], 8);
+    assert_eq!(corrected["format"], 9);
     assert_eq!(p.ok(&["verify", "tested"]), corrected);
     assert_eq!(p.fail(&["verify", "original"], 1)["data"], *release);
+}
+
+#[test]
+fn a_shared_calculation_does_not_make_two_devices_one_test_subject() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-8.json")).unwrap();
+    let partial = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), partial["commit"]);
+    p.write(".engtrace/releases/partial.json", partial.to_string());
+    p.write(
+        ".engtrace/releases/complete.json",
+        old["complete"].to_string(),
+    );
+
+    // Both results used the same design. Only one named both devices.
+    assert_eq!(p.ok(&["verify", "complete"]), old["complete"]);
+    for command in [
+        &["check", "--config", "unit"][..],
+        &["release", "again", "unit@1"],
+        &["verify", "partial"],
+    ] {
+        let reply = p.fail(command, 1);
+        assert_eq!(codes(&reply), BTreeSet::from(["untested-design"]));
+        assert_eq!(reply["diagnostics"][0]["pin"], "sensor@1");
+        if command[0] == "verify" {
+            assert_eq!(reply["data"], *partial);
+        } else if command[0] == "check" {
+            assert_eq!(
+                reply["data"]["matrix"][0]["missing_subjects"],
+                json!(["sensor@1"])
+            );
+        }
+    }
+    p.ok(&["release", "qualified", "tested@1"]);
 }
 
 #[test]

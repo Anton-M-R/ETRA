@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 8;
+const FORMAT: u64 = 9;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -147,12 +147,12 @@ fn rebuild(
             .retain(|a| a.retest.as_ref().is_some_and(|p| graph.active.contains(p)));
         (report, findings) = check_graph(&graph, vec![])?;
     }
-    if format < 8 {
-        // Earlier writers could credit an interface without testing a device.
+    if format < 9 {
+        // Earlier writers could credit a device through a shared dependency.
         // Keep current findings blocking. Reproduce the original matrix separately.
         new_findings.extend(findings.into_iter().filter(|d| match text(d, "code") {
             "fit" => format < 6,
-            "partial-coverage" | "untested-design" | "unverified" => true,
+            "empty-design" | "partial-coverage" | "untested-design" | "unverified" => true,
             _ => false,
         }));
         graph.historical_format = Some(format);

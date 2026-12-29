@@ -138,7 +138,11 @@ An empty `passes` list in `matrix` has a `rejected` list. Inspect each candidate
 
 For each requirement, include the tested schematic, board, mechanical design, software or assembly in `subjects`. An assembly can use its own native files or those of its members. An interface or calculation can support the result. If the result names no implementation of that requirement, the matrix reports `no-implementation`. Check the actual design before you record a new result.
 
-When two implementations share a requirement, check both. A logging test of the second device gives it no credit for the first device's temperature test. A row can list passing results and still have `missing_subjects`. Use separate results, a combined test, or a test of their common assembly.
+When two implementations share a requirement, check both. A display can use a sensor's calibration without testing the sensor. A row can list passing results and still have `missing_subjects`. Use separate results, a combined test, or a test of their common assembly.
+
+An assembly check includes its direct design members and their members. A board check includes its selected schematic. Other dependencies explain why a check applies. They do not transfer credit between devices.
+
+For a purchased assembly with no drawing or source files, pin the selected bill in the test. For example, `list@1` uses `lead@1`. The inspection has `"uses":["route@1","list@1"]` and the result has `"subjects":["lead@1"]`. Check the lead against that list. A new list revision requires a new inspection.
 
 For a shared interface, check the requirement on at least one implementation. Checking the pin map alone cannot establish temperature accuracy. After a sensor passes the accuracy test, a joint pin-map check covers the link to firmware that only selects the ADC channel. If the firmware also implements the transfer function directly, check that behavior too.
 

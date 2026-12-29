@@ -370,6 +370,48 @@ fn implementations<'a>(
     subjects
 }
 
+/// A dependency explains why a test applies. Only the subject, its assembly
+/// members and the schematic realized by a board receive implementation credit.
+fn tested_designs(graph: &Graph, design: &Pins, implemented: &Pins, claim: &Value) -> Pins {
+    let subjects = names(claim, "subjects").filter(|p| design.contains(*p));
+    if let Some(format) = graph.historical_format {
+        return walk(
+            &graph.inputs,
+            subjects.filter(|p| format < 8 || implemented.contains(*p)),
+        );
+    }
+
+    let mut tested = Pins::new();
+    let mut pending = subjects.collect::<Vec<_>>();
+    while let Some(pin) = pending.pop() {
+        if !tested.insert(pin.to_owned()) {
+            continue;
+        }
+        let parent = text(graph.spec(pin), "kind");
+        if matches!(parent, "assembly" | "pcb") {
+            for input in &graph.inputs[pin] {
+                let kind = text(graph.spec(input), "kind");
+                if (parent == "assembly" && DESIGNS.contains(&kind))
+                    || (parent == "pcb" && kind == "schematic")
+                {
+                    pending.push(input);
+                }
+            }
+        }
+    }
+    // A purchased assembly may have no drawing. Bind the check to its
+    // selected bill so changing the purchased parts invalidates the result.
+    let targets = &graph.inputs[text(claim, "test")];
+    tested.retain(|p| {
+        implemented.contains(p)
+            || (graph.spec(p)["kind"] == "assembly"
+                && targets
+                    .intersection(design)
+                    .any(|b| graph.spec(b)["kind"] == "bom" && graph.inputs[b].contains(p)))
+    });
+    tested
+}
+
 fn verification_matrix(
     graph: &Graph,
     design: &Pins,
@@ -379,7 +421,6 @@ fn verification_matrix(
 ) -> (Vec<Value>, Pins) {
     let mut rows = Vec::new();
     let mut covered = Pins::new();
-    let mut ancestry = BTreeMap::new();
     let mut joints = BTreeMap::new();
     let legacy = graph.historical_format.is_some_and(|f| f < 8);
     for pin in design
@@ -391,13 +432,15 @@ fn verification_matrix(
             joints.insert(pin.as_str(), sides);
         }
     }
-    for result in evidence {
-        for subject in names(graph.spec(result), "subjects").filter(|s| design.contains(*s)) {
-            ancestry
-                .entry(subject)
-                .or_insert_with(|| graph.upstream(subject));
-        }
-    }
+    let tested: BTreeMap<_, _> = evidence
+        .iter()
+        .map(|&result| {
+            (
+                result,
+                tested_designs(graph, design, implemented, graph.spec(result)),
+            )
+        })
+        .collect();
     let empty = BTreeSet::new();
     for pin in design {
         let spec = graph.spec(pin);
@@ -410,11 +453,6 @@ fn verification_matrix(
         let mut verified = Pins::new();
         let mut rejected = Vec::new();
         let consumers = walk(&graph.consumers, [pin.as_str()]);
-        // A map or calculation may support a test. It cannot give an
-        // implementation credit just because it depends on that design.
-        let applicable = |s: &str| {
-            ancestry[s].contains(pin) && (!obligation || legacy || implemented.contains(s))
-        };
         for &result in evidence {
             let claim = graph.spec(result);
             let test = text(claim, "test");
@@ -440,17 +478,21 @@ fn verification_matrix(
                 "outside-design"
             } else if !fit.is_subset(&subjects) {
                 "missing-side"
-            } else if !subjects.iter().any(|s| ancestry[s].contains(pin)) {
+            } else if !subjects.iter().any(|s| consumers.contains(*s)) {
                 "unrelated-subject"
-            } else if !subjects.iter().any(|s| applicable(s)) {
+            } else if obligation && tested[result].is_disjoint(&consumers) {
                 "no-implementation"
             } else {
                 passes.insert(result);
-                // Only designs on a path to this requirement receive credit.
-                for subject in subjects {
-                    if applicable(subject) {
-                        verified.extend(ancestry[subject].intersection(&consumers).cloned());
-                    }
+                if !obligation && graph.historical_format == Some(8) {
+                    // This writer still followed supporting subjects on interface rows.
+                    verified.extend(
+                        walk(&graph.inputs, subjects)
+                            .intersection(&consumers)
+                            .cloned(),
+                    );
+                } else {
+                    verified.extend(tested[result].intersection(&consumers).cloned());
                 }
                 continue;
             };
@@ -540,14 +582,16 @@ pub fn evaluate(
             implemented.insert(pin.clone());
         }
     }
-    if implemented.is_empty() || !design.iter().any(|p| graph.spec(p)["kind"] == "need") {
+    let (matrix, covered) = verification_matrix(graph, design, &implemented, &evidence, review);
+    if (implemented.is_empty() && covered.is_empty())
+        || !design.iter().any(|p| graph.spec(p)["kind"] == "need")
+    {
         out.push(issue(
             "empty-design",
             config,
-            "Select a design with native sources and a need",
+            "Select a need and a design with native sources or a checked bill",
         ));
     }
-    let (matrix, covered) = verification_matrix(graph, design, &implemented, &evidence, review);
     for pin in design.difference(&covered) {
         let kind = text(graph.spec(pin), "kind");
         if DESIGNS.contains(&kind) && kind != "assembly" {
@@ -584,7 +628,7 @@ pub fn evaluate(
             out.push(issue(
                 "unverified",
                 pin,
-                "Check this requirement on a linked design or assembly with native sources",
+                "Check the linked implementation. For a purchased assembly, pin its bill in the test's uses",
             ));
         } else {
             out.push(issue("unverified", pin, "No applicable passing evidence"));

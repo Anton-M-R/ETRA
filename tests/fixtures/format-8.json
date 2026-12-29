@@ -1,0 +1,339 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "Linked displays"
+    },
+    ".engtrace/records/both/000000001.json": {
+      "digest": "305054b5e5be845c3306d4bcb72f41920c28b195b76033e7c4352d725e508089",
+      "hashes": {
+        "design/bench.txt": "f67d3a400ae4398a8b307cdadaa7122e03b67d0b7131d2e575a7d3f781309723"
+      },
+      "inputs": {
+        "digits@1": "5e61392cbe6977b6f323a5c3f09769c3e1e34faf83f5b7c908e7dbb60cf66511",
+        "logger@1": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903",
+        "sensor@1": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57"
+      },
+      "pin": "both@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Host",
+        "id": "both",
+        "kind": "evidence",
+        "observed": "One each",
+        "outcome": "pass",
+        "sources": [
+          "design/bench.txt"
+        ],
+        "subjects": [
+          "sensor@1",
+          "logger@1"
+        ],
+        "test": "digits@1",
+        "title": "Local and remote"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/digits/000000001.json": {
+      "digest": "5e61392cbe6977b6f323a5c3f09769c3e1e34faf83f5b7c908e7dbb60cf66511",
+      "hashes": {},
+      "inputs": {
+        "read@1": "78566425c502fcfa8d147f7e74fd69c6e9b90ea0946723664eea909cb2fd52c2"
+      },
+      "pin": "digits@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Host",
+        "id": "digits",
+        "kind": "test",
+        "method": "Count the displayed digits",
+        "mode": "inspection",
+        "title": "Count digits",
+        "uses": [
+          "read@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/logger/000000001.json": {
+      "digest": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903",
+      "hashes": {
+        "design/logger.c": "705ab1648262a1fbadbbd0d9b608fd767a0568d4e827d86b376fe399eb188720"
+      },
+      "inputs": {
+        "read@1": "78566425c502fcfa8d147f7e74fd69c6e9b90ea0946723664eea909cb2fd52c2",
+        "scale@1": "8a6bf9652b6da9efd9ae82a1b997ea23cef21b38fadda24825889e2c0b75b109"
+      },
+      "pin": "logger@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "logger",
+        "kind": "software",
+        "sources": [
+          "design/logger.c"
+        ],
+        "title": "Remote display",
+        "uses": [
+          "read@1",
+          "scale@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/read/000000001.json": {
+      "digest": "78566425c502fcfa8d147f7e74fd69c6e9b90ea0946723664eea909cb2fd52c2",
+      "hashes": {},
+      "inputs": {},
+      "pin": "read@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Host",
+        "criterion": "Show one digit",
+        "id": "read",
+        "kind": "need",
+        "origin": "Brief",
+        "title": "Read the display",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/remote/000000001.json": {
+      "digest": "e5e205da0639214cc867af18b6ae630a71d97c2d12de23f74e5e3db8d7d03b3b",
+      "hashes": {
+        "design/bench.txt": "f67d3a400ae4398a8b307cdadaa7122e03b67d0b7131d2e575a7d3f781309723"
+      },
+      "inputs": {
+        "digits@1": "5e61392cbe6977b6f323a5c3f09769c3e1e34faf83f5b7c908e7dbb60cf66511",
+        "logger@1": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903"
+      },
+      "pin": "remote@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Host",
+        "id": "remote",
+        "kind": "evidence",
+        "observed": "One digit",
+        "outcome": "pass",
+        "sources": [
+          "design/bench.txt"
+        ],
+        "subjects": [
+          "logger@1"
+        ],
+        "test": "digits@1",
+        "title": "Logger only"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/scale/000000001.json": {
+      "digest": "8a6bf9652b6da9efd9ae82a1b997ea23cef21b38fadda24825889e2c0b75b109",
+      "hashes": {
+        "design/scale.txt": "ad9f9fc84cf2d026317a0c2a01995914ba98d3a0d8003e8c41841c9dc275cc8c"
+      },
+      "inputs": {
+        "sensor@1": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57"
+      },
+      "pin": "scale@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "scale",
+        "kind": "calculation",
+        "sources": [
+          "design/scale.txt"
+        ],
+        "title": "Scale",
+        "uses": [
+          "sensor@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sensor/000000001.json": {
+      "digest": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57",
+      "hashes": {
+        "design/sensor.c": "ead4b794a158f5ccdd6225a8892dbfdf893ac6f73387267cda067f733e4afc06"
+      },
+      "inputs": {
+        "read@1": "78566425c502fcfa8d147f7e74fd69c6e9b90ea0946723664eea909cb2fd52c2"
+      },
+      "pin": "sensor@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "sensor",
+        "kind": "software",
+        "sources": [
+          "design/sensor.c"
+        ],
+        "title": "Reader",
+        "uses": [
+          "read@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/tested/000000001.json": {
+      "digest": "92b5e56b79ba9bb02e5222951e47b807b9a541834771d7e7038573c1cb3c9a41",
+      "hashes": {},
+      "inputs": {
+        "both@1": "305054b5e5be845c3306d4bcb72f41920c28b195b76033e7c4352d725e508089",
+        "logger@1": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903",
+        "sensor@1": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57"
+      },
+      "pin": "tested@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "evidence": [
+          "both@1"
+        ],
+        "id": "tested",
+        "kind": "configuration",
+        "roots": [
+          "logger@1",
+          "sensor@1"
+        ],
+        "title": "Bench"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/unit/000000001.json": {
+      "digest": "0171c9b6f8f49b5e055f1d46a525d3f6c9753c888e011738673e00532d40f97c",
+      "hashes": {},
+      "inputs": {
+        "logger@1": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903",
+        "remote@1": "e5e205da0639214cc867af18b6ae630a71d97c2d12de23f74e5e3db8d7d03b3b",
+        "sensor@1": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57"
+      },
+      "pin": "unit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "evidence": [
+          "remote@1"
+        ],
+        "id": "unit",
+        "kind": "configuration",
+        "roots": [
+          "logger@1",
+          "sensor@1"
+        ],
+        "title": "Field"
+      },
+      "state": "reviewed"
+    },
+    "design/bench.txt": "One digit\n",
+    "design/logger.c": "int display(void) {return 1;}\n",
+    "design/scale.txt": "Scale factor one\n",
+    "design/sensor.c": "int sample(void) {return 1;}\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "7dda978aff7e3ed580272b73410ea3942f08fda7",
+    "configuration": "unit@1",
+    "digest": "f96f7e928705293351482586ac59af6e2a25f9c60f8be77e0b18a934e8198c2e",
+    "format": 8,
+    "matrix": [
+      {
+        "criterion": "Show one digit",
+        "fit_subjects": [],
+        "passes": [
+          "remote@1"
+        ],
+        "requirement": "read@1",
+        "title": "Read the display",
+        "verification": "inspection"
+      }
+    ],
+    "name": "partial",
+    "native": {
+      "design/bench.txt": "52fd9053a550acd396d235b1bd0fa3c7397c1f2e",
+      "design/logger.c": "d8e763285bf46914272e86d7f6c1e81ccdaf17a8",
+      "design/scale.txt": "586c5d14b02ded60bf3eefcb1910ef479711420e",
+      "design/sensor.c": "86869a9a87f67c8dd7a8bfc05682d0bf83436d88"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "043e2dc1393db7efb5d6b72baa498447dff41b68",
+    "project_path": ".",
+    "records": {
+      "digits@1": "5e61392cbe6977b6f323a5c3f09769c3e1e34faf83f5b7c908e7dbb60cf66511",
+      "logger@1": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903",
+      "read@1": "78566425c502fcfa8d147f7e74fd69c6e9b90ea0946723664eea909cb2fd52c2",
+      "remote@1": "e5e205da0639214cc867af18b6ae630a71d97c2d12de23f74e5e3db8d7d03b3b",
+      "scale@1": "8a6bf9652b6da9efd9ae82a1b997ea23cef21b38fadda24825889e2c0b75b109",
+      "sensor@1": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57",
+      "unit@1": "0171c9b6f8f49b5e055f1d46a525d3f6c9753c888e011738673e00532d40f97c"
+    },
+    "retests": [],
+    "reviews": {
+      "digits@1": "Example",
+      "logger@1": "Example",
+      "read@1": "Example",
+      "remote@1": "Example",
+      "scale@1": "Example",
+      "sensor@1": "Example",
+      "unit@1": "Example"
+    }
+  },
+  "complete": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "7dda978aff7e3ed580272b73410ea3942f08fda7",
+    "configuration": "tested@1",
+    "digest": "289ee2e3137e8fb9f2dd0223a386d21a4a6ace2b052cad9d0024fc24e8c7fb59",
+    "format": 7,
+    "matrix": [
+      {
+        "criterion": "Show one digit",
+        "fit_subjects": [],
+        "passes": [
+          "both@1"
+        ],
+        "requirement": "read@1",
+        "title": "Read the display",
+        "verification": "inspection"
+      }
+    ],
+    "name": "complete",
+    "native": {
+      "design/bench.txt": "52fd9053a550acd396d235b1bd0fa3c7397c1f2e",
+      "design/logger.c": "d8e763285bf46914272e86d7f6c1e81ccdaf17a8",
+      "design/scale.txt": "586c5d14b02ded60bf3eefcb1910ef479711420e",
+      "design/sensor.c": "86869a9a87f67c8dd7a8bfc05682d0bf83436d88"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "043e2dc1393db7efb5d6b72baa498447dff41b68",
+    "project_path": ".",
+    "records": {
+      "both@1": "305054b5e5be845c3306d4bcb72f41920c28b195b76033e7c4352d725e508089",
+      "digits@1": "5e61392cbe6977b6f323a5c3f09769c3e1e34faf83f5b7c908e7dbb60cf66511",
+      "logger@1": "0d667fadd3bf71643f54da8ffb1fd5b497b870a472abfd9bdb68f7caf7a68903",
+      "read@1": "78566425c502fcfa8d147f7e74fd69c6e9b90ea0946723664eea909cb2fd52c2",
+      "scale@1": "8a6bf9652b6da9efd9ae82a1b997ea23cef21b38fadda24825889e2c0b75b109",
+      "sensor@1": "5895a0604562064b64d9ba832e5f81bf9640b56089e6b4db7f06351cef19de57",
+      "tested@1": "92b5e56b79ba9bb02e5222951e47b807b9a541834771d7e7038573c1cb3c9a41"
+    },
+    "retests": [],
+    "reviews": {
+      "both@1": "Example",
+      "digits@1": "Example",
+      "logger@1": "Example",
+      "read@1": "Example",
+      "scale@1": "Example",
+      "sensor@1": "Example",
+      "tested@1": "Example"
+    }
+  }
+}
