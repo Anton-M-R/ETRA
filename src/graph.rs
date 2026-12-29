@@ -208,14 +208,44 @@ impl<'a> Graph<'a> {
     pub fn latest<'b>(&'b self, pin: &'b str) -> &'b str {
         let newest = self.newest(pin);
         if self.same_part(pin, newest) {
-            pin
-        } else {
-            newest
+            return pin;
         }
+        let mut current = newest;
+        while current != pin {
+            let Some(note) = self.store.records[current].get("clarification") else {
+                return newest;
+            };
+            current = text(note, "base");
+        }
+        pin
+    }
+
+    /// Show each intervening review when a design keeps an older requirement pin.
+    pub fn clarifications(&self, pins: &Pins) -> Vec<Value> {
+        let mut notes = BTreeMap::new();
+        for pin in pins {
+            if self.latest(pin) != pin
+                || !model::OBLIGATIONS.contains(&text(self.spec(pin), "kind"))
+            {
+                continue;
+            }
+            let mut current = self.newest(pin);
+            while current != pin {
+                let record = &self.store.records[current];
+                let note = &record["clarification"];
+                notes.insert(current,json!({"pin":current,"base":note["base"],"title":self.spec(current)["title"],
+                    "reason":note["reason"],"reviewer":record["reviewer"],"digest":record["digest"]}));
+                current = text(note, "base");
+            }
+        }
+        notes.into_values().collect()
     }
     pub fn node(&self, pin: &str) -> Value {
         let spec = self.spec(pin);
         let mut row = json!({"pin":pin,"state":self.store.records[pin]["state"]});
+        if let Some(note) = self.store.records[pin].get("clarification") {
+            row["clarification"] = note.clone();
+        }
         for key in [
             "kind",
             "title",
@@ -382,6 +412,10 @@ impl<'a> Graph<'a> {
             }
         }
         let mut data = json!({"nodes":nodes,"edges":edges});
+        let notes = self.clarifications(&pins);
+        if !notes.is_empty() {
+            data["clarifications"] = json!(notes);
+        }
         if let Some(lines) = placements {
             data["placements"] = lines;
         }
@@ -405,7 +439,7 @@ impl<'a> Graph<'a> {
             .map(|p| self.node(p))
             .collect();
         Ok(
-            json!({"questions":model::questions(),"exclude":self.spec(config).get("exclude").unwrap_or(&json!({})),
+            json!({"questions":model::questions(),"clarifications":self.clarifications(&pins),"exclude":self.spec(config).get("exclude").unwrap_or(&json!({})),
                   "objectives":objectives,"necessity_verified":false,"decisions":rows(&["decision","compatibility"]),
                   "requirements":rows(&["need","function","quality","constraint","assumption","preference"])}),
         )

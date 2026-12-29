@@ -247,7 +247,7 @@ pub fn check(store: &Store, config: Option<&str>) -> Result<(Value, Vec<Value>)>
     };
     Ok((
         json!({"needs_review":review,"other_edits":other_edits,"uncovered":gaps,"drafts":drafts,
-        "pins":active,"mode":mode,"matrix":matrix,"assumptions":assumptions,
+        "pins":active,"clarifications":graph.clarifications(&active),"mode":mode,"matrix":matrix,"assumptions":assumptions,
         "physical_verification":false,"necessity_verified":false}),
         out,
     ))

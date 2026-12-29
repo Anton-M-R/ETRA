@@ -15,9 +15,15 @@ fn issue(code: &str, pin: &str, message: &str) -> Value {
 fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out: &mut Vec<Value>) {
     let reviewed = graph.reviewed.values().cloned().collect::<Pins>();
     let excluded = &selected["exclude"];
+    let clarified: BTreeSet<_> = graph
+        .clarifications(design)
+        .into_iter()
+        .map(|n| text(&n, "pin").to_owned())
+        .collect();
     for pin in reviewed.difference(design) {
         if OBLIGATIONS.contains(&text(graph.spec(pin), "kind"))
             && !graph.inputs[pin].is_disjoint(design)
+            && !clarified.contains(pin)
             && excluded.get(pin).is_none()
         {
             out.push(issue(

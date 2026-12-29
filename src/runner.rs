@@ -139,7 +139,7 @@ impl Run {
         let mut spec = json!({"id":self.id,"base":self.base,"kind":"evidence","title":test["title"],"test":self.test,
             "subjects":self.subject,"conditions":test["conditions"],"observed":"Pending execution","outcome":"inconclusive"});
         let reviewer = self.reviewed_by.as_deref();
-        store.save(spec.clone(), reviewer, None, true)?;
+        store.save(spec.clone(), reviewer, None, None, true)?;
         let before = self.inputs(store)?;
 
         // Files prevent pipe deadlocks and avoid holding tool output in memory.
@@ -171,7 +171,7 @@ impl Run {
             ));
         };
         let current = Store::load(&store.root)?;
-        current.save(spec.clone(), reviewer, None, true)?;
+        current.save(spec.clone(), reviewer, None, None, true)?;
         ensure!(
             self.inputs(&current)? == before,
             "stale",
@@ -182,7 +182,7 @@ impl Run {
             "stdout_sha256":stream_hash(&mut stdout)?,"stderr_sha256":stream_hash(&mut stderr)?,"inputs":before});
         spec["observed"] = json!(format!("Process exit {code}"));
         spec["outcome"] = json!(if status.success() { "pass" } else { "fail" });
-        let record = current.save(spec, reviewer, Some(result), false)?;
+        let record = current.save(spec, reviewer, Some(result), None, false)?;
         let mut findings = Vec::new();
         if !status.success() {
             findings.push(

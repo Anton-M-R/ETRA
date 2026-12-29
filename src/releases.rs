@@ -69,6 +69,9 @@ fn manifest(
         "policy":tree.entries[POLICY].oid,"records":records,"reviews":reviews,"native":native,
         "matrix":report["matrix"],"physical_verification":false,"bom":bom});
     if format == FORMAT {
+        if !items(report, "clarifications").is_empty() {
+            body["clarifications"] = report["clarifications"].clone();
+        }
         body["necessity_verified"] = json!(false);
         body["assumptions"] = report["assumptions"].clone();
     }
@@ -126,6 +129,9 @@ pub fn release(
     paths.insert(POLICY.into());
     for pin in &pins {
         paths.insert(file_for(pin)?);
+    }
+    for note in items(&report, "clarifications") {
+        paths.insert(file_for(text(note, "pin"))?);
     }
     paths.extend(store.policy.inventory(&store.root)?);
     let mut blobs = tree.blobs()?;

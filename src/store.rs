@@ -103,6 +103,50 @@ pub fn register_files(root: &Path) -> Result<Vec<PathBuf>> {
     Ok(files)
 }
 
+/// A reviewed spelling correction may preserve older evidence. Never infer equivalence.
+fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()> {
+    let Some(note) = record.get("clarification") else {
+        return Ok(());
+    };
+    let prior = previous
+        .ok_or_else(|| Error::invalid("A clarification needs a prior reviewed revision"))?;
+    fields(
+        note,
+        &["base", "reason"],
+        &["base", "reason"],
+        "clarification",
+    )?;
+    string(&note["reason"], "clarification reason")?;
+    let spec = &record["spec"];
+    let mut before = prior["spec"].clone();
+    ensure!(
+        note["base"] == prior["pin"]
+            && record["state"] == "reviewed"
+            && prior["state"] == "reviewed"
+            && crate::model::OBLIGATIONS.contains(&text(spec, "kind"))
+            && ["criterion", "conditions", "origin", "verification"]
+                .iter()
+                .all(|k| spec.get(k).is_some()),
+        "invalid",
+        "Clarify only a reviewed requirement with a defined acceptance check"
+    );
+    ensure!(
+        before["title"] != spec["title"] && spec.get("title").is_some(),
+        "invalid",
+        "Change only the requirement title"
+    );
+    before["title"] = spec["title"].clone();
+    ensure!(
+        &before == spec
+            && ["snapshot", "inputs", "hashes"]
+                .iter()
+                .all(|k| record[*k] == prior[*k]),
+        "invalid",
+        "A clarification cannot change requirements, inputs or sources"
+    );
+    Ok(())
+}
+
 impl Store {
     pub fn load(root: &Path) -> Result<Self> {
         let folder = root.join(".engtrace");
@@ -194,6 +238,7 @@ impl Store {
                 "draft" if data["reviewer"].is_null() => (),
                 _ => return Err(Error::invalid(format!("Invalid state for {pin}"))),
             }
+            validate_clarification(&data, previous.map(|p| &store.records[p]))?;
             store.heads.insert(id.into(), pin.into());
             store.specs.insert(pin.into(), spec);
             store.records.insert(pin.into(), data);
@@ -244,6 +289,7 @@ impl Store {
         mut data: Value,
         reviewer: Option<&str>,
         execution: Option<Value>,
+        clarification: Option<&str>,
         dry_run: bool,
     ) -> Result<Value> {
         let spec = data
@@ -286,6 +332,10 @@ impl Store {
         record["reviewer"] = json!(reviewer);
         if let Some(result) = execution {
             record["execution"] = result;
+        }
+        if let Some(reason) = clarification {
+            record["clarification"] = json!({"base":previous,"reason":reason});
+            validate_clarification(&record, previous.map(|p| &self.records[p]))?;
         }
         let record = seal(record);
         if !dry_run {

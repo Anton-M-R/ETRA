@@ -72,6 +72,8 @@ Initialization leaves existing work unregistered. The first check reports empty 
 
 For an update, use the `data` object from `edit`. Keep its `base` field. A competing writer cannot overwrite that revision. Pin each input as `id@revision`. Use `history ID` and `diff ID@1 ID@2` to inspect changes. Commit `.engtrace/` with the native files.
 
+For a title correction on a reviewed requirement with a complete acceptance check, use `save FILE --reviewed-by NAME --clarification REASON`. The reviewer must confirm that the meaning stays the same. The command rejects other changes. Existing consumers keep their exact pins. Queries and new manifests show the correction separately.
+
 ## Review the need
 
 A requirement can follow a parent need, a selected concept or an interface. Record where it came from. A reviewed requirement derived from the selected design needs an implementation. If it applies only to another variant, use the configuration's `exclude` map to link that exact requirement pin to an explanation.

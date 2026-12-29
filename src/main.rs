@@ -50,6 +50,9 @@ enum Action {
         /// Record an explicit review. Without this flag the revision is a draft.
         #[arg(long, value_name = "NAME")]
         reviewed_by: Option<String>,
+        /// Explain a title-only correction to a reviewed requirement. Keep existing pins.
+        #[arg(long, requires = "reviewed_by", value_name = "REASON")]
+        clarification: Option<String>,
         /// Validate and predict the resulting record without writing it.
         #[arg(long)]
         dry_run: bool,
@@ -173,6 +176,7 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
         Action::Save {
             file,
             reviewed_by,
+            clarification,
             dry_run,
         } => {
             let raw = if file == "-" {
@@ -182,7 +186,7 @@ fn run(cli: &Cli) -> Result<(Value, Vec<Value>)> {
             } else {
                 std::fs::read(file)?
             };
-            store.save(parse(&raw)?, reviewed_by.as_deref(), None, *dry_run)?
+            store.save(parse(&raw)?, reviewed_by.as_deref(), None, clarification.as_deref(), *dry_run)?
         }
         Action::Show { key } => store.records[&store.resolve(key)?].clone(),
         Action::Edit { key } => {

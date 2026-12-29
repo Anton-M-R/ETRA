@@ -355,3 +355,54 @@ class ReviewScope(Project):
         draft = self.run_cli("edit", "firmware")["data"]
         self.run_cli("save", "-", spec=dict(draft, sources=[]))
         self.run_cli("check", "--config", "unit")
+
+
+class Clarifications(Project):
+    def setUp(self):
+        super().setUp()
+        self.config = software(self)
+        save(self, "unit", "configuration", "Reader", **self.config)
+        self.args = [
+            "save",
+            "-",
+            "--reviewed-by",
+            "reviewer",
+            "--clarification",
+            "Correct a spelling error. The acceptance check is unchanged.",
+        ]
+
+    def test_title_only_clarification_keeps_evidence_and_discloses_the_decision(self):
+        from test_cli import git, commit
+
+        git(self.root, "init", "-q")
+        change = dict(
+            self.run_cli("edit", "read")["data"], title="Show the selected channel number"
+        )
+        self.run_cli(*self.args, spec=change)
+        report = self.run_cli("check", "--config", "unit")["data"]
+        self.assertIn("read@1", report["pins"])
+        self.assertEqual(report["matrix"][0]["passes"], ["run@1"])
+        decisions = report["clarifications"]
+        self.assertEqual(decisions[0]["pin"], "read@2")
+        self.assertEqual(decisions[0]["base"], "read@1")
+        self.assertEqual(decisions[0]["reviewer"], "reviewer")
+        self.assertEqual(self.run_cli("review", "unit")["data"]["clarifications"], decisions)
+        self.assertEqual(
+            self.run_cli("why", "firmware", "--config", "unit")["data"]["clarifications"], decisions
+        )
+        commit(self.root)
+        released = self.run_cli("release", "clarified", "unit@1")["data"]
+        self.assertEqual(released["clarifications"], decisions)
+        self.assertEqual(self.run_cli("verify", "clarified")["data"], released)
+        change = dict(self.run_cli("edit", "read")["data"], criterion="Two digits")
+        self.run_cli("save", "-", "--reviewed-by", "engineer", spec=change)
+        self.assertIn("outdated", self.codes(self.run_cli("check", "--config", "unit", code=1)))
+
+    def test_cannot_use_clarification_to_change_acceptance_or_refresh_a_source(self):
+        change = dict(self.run_cli("edit", "read")["data"], title="Show both digits")
+        self.run_cli(*self.args, spec=dict(change, criterion="Two digits"), code=2)
+        self.run_cli("save", "-", "--clarification", "Just a typo", spec=change, code=2)
+        edit = self.run_cli("edit", "firmware")["data"]
+        self.write("design/main.c", "changed")
+        self.run_cli(*self.args, spec=dict(edit, title="Updated firmware"), code=2)
+        self.assertEqual(self.run_cli("show", "read")["data"]["pin"], "read@1")
