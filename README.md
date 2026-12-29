@@ -16,6 +16,8 @@ engtrace schema
 
 Cargo installs the executable in its bin directory. Put that directory on your PATH. You can also build with `cargo build --release --locked` and copy `target/release/engtrace` to a directory on your PATH. Keep Git available for checks against a base commit, releases and verification.
 
+Follow [a first project without Python](docs/first-project.md) to trace an existing C function, run its tests, release the inputs, revise the design and recover the baseline in a second clone.
+
 ## Try a complete project
 
 The optional example generator uses Python 3.11 or later. Run it from this repository. It creates a new directory, copies synthetic inputs and calls the installed CLI. It leaves Git setup to you.
@@ -81,6 +83,8 @@ A requirement can follow a parent need, a selected concept or an interface. Reco
 For a selected decision, use `assessment` to record what fails `without` the design, whether `existing` work suffices and whether a `simpler` choice could remove the need. These fields are optional on requirements. The tool checks that the decision contains answers. The reviewer judges them. Use native role fields and shared explanations for routine details.
 
 ## Automate the checks
+
+See [integration and recovery](docs/integration.md) for a protected job, incremental adoption and Git conflict handling.
 
 | Command | Scope |
 | --- | --- |

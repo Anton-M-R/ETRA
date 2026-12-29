@@ -1,0 +1,67 @@
+# Integration and recovery
+
+## Choose a boundary
+
+Use one `.engtrace/project.json` for a project. Run from that directory or supply `--root PATH`. The CLI does not search parent directories. The project can be a subdirectory of a larger Git repository. The files named by `sources`, `outputs` and `read.path` are always relative to the project root. A file passed to `save FILE` is relative to the caller's working directory.
+
+```sh
+engtrace init --name fixture \
+  --control '**/*.kicad_sch' --control '**/*.kicad_pcb' \
+  --control 'mechanical/**' --control 'firmware/src/**' \
+  --ignore 'mechanical/cache/**' --ignore '**/.DS_Store'
+```
+
+Use forward slashes and quote the patterns. A single `*` matches within a path component. A complete `**` can span directories. The inventory includes ignored and untracked files. Git metadata and the trace register are outside it. An explicit file link still applies if the path matches an ignore pattern. Do not bind symlinks, submodules, paths outside the project or the register itself. Keep generated caches outside coverage, and include authoritative generators and outputs.
+
+Choose the initial boundary with a reviewer. Commit the policy and the first records. A need alone gives no release coverage. When policy changes, review the actual file diff and update the accepted base in a separate trusted step.
+
+## Adopt part of a design
+
+1. Save a draft for the first change. Use `engtrace check` to list unowned files, missing inputs, orphan positions and affected records.
+2. Use `engtrace check --incremental --base "$BASE_SHA"` during adoption. Set the base to a trusted commit that contains the previous tree. Unowned files with unchanged bytes and no prior owner appear in `data.deferred`. The full gap list stays in `data.uncovered`.
+3. New, changed and deleted controlled files need attention. Dropping an owner cannot turn a previously covered file into a deferred gap. Ordinary findings on recorded work still fail the check.
+4. Switch to the full check when ready. Incremental mode cannot be combined with a configuration or a release. It never approves the deferred files.
+
+## Parallel work
+
+Use separate Git branches or worktrees for independent native edits. One new JSON file records each revision. `save` never overwrites an existing revision. A stale `base` or a lost race returns exit 2 with `conflict`. Read `edit ID` again and reconcile the change.
+
+If two branches both create `id@2`, keep the already integrated revision. Reapply the other edit as a later revision with the current base. Recreate any dependent branch records against the correct inputs. Recheck the affected work. Each record stores the digest of each exact input, including unselected options. Keeping the wrong input under the same pin triggers `pin-content`. Resolve the Git conflict before asking the tool to load an inconsistent register. Keep the original branch until the work has been recovered.
+
+`engtrace impact ID` considers in-use revisions of that ID. Use `impact ID@2` to inspect one exact revision. Use `impact PATH --config NAME` for the consumers in one selection. Compare `history ID`, `diff ID@1 ID@2` and the native Git diff. Reviewers decide which conclusions still hold. A draft does not supersede a reviewed input. A newer reviewed engineering revision requires attention from its consumers.
+
+## Run a protected check
+
+The checker does not require repository hooks. Install a trusted build on the runner. Fetch the base and release history. Supply the trusted base commit and expected configuration from the integration system. Use a clean checkout of the candidate. A POSIX job can run this script.
+
+```sh
+set -eu
+test -n "$BASE_SHA"
+test -n "$CONFIG_PIN"
+engtrace check --base "$BASE_SHA"
+engtrace check --config "$CONFIG_PIN" --base "$BASE_SHA"
+engtrace review "$CONFIG_PIN"
+```
+
+The first command checks the whole working register. Apply that gate where the team requires all current work to be consistent. The second selects only the configured dependencies and tests, and checks for related unallocated obligations and conflicting evidence. Both checks inspect project-wide file ownership. A reported draft outside the selection is not an approval. For a project in adoption, use the incremental check in place of these gates and do not release it.
+
+The base comparison protects files that existed at that commit, including previous releases and the project policy. A base equal to the candidate cannot detect changes already committed on the candidate. Use a prior trusted revision. A release manifest should also pass `engtrace verify NAME` before publication.
+
+Keep the job definition, executable, base choice and branch rules under independent control. Require review of changes to the policy, evidence, engineering judgments and native checks. Do not run untrusted design scripts in a privileged job. Plain hashes detect edits and disagreements. They are not signatures. A writer who can replace history, invent reviews or change a required job can defeat these controls.
+
+## Freeze and recover
+
+Run `engtrace release NAME CONFIG@REV --base "$BASE_SHA"` after committing the configuration, its inputs, policy and controlled files. The CLI checks a separate reconstruction of HEAD before publishing the manifest. An unrelated uncommitted draft without new controlled files can stay outside the release. Commit the new file in `.engtrace/releases/`. Keep its source commit reachable. Use a new name for each baseline.
+
+| Symptom | Recovery |
+| --- | --- |
+| `changed`, `missing` or `stale` | Restore the intended bytes from a trusted copy, or save a revision, review affected consumers and repeat the applicable checks. |
+| `history`, `modified` or `pin-content` | Preserve local changes on a separate branch. Compare with a known good commit. Restore the exact previous files before appending corrected revisions. Do not hand-edit a digest. |
+| `git-bytes` or `uncommitted` | Compare the actual bytes with the Git blob. Review line endings, clean filters and LFS. A clean status alone is insufficient. V1 requires ordinary Git blobs for release inputs. |
+| A source commit is missing | Fetch the branch or tag that retains it. Deepen a shallow clone if necessary. A manifest contains references, not a backup of native data. |
+| A check tool is missing or times out | `run` returns `skipped` and creates no result. Install the tool or correct the explicit command and rerun it. |
+| A process reports failure | `run` stores a failed result and exits 1. Repeat with the same result ID and `--base RESULT@REV`. Review the failure instead of deleting it. |
+
+In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for material configurations, `engtrace bom --release NAME`. These commands do not check out old files into the working directory. Reproduce the native checks separately if you need new physical or computational evidence.
+
+The Rust CLI reads the earlier JSON records. It verifies format-1 manifests against their original Git commits. Earlier records without input fingerprints must be reviewed and saved again before a new release. New format-2 manifests omit unselected purchasing alternatives. Existing release files stay unchanged.
