@@ -155,6 +155,10 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
         json!({"omit":[{"position":"circuit@1:R2","reason":"The socket supplies the low side"}]}),
     );
     p.revise("kit", json!({"roots":["parts@2"]}));
+    let entry = &p.ok(&["review", "kit"])["omissions"][0];
+    assert_eq!(entry["critical"], true);
+    assert_eq!(entry["coupled"], json!(["R1"]));
+    assert_eq!(entry["reason"], "The socket supplies the low side");
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
     assert_eq!(current["format"], 6);

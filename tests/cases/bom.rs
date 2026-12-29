@@ -567,3 +567,44 @@ fn an_all_excluded_sheet_has_no_lines_but_stays_in_the_configured_bill() {
     );
     assert_eq!(p.ok(&["bom", "parts"])["native_omissions"], json!([]));
 }
+
+#[test]
+fn one_bill_can_install_or_omit_a_position_by_variant() {
+    let p = Project::new();
+    p.git(&["init", "-q"]);
+    let (config, _) = reader(&p);
+    let mut spec = p.edit("parts");
+    spec["variants"] = json!(["normal", "fixture"]);
+    spec["lines"][1]["variants"] = json!(["normal"]);
+    spec["omit"].as_array_mut().unwrap().push(json!({
+        "position":"circuit@2:R2","variants":["other"],"reason":"Fixture supplies low side"
+    }));
+    p.cli(&["save", "-"], Some(spec.clone()), 2);
+    spec["omit"][1]["variants"] = json!(["fixture"]);
+    p.review(spec);
+    p.revise("reader", json!({"roots":["parts@2"]}));
+    p.save(
+        "socket",
+        "configuration",
+        "Test fixture",
+        merge(config, json!({"roots":["parts@2"],"variant":"fixture"})),
+    );
+    let normal = p.ok(&["review", "reader"]);
+    let fixture = p.ok(&["review", "socket"]);
+    assert_eq!(rows(&normal["omissions"]).len(), 1);
+    assert_eq!(normal["omissions"][0]["design"], "board@1");
+    assert_eq!(rows(&fixture["omissions"]).len(), 2);
+    let role = &fixture["omissions"][1];
+    assert_eq!(role["position"], "circuit@2:R2");
+    assert_eq!(role["role"], "Bias low");
+    assert_eq!(role["source"], "parts@2");
+    assert_eq!(role["reason"], "Fixture supplies low side");
+    p.commit("Describe both variants in one bill");
+    for (name, selection, qty) in [("standard", "reader@2", 2), ("trial", "socket@1", 1)] {
+        let baseline = p.ok(&["release", name, selection]);
+        assert_eq!(baseline["bom"]["totals"][0]["installed"], qty);
+        assert_eq!(rows(&baseline["bom"]["omissions"]).len(), 3 - qty);
+        assert_eq!(p.ok(&["verify", name]), baseline);
+        assert_eq!(p.ok(&["bom", "--release", name]), baseline["bom"]);
+    }
+}

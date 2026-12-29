@@ -22,7 +22,7 @@ pub const LINE: Shape = Shape {
     required: &["item", "slot"],
 };
 pub const OMIT: Shape = Shape {
-    allowed: &["position", "design", "reason"],
+    allowed: &["position", "design", "reason", "variants"],
     required: &["reason"],
 };
 pub const STOCK_ITEM: Shape = Shape {
@@ -75,13 +75,28 @@ pub(crate) fn cost(value: &Value) -> Result<[Decimal; 2]> {
     Ok(prices)
 }
 
-/// The lines that the selected variant installs. Without a selection, every line counts.
-pub(crate) fn active<'a>(bom: &'a Value, variant: Option<&str>) -> impl Iterator<Item = &'a Value> {
+/// Without a selection, keep the dependencies of every variant.
+fn applicable<'a>(
+    bom: &'a Value,
+    key: &str,
+    variant: Option<&str>,
+) -> impl Iterator<Item = &'a Value> {
     let chosen = move |line: &Value| match (variant, line["variants"].as_array()) {
         (Some(variant), Some(allowed)) => allowed.iter().any(|name| name == variant),
         _ => true,
     };
-    items(bom, "lines").iter().filter(move |line| chosen(line))
+    items(bom, key).iter().filter(move |line| chosen(line))
+}
+
+pub(crate) fn active<'a>(bom: &'a Value, variant: Option<&str>) -> impl Iterator<Item = &'a Value> {
+    applicable(bom, "lines", variant)
+}
+
+pub(crate) fn omitted<'a>(
+    bom: &'a Value,
+    variant: Option<&str>,
+) -> impl Iterator<Item = &'a Value> {
+    applicable(bom, "omit", variant)
 }
 
 /// Every `SCHEMATIC@REV:REF` that a line installs or an omission leaves empty.
@@ -101,7 +116,7 @@ pub(crate) fn split_position(key: &str) -> (&str, &str) {
 pub fn links(spec: &Value, variant: Option<&str>) -> Vec<(String, String)> {
     let mut found = Vec::new();
     let mut link = |relation: &str, pin: &str| found.push((relation.to_owned(), pin.to_owned()));
-    for row in active(spec, variant).chain(items(spec, "omit")) {
+    for row in active(spec, variant).chain(omitted(spec, variant)) {
         if let Some(item) = row["item"].as_str() {
             link("contains", item);
         }
@@ -160,6 +175,13 @@ fn part(spec: &Value) -> Result<()> {
 
 fn bom(spec: &Value) -> Result<()> {
     let variants = listed(spec, "variants", false)?;
+    let check_variants = |row: &Value, label: &str| -> Result<()> {
+        let known = listed(row, "variants", true)?
+            .iter()
+            .all(|v| variants.contains(v));
+        ensure!(known, "invalid", "Undeclared variant at {label}");
+        Ok(())
+    };
     let mut slots = BTreeSet::new();
     let lines = array(&spec["lines"], "lines")?;
     ensure!(
@@ -175,10 +197,7 @@ fn bom(spec: &Value) -> Result<()> {
         let fresh = !slot.contains('/') && slots.insert(slot);
         ensure!(fresh, "invalid", "Invalid or duplicate slot: {slot}");
         quantity(row)?;
-        let known = listed(row, "variants", true)?
-            .iter()
-            .all(|name| variants.contains(name));
-        ensure!(known, "invalid", "Undeclared variant at {slot}");
+        check_variants(row, slot)?;
         if let Some(role) = row.get("role") {
             string(role, "role")?;
         }
@@ -223,6 +242,7 @@ fn bom(spec: &Value) -> Result<()> {
         .map_or(Ok(&[][..]), |list| array(list, "omit"))?
     {
         OMIT.check(entry, "omission")?;
+        check_variants(entry, "omission")?;
         if let Some(pin) = entry.get("design") {
             split_pin(string(pin, "design")?)?;
             ensure!(

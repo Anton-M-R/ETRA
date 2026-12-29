@@ -143,6 +143,40 @@ fn native_reference_coverage_and_two_equal_values_with_different_roles() {
 }
 
 #[test]
+fn screening_distinguishes_an_undefined_range_from_an_open_bound() {
+    for (fields, message) in [
+        (json!({}), "No substitution limits"),
+        (
+            json!({"unit":"ohm","limits":{"min":950,"max":null}}),
+            "unresolved",
+        ),
+    ] {
+        let p = divider();
+        single_position(&p, fields);
+        let reply = p.fail(
+            &[
+                "fit",
+                "input:R9",
+                "--nominal",
+                "1000",
+                "--unit",
+                "ohm",
+                "--tolerance",
+                "1%",
+            ],
+            2,
+        );
+        assert!(codes(&reply).contains("open-limit"));
+        assert!(
+            reply["diagnostics"][0]["message"]
+                .as_str()
+                .unwrap()
+                .contains(message)
+        );
+    }
+}
+
+#[test]
 fn open_limit_and_missing_basis_are_not_proof() {
     let p = divider();
     single_position(

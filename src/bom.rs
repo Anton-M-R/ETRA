@@ -4,7 +4,7 @@ use crate::electronics::position;
 use crate::error::{Error, Result, ensure};
 use crate::fields::{items, names, text};
 use crate::graph::{Graph, Pins, walk};
-use crate::materials::{active, cost, positions, quantity, split_position};
+use crate::materials::{active, cost, omitted, positions, quantity, split_position};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -62,7 +62,7 @@ fn flatten(graph: &Graph, root: &str, variant: Option<&str>) -> Result<Expansion
             "invalid",
             "Choose a variant for {source}: {declared}"
         );
-        for omission in items(spec, "omit") {
+        for omission in omitted(spec, variant) {
             let mut entry = omission.clone();
             entry["source"] = json!(source);
             entry["path"] = json!(prefix);
@@ -132,6 +132,34 @@ fn skipped(part: &Value) -> bool {
     part["dnp"] == true || part["exclude_from_bom"] == true
 }
 
+fn describe_omission(entry: &mut Value, role: &Value) {
+    entry["role"] = role["title"].clone();
+    entry["critical"] = json!(role["critical"] == true);
+    entry["coupled"] = json!(items(role, "coupled"));
+}
+
+/// Show each choice once at the bill that makes it, including incomplete designs.
+pub(crate) fn review_omissions(graph: &Graph, design: &Pins, variant: Option<&str>) -> Vec<Value> {
+    let mut entries = Vec::new();
+    for pin in design.iter().filter(|p| graph.spec(p)["kind"] == "bom") {
+        for row in omitted(graph.spec(pin), variant) {
+            let mut entry = row.clone();
+            entry["source"] = json!(pin);
+            if let Some(key) = row["position"].as_str() {
+                let role = position(graph, key).unwrap_or_default();
+                describe_omission(&mut entry, &role);
+                if let Some(basis) = role.get("basis") {
+                    entry["basis"] = basis.clone();
+                }
+            } else {
+                describe_design(graph, row, &mut entry);
+            }
+            entries.push(entry);
+        }
+    }
+    entries
+}
+
 /// Keep source flags separate from purchasing decisions and installed counts.
 pub(crate) fn native_omissions(graph: &Graph, design: &Pins) -> Vec<Value> {
     let mut entries = Vec::new();
@@ -142,11 +170,12 @@ pub(crate) fn native_omissions(graph: &Graph, design: &Pins) -> Vec<Value> {
         for (reference, part) in components.iter().filter(|(_, c)| skipped(c)) {
             let key = format!("{pin}:{reference}");
             let role = position(graph, &key).unwrap_or_default();
-            entries.push(json!({
-                "position":key, "role":role["title"], "critical":role["critical"] == true,
-                "coupled":items(&role,"coupled"), "dnp":part["dnp"] == true,
+            let mut entry = json!({
+                "position":key, "dnp":part["dnp"] == true,
                 "exclude_from_bom":part["exclude_from_bom"] == true
-            }));
+            });
+            describe_omission(&mut entry, &role);
+            entries.push(entry);
         }
     }
     entries
@@ -414,7 +443,7 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
         let owned: BTreeSet<_> = names(spec, "uses")
             .flat_map(|input| graph.upstream(input))
             .collect();
-        for row in rows.into_iter().chain(items(spec, "omit")) {
+        for row in rows.into_iter().chain(omitted(spec, variant)) {
             if let Some(target) = row["design"].as_str() {
                 let installed = row.get("item").is_some();
                 if !owned.contains(target) {

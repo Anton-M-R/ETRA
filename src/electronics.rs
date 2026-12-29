@@ -366,11 +366,14 @@ pub fn screen(
 ) -> Result<Value> {
     let limits = &role["limits"];
     ensure!(
-        limits
-            .as_object()
-            .is_some_and(|m| !m.values().any(Value::is_null)),
+        limits.is_object(),
         "open-limit",
-        "Resolve the limits first"
+        "No substitution limits are defined for this position"
+    );
+    ensure!(
+        !object(limits, "limits")?.values().any(Value::is_null),
+        "open-limit",
+        "A substitution limit is unresolved"
     );
     ensure!(
         role["unit"] == unit,

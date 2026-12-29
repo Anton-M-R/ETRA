@@ -167,9 +167,13 @@ A `bom` uses a design. Each line has a unique `slot` and an `item` pin for a par
 
 Read `native_omissions` in `review` and `bom`. A `dnp` flag means the source says to leave a position empty. An `exclude_from_bom` flag only removes the item from the bill. Neither flag proves the actual build. The gate rejects a purchase line for either flag. If the role is critical, explain the exclusion in `omit`, for example `{"position":"circuit@1:R2","reason":"The test socket supplies the low side"}`. Review the coupled positions and the applicable calculation. Routine exclusions need no duplicate entry.
 
+An assembly variant can leave a position empty on the same board. Declare `"variants":["bench","field"]` on the bill. Put `"variants":["bench"]` on the line for C1. Add `{"position":"circuit@1:C1","variants":["field"],"reason":"The field harness supplies the filter"}` to `omit`. Check `review CONFIG` for the active `omissions`, including the role and coupled positions. The gate checks the accounting. A reviewer must check whether the test conditions and evidence still apply to this population.
+
 When a configuration includes a BOM, account for each selected PCB and mechanical design. A line such as `{"slot":"cover","item":"lid@1","design":"cover@1"}` links the purchase to the exact drawing and inherits its title. For a fixture supplied separately, use an entry such as `{"design":"base@1","reason":"The bench already includes the base"}` in `omit`. Keep installed parts on the bill even if you have them in stock. Record that stock separately.
 
 Keep unselected items in `alternatives`. They do not enter totals or the released BOM. Use `bom ID --variant NAME` to compare estimates. A configuration chooses its own variant and one root BOM for hardware with schematics. `bom kit --reprice` can use a newer reviewed offer when only commercial terms changed. Read `price_basis` for the actual quote revision.
+
+If `estimated` is true, inspect `unpriced` and the ranges in `totals[].installed` and `totals[].unit_cost`. Subtotals include only known prices, by currency. A design release does not require an order quote. If a budget is a design constraint, record it as one and pin the cost calculation and evidence.
 
 ```sh
 engtrace save - <<'JSON'
