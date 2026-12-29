@@ -198,6 +198,33 @@ fn missing_prices_and_invalid_quantities() {
 }
 
 #[test]
+fn counted_zero_is_distinct_from_an_unchecked_bin_or_an_uninspected_path() {
+    let p = fasteners();
+    p.save(
+        "empty",
+        "stock",
+        "Checked the empty bin",
+        json!({"origin":"Count","items":[{"item":"screw@1","qty":0}]}),
+    );
+    p.save(
+        "unit",
+        "build",
+        "No anchors fitted",
+        json!({
+            "configuration":"kit@1","serial":"001","origin":"Inspection",
+            "items":[{"path":"base","item":"screw@1","qty":0}]
+        }),
+    );
+    let bill = p.ok(&["bom", "kit", "--stock", "empty", "--built", "unit"]);
+    let counted = &bill["totals"][0];
+    assert_eq!(counted["on_hand"], 0);
+    assert!(counted.get("stock_assumed").is_none());
+    assert_eq!(counted["to_buy"], 10);
+    assert_eq!(bill["built"]["deviations"][0]["actual_qty"], 0);
+    assert_eq!(bill["built"]["unrecorded"], json!(["panels/edge"]));
+}
+
+#[test]
 fn build_deviations_identify_a_short_quantity_and_substitution() {
     let p = fasteners();
     p.save(

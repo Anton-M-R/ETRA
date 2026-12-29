@@ -279,8 +279,11 @@ fn observation(spec: &Value, build: bool) -> Result<()> {
     for entry in rows {
         shape.check(entry, "observation")?;
         split_pin(string(&entry["item"], "item")?)?;
-        let counted = entry["qty"].as_u64().is_some_and(|count| count > 0);
-        ensure!(counted, "invalid", "Invalid observed quantity");
+        ensure!(
+            entry["qty"].is_u64(),
+            "invalid",
+            "Use a nonnegative integer for the observed quantity"
+        );
         for key in ["lot", "note"] {
             if let Some(value) = entry.get(key) {
                 string(value, key)?;
@@ -408,13 +411,15 @@ mod tests {
     fn observations_count_exact_items_and_a_build_names_each_path_once() {
         let entry = json!({"item": "screw@1", "qty": 6});
         let stock = |extra: &Value| with(json!({"kind": "stock", "items": [entry]}), extra);
-        let good = json!([{}, {"items": [{"item": "screw@1", "qty": 6, "lot": "batch-1"}]}]);
+        let good = json!([{}, {"items": [{"item": "screw@1", "qty": 6, "lot": "batch-1"}]},
+            {"items": [{"item": "screw@1", "qty": 0}]}]);
         let bad = json!([
             {"uses": []},
             {"items": []},
             {"items": [{"item": "screw@1"}]},
             {"items": [{"item": "screw", "qty": 1}]},
-            {"items": [{"item": "screw@1", "qty": 0}]},
+            {"items": [{"item": "screw@1", "qty": -1}]},
+            {"items": [{"item": "screw@1", "qty": 0.5}]},
             {"items": [{"item": "screw@1", "qty": 1, "lot": ""}]},
             {"items": [{"item": "screw@1", "qty": 1, "path": "base"}]},
         ]);
