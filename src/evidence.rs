@@ -356,9 +356,12 @@ fn implementations<'a>(
                     subjects.insert(consumer.as_str());
                 }
                 "interface" | "calculation" => pending.push(consumer),
-                kind if !(interface && graph.legacy_fit)
-                    && (OBLIGATIONS.contains(&kind) || matches!(kind, "proposal" | "position")) =>
-                {
+                "proposal" | "position" if !interface || !graph.legacy_fit => {
+                    pending.push(consumer)
+                }
+                // A derived obligation has its own acceptance check. Its
+                // consumers still have to participate in a shared fit.
+                kind if interface && !graph.legacy_fit && OBLIGATIONS.contains(&kind) => {
                     pending.push(consumer)
                 }
                 _ => (),

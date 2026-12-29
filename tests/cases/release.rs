@@ -246,6 +246,59 @@ fn schematic_and_firmware_must_check_the_shared_pin_map_together() {
 }
 
 #[test]
+fn an_assembly_constraint_does_not_duplicate_a_board_requirement() {
+    let (p, config, _) = board();
+    p.save(
+        "connect",
+        "constraint",
+        "Preserve the sensor connections",
+        json!({
+            "uses":["read@1"],"criterion":"Match the released wiring","verification":"inspection",
+            "conditions":"Assembled","origin":"Harness drawing"
+        }),
+    );
+    p.save(
+        "device",
+        "assembly",
+        "Cabled reader",
+        json!({"uses":["board@1","connect@1"]}),
+    );
+    p.save("wiring","test","Inspect connections",json!({
+        "uses":["connect@1"],"mode":"inspection","method":"Compare each pin","conditions":"Assembled"
+    }));
+    p.write("design/wiring.txt", "Both ends match");
+    p.save(
+        "match",
+        "evidence",
+        "Wiring report",
+        json!({
+            "subjects":["device@1"],"test":"wiring@1","conditions":"Assembled",
+            "observed":"Both ends match","sources":["design/wiring.txt"],"outcome":"pass"
+        }),
+    );
+    reselect(
+        &p,
+        config,
+        json!({"roots":["parts@1","device@1"],"evidence":["result@1","match@1"]}),
+    );
+    p.ok(&["check", "--config", "reader"]);
+    commit(&p);
+    let frozen = p.ok(&["release", "cabled", "reader@2"]);
+
+    // A separate direct allocation of the eight-level behavior still counts.
+    p.revise("device", json!({"uses":["board@1","connect@1","read@1"]}));
+    p.revise("match", json!({"subjects":["device@2"]}));
+    p.revise(
+        "reader",
+        json!({"roots":["parts@1","device@2"],"evidence":["result@1","match@2"]}),
+    );
+    let finding = p.fail(&["check", "--config", "reader"], 1);
+    assert_eq!(codes(&finding), BTreeSet::from(["partial-coverage"]));
+    assert_eq!(finding["diagnostics"][0]["subjects"], json!(["device@2"]));
+    assert_eq!(p.ok(&["verify", "cabled"]), frozen);
+}
+
+#[test]
 fn missing_and_duplicate_placements_are_both_blocking() {
     let (p, config, lines) = board();
     let copy = merge(lines[0].clone(), json!({"slot": "copy"}));
