@@ -28,7 +28,7 @@ struct Selection {
     active: Pins,
     others: Pins,
     challenges: Pins,
-    previous: BTreeMap<String, (String, String)>,
+    previous: BTreeMap<String, crate::challenges::Previous>,
 }
 
 fn selection(graph: Graph) -> Selection {
@@ -167,7 +167,7 @@ impl Find {
                     row["target"] = spec["target"].clone();
                     let prior: BTreeSet<_> = selections
                         .iter()
-                        .filter_map(|s| s.previous.get(&pin).map(|(base, _)| base))
+                        .filter_map(|s| s.previous.get(&pin).map(|prior| &prior.selection))
                         .collect();
                     if !prior.is_empty() {
                         row["previous_selection"] = json!(prior);

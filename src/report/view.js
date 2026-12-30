@@ -192,7 +192,7 @@ function challengeStatus(row) {
   const tone=row.blocking?"bad":row.status==="resolved"?"":"warn";
   if (row.option || row.previous_selection) {
     const where=row.option?"Other option":"Previous selection";
-    const state=row.state==="draft"?"Draft":row.answer?"Answer recorded":"Unanswered";
+    const state=row.state==="draft"?"Draft":row.answer?"Answer unassessed":"Unanswered";
     return badge(where+" · "+state,tone);
   }
   return badge(row.status,tone);
@@ -215,6 +215,7 @@ function detailsFor(n) {
       if(row.previous_selection) detail.append(note("Earlier configuration",traceLink(row.previous_selection)),
         note("Earlier subject",traceLink(row.previous_target)),note("Review the change","Check whether this question applies to the replacement."),
         note("Earlier context",mono("engtrace "+row.next.join(" "))));
+      if(row.possible_replacements?.length) detail.append(note("Possible replacements",pinLinks(row.possible_replacements)));
       const explanations={"target-changed":"The subject changed","support-unselected":"This result is outside the selection",
         "support-uncredited":"This result has no current credit","support-unrelated":"This result does not cover the claim"};
       for(const cause of row.causes) detail.append(note(explanations[cause.code] || cause.code,
@@ -386,7 +387,7 @@ function inspect(key,push=true,open=true) {
   const positionsHere=kind==="schematic" ? [...positions].filter(([,v])=>v.schematic===key).map(([p])=>p) : locations.get(key)||[];
   function section(content) { if(content) trace.append(content); }
   const concerns=check.challenges.filter(c=>c.pin!==key && (upstream.has(c.selected||c.option||c.previous_target||c.target)
-    || c.previous_selection===key || c.support?.includes(key) || c.via?.includes(key)
+    || c.previous_selection===key || c.possible_replacements?.includes(key) || c.support?.includes(key) || c.via?.includes(key)
     || affected.has(c.selected||c.option||c.previous_target||c.target)));
   if(concerns.length) section(facts("Review challenges",chunk(concerns,objection,4)));
   const prompts=check.prompts.filter(p=>p.pin===key || p.targets?.includes(key));

@@ -53,7 +53,7 @@ fn procedure_change(store: &Store, failed: &str, later: &str) -> Option<&'static
 
 /// A new number for the same native files is not an independent design.
 /// Distinct objects in a shared parameter file can still be independent.
-fn same_binding(store: &Store, old: &str, new: &str) -> bool {
+pub(crate) fn same_binding(store: &Store, old: &str, new: &str) -> bool {
     let hashes = &store.records[old]["hashes"];
     hashes.as_object().is_some_and(|files| !files.is_empty())
         && store.specs[old]["kind"] == store.specs[new]["kind"]

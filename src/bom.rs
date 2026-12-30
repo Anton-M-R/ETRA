@@ -654,10 +654,7 @@ pub fn check(graph: &Graph, design: &BTreeSet<String>) -> Vec<Value> {
 
 /// Explain each distinct use at its owning BOM. A parent quantity is applied only by bill().
 pub fn placements(graph: &Graph, selected: &BTreeSet<String>, key: &str) -> Value {
-    let variant = graph
-        .config
-        .as_ref()
-        .and_then(|p| graph.spec(p)["variant"].as_str());
+    let variant = graph.variant();
     let mut found = Vec::new();
     for pin in selected.iter().filter(|p| graph.spec(p)["kind"] == "bom") {
         for line in active(graph.spec(pin), variant) {

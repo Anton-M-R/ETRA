@@ -85,9 +85,48 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
     matched
 }
 
+pub(crate) struct Previous {
+    pub selection: String,
+    subject: String,
+    replacements: Pins,
+}
+
+/// A shared binding or a matching slot can direct a reviewer to the
+/// question. Neither establishes the identity of the replacement.
+fn replacements(g: &Graph, old: &Graph, subject: &str) -> Pins {
+    let kind = text(old.spec(subject), "kind");
+    if DESIGNS.contains(&kind) {
+        return g
+            .active
+            .difference(&old.active)
+            .filter(|p| crate::evidence::same_binding(g.store, subject, p))
+            .cloned()
+            .collect();
+    }
+    let mut found = Pins::new();
+    if matches!(kind, "part" | "bom") {
+        let mut slots = std::collections::BTreeSet::new();
+        for pin in old.consumers[subject].intersection(&old.active) {
+            let bill = old.spec(pin);
+            for line in materials::active(bill, old.variant()).filter(|r| r["item"] == subject) {
+                slots.insert((text(bill, "id"), text(line, "slot")));
+            }
+        }
+        for pin in g.active.iter().filter(|p| g.spec(p)["kind"] == "bom") {
+            let bill = g.spec(pin);
+            for line in materials::active(bill, g.variant()) {
+                if slots.contains(&(text(bill, "id"), text(line, "slot"))) {
+                    found.insert(text(line, "item").to_owned());
+                }
+            }
+        }
+    }
+    found
+}
+
 /// Show the transition once. A replacement ID does not prove that the two
 /// designs are equivalent or that an earlier objection still applies.
-pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, (String, String)> {
+pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> {
     let mut prior = BTreeMap::new();
     let Some(config) = &g.config else {
         return prior;
@@ -113,7 +152,14 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, (String, S
     if let Ok(old) = Graph::new(g.store, Some(base)) {
         for (pin, subject) in applicable(&old, &old.active) {
             if !visible.contains(pin) && g.store.records[pin]["state"] == "reviewed" {
-                prior.insert(pin.into(), (base.into(), subject.into()));
+                prior.insert(
+                    pin.into(),
+                    Previous {
+                        selection: base.into(),
+                        subject: subject.into(),
+                        replacements: replacements(g, &old, subject),
+                    },
+                );
             }
         }
     }
@@ -132,7 +178,7 @@ fn supports_claim(g: &Graph, tested: &Pins, credit: &Pins, test: &str, target: &
     if kind == "part" {
         // A bill pin can identify a purchase through a line that names
         // the tested design. Do not descend into other bills or positions.
-        let variant = g.spec(g.config.as_ref().unwrap())["variant"].as_str();
+        let variant = g.variant();
         for pin in procedure.iter().filter(|p| g.spec(p)["kind"] == "bom") {
             for line in materials::active(g.spec(pin), variant) {
                 if line["item"] == target
@@ -331,14 +377,15 @@ pub(crate) fn evaluate(
             rows.push(row);
         }
         let visible = rows.iter().map(|r| text(r, "pin").to_owned()).collect();
-        for (pin, (base, subject)) in previous(g, &visible) {
+        for (pin, prior) in previous(g, &visible) {
             let mut row = g.node(&pin);
-            row["previous_selection"] = json!(base);
-            row["previous_target"] = json!(subject);
+            row["previous_selection"] = json!(prior.selection);
+            row["previous_target"] = json!(prior.subject);
+            row["possible_replacements"] = json!(prior.replacements);
             row["status"] = json!("previous-selection");
             row["blocking"] = json!(false);
             row["causes"] = json!([]);
-            row["next"] = json!(["context", pin, "--config", base]);
+            row["next"] = json!(["context", pin, "--config", prior.selection]);
             rows.push(row);
         }
     }

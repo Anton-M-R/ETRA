@@ -234,6 +234,12 @@ impl<'a> Graph<'a> {
         walk(&self.inputs, [pin])
     }
 
+    pub(crate) fn variant(&self) -> Option<&str> {
+        self.config
+            .as_ref()
+            .and_then(|p| self.spec(p)["variant"].as_str())
+    }
+
     pub(crate) fn material_options(&self, config: &str) -> impl Iterator<Item = (&str, &Value)> {
         let variant = self.spec(config)["variant"].as_str();
         self.active

@@ -980,6 +980,9 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     assert_eq!(row["status"], "previous-selection");
     assert_eq!(row["previous_selection"], "job@1");
     assert_eq!(row["previous_target"], "rail@1");
+    assert_eq!(row["possible_replacements"], json!(["spare@1"]));
+    let spare = p.ok(&["context", "spare", "--config", "job"]);
+    assert_eq!(objection(&spare, "load-case@1"), row);
     assert_eq!(row["blocking"], false);
     assert!(row.get("selected").is_none());
     assert_eq!(
@@ -1021,6 +1024,32 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     p.revise("job", json!({"title":"Cabinet camera with spare"}));
     assert_eq!(p.ok(&["review", "job"])["challenges"], json!([]));
     assert_eq!(p.ok(&["verify", "spare"]), manifest);
+}
+
+#[test]
+fn a_new_design_id_on_the_same_source_carries_a_review_lead_without_inheriting_credit() {
+    let p = bridge();
+    p.review(merge(
+        question("bridge@1"),
+        json!({"answer":"Only cover the unloaded fixture","support":["stamp@1"]}),
+    ));
+    p.save(
+        "beam",
+        "mechanical",
+        "Replacement beam",
+        json!({
+            "uses":["face@1"],"sources":["design/bridge.txt"]
+        }),
+    );
+    p.revise("stamp", json!({"subjects":["beam@1"]}));
+    p.revise("list",json!({"uses":["beam@1"],"lines":[{"item":"rail@1","slot":"cross","role":"Hold the camera","design":"beam@1"}]}));
+    p.revise("job", json!({"roots":["list@2"],"evidence":["stamp@2"]}));
+    let brief = p.ok(&["context", "beam", "--config", "job"]);
+    let prior = objection(&brief, "load-case@1");
+    assert_eq!(prior["status"], "previous-selection");
+    assert_eq!(prior["possible_replacements"], json!(["beam@1"]));
+    assert_eq!(prior["previous_target"], "bridge@1");
+    assert!(prior.get("applied_support").is_none());
 }
 
 #[test]
