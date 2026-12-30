@@ -63,11 +63,15 @@ The [archive build guide](distribution.md) explains the packaging and installati
 
 For a temporary build, follow the [source instructions](../README.md#build-from-source). To install the CLI from a reviewed checkout, run `cargo install --locked --path .` at its root. Put Cargo's bin directory on your `PATH`.
 
-To install the same revision on another machine, set `REVIEWED_SHA` to the full Git commit ID you reviewed. This command works outside a checkout.
+To install the same revision on another machine, set `REVIEWED_SHA` to the full Git commit ID you reviewed. Run these commands outside a checkout. Use a fresh build directory. In one test, a shared `CARGO_TARGET_DIR` reused an older executable from a different commit with the same package version.
 
 ```sh
-cargo install --locked --git https://github.com/Anton-M-R/engineering-trace --rev "$REVIEWED_SHA" engtrace
+build=$(mktemp -d "${TMPDIR:-/tmp}/engtrace.XXXXXXXX") &&
+cargo install --locked --target-dir "$build" --git https://github.com/Anton-M-R/engineering-trace --rev "${REVIEWED_SHA:?Set the reviewed commit ID}" engtrace &&
+engtrace schema challenge
 ```
+
+The schema must include `support_mode`. You can remove the temporary build directory after the install. If Cargo skips an installation you expect to replace, check the installed path with `command -v engtrace`. Use `--force` only if you intend to replace that executable.
 
 ## Update and recover
 
