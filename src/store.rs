@@ -197,9 +197,8 @@ impl Store {
         let mut prior = Vec::new();
         for n in (1..rev).rev() {
             let (key, record) = self.records.get_key_value(&format!("{id}@{n}")).unwrap();
-            if record.get("retirement").is_none() {
-                prior.push(key.as_str());
-            }
+            // Retirement changes the working set, not the review history.
+            prior.push(key.as_str());
             if record["state"] == "reviewed" {
                 break;
             }
@@ -456,25 +455,36 @@ impl Store {
                 "The review of {pin} belongs to different content. Reconcile the Git conflict."
             );
             if action == "retire" {
-                can_retire(&self.specs[pin], record)?;
                 record["retirement"] = json!({"reason":note,"digest":digest});
-                continue;
-            }
-            // Independent reviewers may have attested the same draft on separate branches.
-            if record.get("approvals").is_none() {
-                ensure!(
-                    record["state"] == "draft",
-                    "invalid",
-                    "Expected an original draft: {pin}"
-                );
-                record["state"] = json!("reviewed");
-                record["reviewer"] = json!(note);
+            } else {
+                // Independent reviewers can attest the same draft.
+                if record.get("approvals").is_none() {
+                    ensure!(
+                        record["state"] == "draft",
+                        "invalid",
+                        "Expected an original draft: {pin}"
+                    );
+                    record["state"] = json!("reviewed");
+                    record["reviewer"] = json!(note);
+                }
+                record["approvals"][digest] = json!(note);
             }
             // A merge can bring an approval and withdrawal in either order.
-            if record.get("retirement").is_some() {
-                can_retire(&self.specs[pin], record)?;
+            if let Some(retirement) = record.get("retirement")
+                && let Err(error) = can_retire(&self.specs[pin], record)
+            {
+                if let Some(approval) = record["approvals"]
+                    .as_object()
+                    .and_then(|a| a.keys().next())
+                {
+                    return Err(Error::invalid(format!(
+                        "Conflicting reviews of {pin}. Reconcile approval {} and withdrawal {} on the source branches before merging.",
+                        review_path(approval),
+                        review_path(text(retirement, "digest"))
+                    )));
+                }
+                return Err(error);
             }
-            record["approvals"][digest] = json!(note);
         }
         Ok(())
     }
@@ -520,12 +530,25 @@ impl Store {
                 inputs.extend(run.keys().cloned());
             }
         }
-        if !inputs.is_empty() {
-            crate::checks::require_current(&Graph::new(self, None)?, &inputs)?;
-        }
-        let event = seal(json!({(field):note,"records":records}));
+        let prompts = if matches!(action, Review::Approve(_)) {
+            let graph = Graph::new(self, None)?;
+            crate::checks::require_current(&graph, &inputs)?;
+            Some(crate::reasoning::prompts(
+                &graph,
+                &pins.iter().cloned().collect(),
+                &[],
+            ))
+        } else {
+            None
+        };
+        let mut event = seal(json!({(field):note,"records":records}));
         if !dry_run {
             publish(&self.root.join(review_path(text(&event, "digest"))), &event)?;
+        }
+        // The review file binds only the reviewer and immutable records.
+        if let Some(prompts) = prompts {
+            event["prompts"] = json!(prompts);
+            event["next"] = json!(["check"]);
         }
         Ok(event)
     }

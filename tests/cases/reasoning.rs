@@ -885,9 +885,31 @@ fn an_intermediate_draft_or_clarification_cannot_hide_a_dropped_check() {
     let mut later = p.edit("carry");
     later.as_object_mut().unwrap().remove("open");
     p.cli(&["save", "-"], Some(later), 0);
-    let last = merge(p.edit("carry"), json!({"conditions":"On the rail"}));
+    p.ok(&[
+        "retire",
+        "carry@2",
+        "--reason",
+        "Superseded by the new draft",
+    ]);
+    let last = merge(
+        p.edit("carry"),
+        json!({"conditions":"On the rail","reason":"Name the location"}),
+    );
     p.cli(&["save", "-"], Some(last), 0);
-    p.ok(&["approve", "carry@4", "--reviewed-by", "Fixtures"]);
+    let preview = p.ok(&[
+        "approve",
+        "carry@4",
+        "--reviewed-by",
+        "Fixtures",
+        "--dry-run",
+    ]);
+    assert!(has_prompt(&preview, "weaker-check", "carry@4"));
+    assert!(has_prompt(&preview, "question-removed", "carry@4"));
+    assert_eq!(preview["next"], json!(["check"]));
+    assert_eq!(
+        p.ok(&["approve", "carry@4", "--reviewed-by", "Fixtures"]),
+        preview
+    );
     let replacement = merge(p.edit("carry"), json!({"title":"Carry the tool"}));
     p.cli(
         &[
@@ -985,6 +1007,13 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     assert_eq!(codes(&outside), BTreeSet::from(["outside-selection"]));
     assert_eq!(outside["data"]["target"]["pin"], "rail@1");
     assert_eq!(objection(&outside["data"], "load-case@1"), row);
+    p.ok(&[
+        "retire",
+        "job@1",
+        "--reason",
+        "The alternate replaces the first purchase",
+    ]);
+    assert_eq!(objection(&p.ok(&["review", "job"]), "load-case@1"), row);
     p.commit("Use the alternate purchase");
     let manifest = p.ok(&["release", "spare", "job@3"]);
     assert!(manifest.get("challenges").is_none());

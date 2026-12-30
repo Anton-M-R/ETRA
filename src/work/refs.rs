@@ -162,6 +162,14 @@ impl Base<'_> {
                 .revisions
                 .insert(pin.clone(), text(record, "digest").to_owned());
             let mut row = g.node(pin);
+            if change == "review" && before.records[pin]["state"] == "draft" {
+                if record["state"] == "reviewed" {
+                    scope.approvals.insert(pin.clone());
+                }
+                if record.get("retirement").is_some() {
+                    scope.withdrawals.insert(pin.clone());
+                }
+            }
             let spec = g.spec(pin);
             if spec["kind"] == "evidence" {
                 row["test"] = spec["test"].clone();

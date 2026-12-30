@@ -96,6 +96,8 @@ struct Scope {
     unknown: Pins,
     unowned: Pins,
     revisions: BTreeMap<String, String>,
+    approvals: Pins,
+    withdrawals: Pins,
     policy_changed: bool,
 }
 
@@ -153,6 +155,8 @@ impl Scope {
             })
             .collect();
         let common_inputs: Vec<_> = self.inputs.intersection(&other.inputs).collect();
+        let review_conflicts =
+            &(&self.approvals & &other.withdrawals) | &(&self.withdrawals & &other.approvals);
         let mut repeat = Vec::new();
         let mut integration = Vec::new();
         let mut consumers = Vec::new();
@@ -181,7 +185,7 @@ impl Scope {
             "no-known-overlap"
         };
         json!({"left":self.name,"right":other.name,"relation":relation,
-            "same_ids":same_ids,"same_files":same_files,"divergent_pins":divergent,"common_inputs":common_inputs,
+            "same_ids":same_ids,"same_files":same_files,"divergent_pins":divergent,"review_conflicts":review_conflicts,"common_inputs":common_inputs,
             "common_consumers":consumers,"repeat_together":repeat,"integration":integration})
     }
 }

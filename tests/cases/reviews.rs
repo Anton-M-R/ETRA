@@ -262,11 +262,26 @@ fn withdrawing_a_requirement_draft_keeps_the_reviewed_selection_and_evidence() {
 fn an_approval_and_a_withdrawal_of_the_same_requirement_must_be_reconciled() {
     let (p, _, base) = drafts();
     p.git(&["switch", "-c", "drop"]);
-    p.ok(&["retire", "read@1", "--reason", "Use another input"]);
+    let withdrawal = p.ok(&["retire", "read@1", "--reason", "Use another input"]);
     p.commit("Withdraw the proposal");
     p.git(&["switch", "-c", "accept", &base]);
-    p.ok(&["approve", "read@1", "--reviewed-by", "Bench"]);
+    let approval = p.ok(&["approve", "read@1", "--reviewed-by", "Bench"]);
     p.commit("Approve the proposal");
+    let plan = p.ok(&["work", "--with", "drop"]);
     p.git(&["merge", "--no-edit", "drop"]);
-    assert!(codes(&p.fail(&["check"], 2)).contains("invalid"));
+    let blocked = p.fail(&["check"], 2);
+    assert!(codes(&blocked).contains("invalid"));
+    let message = blocked["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(message.contains("read@1"), "{message}");
+    for event in [approval, withdrawal] {
+        let file = format!(
+            ".engtrace/reviews/{}.json",
+            event["digest"].as_str().unwrap()
+        );
+        assert!(message.contains(&file), "{message}");
+    }
+    assert_eq!(
+        plan["comparisons"][0]["review_conflicts"],
+        json!(["read@1"])
+    );
 }

@@ -56,7 +56,8 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
         }
         let mut flagged = BTreeSet::new();
         let mut asked = BTreeSet::new();
-        for base in g.store.prior_for_review(pin) {
+        let prior = g.store.prior_for_review(pin);
+        for (index, &base) in prior.iter().enumerate() {
             let old = g.spec(base);
             let removed: Vec<_> = ["critical", "joint"]
                 .into_iter()
@@ -67,11 +68,19 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
                     "next":["diff",base,pin],
                     "question":"This revision removes a check. What changed in the risk or the need for combined verification?"}));
             }
+            // Check the revision that dropped the question. A reason on
+            // a later draft might describe a completely different change.
+            let next = prior.get(index + 1).map_or(s, |p| g.spec(p));
             if old.get("open").is_some()
-                && (s.get("reason").is_none() || s["reason"] == old["reason"])
+                && (next.get("reason").is_none() || next["reason"] == old["reason"])
             {
                 let removed: Vec<_> = names(old, "open")
-                    .filter(|q| !names(s, "open").any(|new| new == *q) && asked.insert(*q))
+                    .filter(|q| {
+                        !names(next, "open")
+                            .chain(names(s, "open"))
+                            .any(|new| new == *q)
+                            && asked.insert(*q)
+                    })
                     .collect();
                 if !removed.is_empty() {
                     out.push(json!({"code":"question-removed","pin":pin,"removed":removed,

@@ -95,7 +95,9 @@ When an option leaves the working set, use `engtrace retire buffer@1 --reason "T
 
 Retirement removes unused heads from the working check. A current consumer that still uses a retired revision gets a `retired` finding. Controlled files still need an owner. Move or remove obsolete files as a separate Git change.
 
-You can withdraw a requirement draft without changing a reviewed selection. The withdrawal and its reason stay in `history`. To resume, use `edit` with the latest pin. A reviewed requirement still needs an explicit allocation or exclusion. You cannot retire it or a reviewed challenge. If one branch approves a draft requirement and another withdraws it, reconcile the reviews before merging. A failed result on selected work still blocks release even after retirement.
+You can withdraw a requirement draft without changing a reviewed selection. The withdrawal and its reason stay in `history`. To resume, use `edit` with the latest pin. A reviewed requirement still needs an explicit allocation or exclusion. You cannot retire it or a reviewed challenge. A failed result on selected work still blocks release even after retirement.
+
+Look for `review_conflicts` in the comparisons from `work --with REF`. One branch approved a draft that another withdrew. For a requirement or challenge, this can make a clean Git merge unreadable. The error names the pin and both review files. Preserve the branches. Start from the accepted base and apply only the agreed changes. If a batch review also covers unrelated work, review those pins separately. Check against the trusted base before integration.
 
 ## Run a protected check
 

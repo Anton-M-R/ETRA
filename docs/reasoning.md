@@ -31,7 +31,7 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | `conditions-differ` | The condition strings differ. Equivalent wording can differ. Identical wording can hide a missing load case. |
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
 
-The checks for removed questions and weaker checks compare the change with the previous review and the intervening drafts. A title clarification does not hide a change. Retired drafts stay in history.
+The checks for removed questions and weaker checks compare the change with the previous review and the intervening drafts, including withdrawn drafts. A title clarification does not hide a change. Explain the resolution in the revision that removes the question. A reason added to a later draft does not hide a missing explanation. A reviewer still needs to check whether the reason actually answers the question.
 
 These questions do not change the exit status. `necessity_verified` and `physical_verification` stay false. A script that prints success can exit zero. A reason can sound convincing and be wrong. Trace checks cannot determine either fact from a link. A single inspection claim can also use the wrong method without any prompt. Read the underlying observations.
 
