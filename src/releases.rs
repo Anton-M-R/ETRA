@@ -117,8 +117,7 @@ fn rebuild(
 ) -> Result<(Value, Vec<Value>)> {
     let temp = tempfile::tempdir()?;
     let mut blobs = tree.blobs()?;
-    tree.restore(&mut blobs, temp.path(), tree.register())?;
-    let mut archived = Store::load(temp.path())?;
+    let mut archived = tree.load_register(&mut blobs, temp.path())?;
     if format == 1 {
         // Early records predate input fingerprints. Only an immutable source commit
         // can supply their context. They cannot pass the current release gate.

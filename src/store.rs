@@ -96,6 +96,20 @@ pub fn review_path(digest: &str) -> String {
     format!(".engtrace/reviews/{digest}.json")
 }
 
+pub(crate) fn register_file(path: &Path) -> Result<bool> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy();
+    if name == ".DS_Store" || name.starts_with(".pending-") {
+        return Ok(false);
+    }
+    ensure!(
+        path.extension().is_some_and(|ext| ext == "json"),
+        "unexpected",
+        "Unexpected file: {}",
+        path.display()
+    );
+    Ok(true)
+}
+
 pub fn register_files(root: &Path) -> Result<Vec<PathBuf>> {
     let mut files = Vec::new();
     let mut dirs = vec![root.join(".engtrace")];
@@ -114,13 +128,11 @@ pub fn register_files(root: &Path) -> Result<Vec<PathBuf>> {
                 dirs.push(path);
                 continue;
             }
-            if file.file_name() == ".DS_Store"
-                || file.file_name().to_string_lossy().starts_with(".pending-")
-            {
+            if !register_file(&path)? {
                 continue;
             }
             ensure!(
-                kind.is_file() && path.extension().is_some_and(|ext| ext == "json"),
+                kind.is_file(),
                 "unexpected",
                 "Unexpected file: {}",
                 path.display()
@@ -250,6 +262,21 @@ impl Store {
             "No .engtrace/project.json here. Use --root or init."
         );
         let policy = Policy::new(&read(&project)?)?;
+        let files = register_files(root)?;
+        let records = files
+            .iter()
+            .filter(|p| **p != project)
+            .map(|p| Ok((p.strip_prefix(root).unwrap(), read(p)?)));
+        Self::from_records(root, policy, records)
+    }
+
+    /// Validate the same sorted, project-relative records from disk or Git.
+    pub(crate) fn from_records<'a>(
+        root: &Path,
+        policy: Policy,
+        records: impl Iterator<Item = Result<(&'a Path, Value)>>,
+    ) -> Result<Self> {
+        let folder = Path::new(".engtrace");
         let mut store = Self {
             root: root.to_path_buf(),
             policy,
@@ -259,12 +286,9 @@ impl Store {
             releases: BTreeMap::new(),
             unbound: BTreeSet::new(),
         };
-        for path in register_files(root)? {
-            if path == project {
-                continue;
-            }
-            let data = read(&path)?;
-            let label = path.strip_prefix(root).unwrap().to_string_lossy();
+        for record in records {
+            let (path, data) = record?;
+            let label = path.to_string_lossy();
             unseal(&data, &label)?;
             // Sorted paths place the immutable records before their reviews.
             if path.parent() == Some(folder.join("reviews").as_path()) {
@@ -295,7 +319,7 @@ impl Store {
             let pin = string(&data["pin"], "pin")?;
             let (id, rev) = split_pin(pin)?;
             ensure!(
-                root.join(file_for(pin)?) == path,
+                Path::new(&file_for(pin)?) == path,
                 "modified",
                 "Wrong path for {pin}"
             );

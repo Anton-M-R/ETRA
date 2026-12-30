@@ -240,7 +240,9 @@ fn compare_published_intent_to_uncommitted_work_without_switching_branches() {
     p.write("mechanical/cover.txt", "New cover");
     p.write("notes.md", "Do not claim these notes");
     let status = p.git(&["status", "--porcelain"]);
-    let info = p.ok(&[
+    // A read-only comparison must not need space for a copy of each register.
+    let mut command = p.command();
+    command.env("TMPDIR", p.root.join("notes.md")).args([
         "work",
         "--config",
         "kit",
@@ -251,6 +253,7 @@ fn compare_published_intent_to_uncommitted_work_without_switching_branches() {
         "--with",
         "wiring",
     ]);
+    let info = reply(&mut command, None, 0)["data"].take();
     assert_eq!(info["configuration"], "kit@1");
     assert_eq!(info["base"], base);
     assert_eq!(info["sides"].as_array().unwrap().len(), 4);

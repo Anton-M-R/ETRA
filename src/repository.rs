@@ -228,6 +228,40 @@ impl Tree {
         })
     }
 
+    fn input(&self, name: &str) -> Result<&Entry> {
+        relative(name.strip_prefix(".engtrace/").unwrap_or(name))?;
+        let entry = self
+            .entries
+            .get(name)
+            .ok_or_else(|| Error::new("git", format!("Input missing from Git: {name}")))?;
+        ensure!(entry.regular, "git", "Expected a regular Git file: {name}");
+        Ok(entry)
+    }
+
+    /// Read the register in path order without extracting a copy per branch.
+    /// Native checks still need the corresponding files at the supplied root.
+    pub(crate) fn load_register(&self, blobs: &mut Blobs, root: &Path) -> Result<Store> {
+        let mut bytes = Vec::new();
+        let mut read = |path: &Path, entry: &Entry| {
+            bytes.clear();
+            blobs.copy(entry, &mut bytes)?;
+            crate::json::parse_file(path, &bytes)
+        };
+        let policy = sources::Policy::new(&read(Path::new(POLICY), self.input(POLICY)?)?)?;
+        let mut files = Vec::new();
+        for name in self.register().filter(|name| *name != POLICY) {
+            let entry = self.input(name)?;
+            let path = Path::new(name);
+            if crate::store::register_file(path)? {
+                files.push((path, entry));
+            }
+        }
+        let records = files
+            .into_iter()
+            .map(|(path, entry)| Ok((path, read(path, entry)?)));
+        Store::from_records(root, policy, records)
+    }
+
     pub fn restore<'a>(
         &self,
         blobs: &mut Blobs,
@@ -235,12 +269,7 @@ impl Tree {
         paths: impl IntoIterator<Item = &'a str>,
     ) -> Result<()> {
         for name in paths {
-            relative(name.strip_prefix(".engtrace/").unwrap_or(name))?;
-            let entry = self
-                .entries
-                .get(name)
-                .ok_or_else(|| Error::new("git", format!("Input missing from Git: {name}")))?;
-            ensure!(entry.regular, "git", "Expected a regular Git file: {name}");
+            let entry = self.input(name)?;
             let output = dest.join(name);
             fs::create_dir_all(output.parent().unwrap())?;
             let mut file = OpenOptions::new()

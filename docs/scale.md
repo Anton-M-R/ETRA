@@ -2,7 +2,7 @@
 
 ## What the CLI reads
 
-Each command loads one register. The CLI checks the saved digests and builds an in-memory graph. A working check also discovers files and compares current inputs. A large project pays the cost of loading its history for each small question. A report can answer multiple inspection questions about a single snapshot.
+Each project query loads the register. The CLI checks the saved digests and builds an in-memory graph. A working check also discovers files and compares current inputs. A large project pays the cost of loading its history for each small question. A report can answer multiple inspection questions about a single snapshot.
 
 For repeated agent work, keep a response for the duration of a read-only task. Query a position or an affected file directly for a small answer. Use `--compact` for less JSON whitespace. Run a fresh check after changes. Use `repin` to stage several explicit input changes in one process.
 
@@ -44,6 +44,10 @@ Small differences between adjacent rows are within normal variation. The first l
 On the same large fixture at `653b706`, twenty separate `impact` queries took 16.65 seconds in one run. A client read `engtrace --compact graph --config kit` once, indexed file owners and walked reverse edges from each of the same twenty files. This took 0.88 seconds including JSON parsing. All the returned nodes and edges matched. The client read 1.86 MB of graph data instead of 0.39 MB of individual answers.
 
 For a batch on a fixed snapshot, a local script can pass only the relevant results to the agent. This comparison used ordinary file dependencies. A graph walk alone can miss rules such as position coupling. Use the CLI to check actual selections, evidence and working changes.
+
+### Compare published work
+
+In one comparison on a packed clone of the large project, `work --config kit@1` with four `--with` refs took 4.47 seconds. The version at `981f015` took 20.19 seconds for the same 14,487 bytes. Reading the register directly from Git also reduced `verify` from 5.06 to 1.84 seconds for the same manifest. The comparison still loads each graph. Peak resident memory stayed near 570 MB. These are single runs with warm caches.
 
 ## Freeze and recover the large example
 

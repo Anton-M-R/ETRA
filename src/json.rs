@@ -71,8 +71,11 @@ pub fn parse(bytes: &[u8]) -> Result<Value> {
 }
 
 pub fn read(path: &Path) -> Result<Value> {
-    let bytes = std::fs::read(path)?;
-    parse(&bytes).map_err(|e| {
+    parse_file(path, &std::fs::read(path)?)
+}
+
+pub(crate) fn parse_file(path: &Path, bytes: &[u8]) -> Result<Value> {
+    parse(bytes).map_err(|e| {
         if bytes
             .split(|b| *b == b'\n')
             .any(|line| line.starts_with(b"<<<<<<< "))

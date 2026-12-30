@@ -10,17 +10,15 @@ use crate::sources;
 use crate::store::Store;
 use serde_json::{Value, json};
 
-fn register(tree: &Tree) -> Result<Store> {
+fn register(tree: &Tree, root: &std::path::Path) -> Result<Store> {
     ensure!(
         tree.entries.contains_key(POLICY),
         "base-project",
         "No register at this project path in {}",
         tree.commit
     );
-    let temp = tempfile::tempdir()?;
-    tree.restore(&mut tree.blobs()?, temp.path(), tree.register())?;
     // Only the graph and policy are used. Do not check native files here.
-    Store::load(temp.path())
+    tree.load_register(&mut tree.blobs()?, root)
 }
 
 fn owners(g: &Graph) -> Edges {
@@ -214,7 +212,7 @@ pub(super) fn compare(query: &Work, store: &Store) -> Result<Value> {
     }
     let (base, tips) = common_base(&store.root, query.base.as_deref(), &query.with)?;
     let tree = Tree::read(&store.root, &base)?;
-    let original = register(&tree)?;
+    let original = register(&tree, &store.root)?;
     let g = graph(&original, query.config.as_deref())?;
     let reference = Base {
         tree: &tree,
@@ -233,7 +231,7 @@ pub(super) fn compare(query: &Work, store: &Store) -> Result<Value> {
     add(reference.side("working", &working, None)?);
     for (name, tip) in query.with.iter().zip(&tips[1..]) {
         let tree = Tree::read(&store.root, tip)?;
-        let branch = register(&tree)?;
+        let branch = register(&tree, &store.root)?;
         add(reference.side(name, &graph(&branch, None)?, Some(&tree))?);
     }
     Ok(json!({"base":base,"head":tips[0],"configuration":g.config,
