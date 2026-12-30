@@ -19,12 +19,13 @@ git archive "$commit" Cargo.toml Cargo.lock LICENSE README.md docs examples src 
 cd "$tmp/source"
 export CARGO_TARGET_DIR="$tmp/target"
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$tmp=/build"$'\x1f'"--remap-path-prefix=$HOME=/builder"
-cargo build --release --locked --target "$host"
+ENGTRACE_BUILD_COMMIT="$commit" cargo build --release --locked --target "$host"
 cp "$CARGO_TARGET_DIR/$host/release/engtrace" .
 cargo metadata --format-version 1 --locked --filter-platform "$host" > "$tmp/meta"
 version=$(jq -er '.packages[] | select(.name == "engtrace") | .version' "$tmp/meta")
 name="engtrace-$version-$(uname -s)-$(uname -m)"
-test "$(./engtrace --version)" = "engtrace $version"
+./engtrace --version | grep -Fx "engtrace $version"
+./engtrace --version | grep -Fx "Build commit $commit"
 printf '%s\n%s\n%s\n' "$name" "$commit" "$(rustc -vV)" > BUILD.txt
 
 # Include notices for the actual dependency tree, including build tools.

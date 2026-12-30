@@ -1,6 +1,31 @@
 use crate::support::*;
 
 #[test]
+fn version_identifies_the_writer_and_uses_only_the_build_time_label() {
+    let p = Project::new();
+    let command = |label: &str| {
+        p.command()
+            .env("ENGTRACE_BUILD_COMMIT", label)
+            .arg("--version")
+            .output()
+            .unwrap()
+    };
+    let version = command(&"a".repeat(40));
+    assert!(version.status.success());
+    assert_eq!(version.stdout, command(&"b".repeat(40)).stdout);
+    let output = String::from_utf8(version.stdout).unwrap();
+    assert!(output.contains("\nRelease format 14\n"), "{output}");
+    let stamp = output
+        .lines()
+        .find_map(|s| s.strip_prefix("Build commit "))
+        .unwrap();
+    assert!(
+        stamp == "unrecorded"
+            || (matches!(stamp.len(), 40 | 64) && stamp.bytes().all(|c| c.is_ascii_hexdigit()))
+    );
+}
+
+#[test]
 fn usage_errors_are_machine_readable() {
     let p = Project::new();
     for args in [&[][..], &["unknown"], &["save"], &["release", "v1"]] {

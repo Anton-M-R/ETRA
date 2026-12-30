@@ -532,8 +532,16 @@ fn output(code: u8, bytes: &[u8]) -> ExitCode {
 fn main() -> ExitCode {
     let mut cli = match Cli::try_parse() {
         Ok(cli) => cli,
-        Err(e) if matches!(e.kind(), ErrorKind::DisplayHelp | ErrorKind::DisplayVersion) => {
-            return output(0, e.to_string().as_bytes());
+        Err(e) if e.kind() == ErrorKind::DisplayHelp => return output(0, e.to_string().as_bytes()),
+        Err(e) if e.kind() == ErrorKind::DisplayVersion => {
+            let commit = option_env!("ENGTRACE_BUILD_COMMIT")
+                .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|c| c.is_ascii_hexdigit()))
+                .unwrap_or("unrecorded");
+            let version = format!(
+                "{e}Release format {}\nBuild commit {commit}\n",
+                engtrace::releases::FORMAT
+            );
+            return output(0, version.as_bytes());
         }
         Err(e) => {
             return reply(

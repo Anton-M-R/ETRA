@@ -21,6 +21,7 @@ install -m 755 "$name/engtrace" local/bin/
 export PATH="$PWD/local/bin:$PATH" ENGTRACE_LOG_DIR="$PWD/log"
 export ENGTRACE_BIN="$PWD/local/bin/engtrace"
 engtrace --version | grep -Fx "engtrace $version"
+engtrace --version | grep -Fx "Build commit $commit"
 engtrace --root project init --name Example --control 'src/**' >/dev/null
 echo '{"id":"read","kind":"need","title":"Read a dial"}' | engtrace --root project save - >/dev/null
 engtrace --root project report --output review.html | jq -e '.data.records == 1'

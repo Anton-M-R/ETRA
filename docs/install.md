@@ -39,7 +39,7 @@ work=$(mktemp -d)
 )
 ```
 
-The digest checks file integrity against the release. It cannot authenticate the publisher if the release itself changes. Inspect `BUILD.txt` for the Git commit and compiler. The archive includes the matching source, examples, tests, [license](../LICENSE) and separate third-party notices.
+The digest checks file integrity against the release. It cannot authenticate the publisher if the release itself changes. Compare the build commit from `engtrace --version` with the second line of `BUILD.txt` and the commit of the tag. The version also shows which release format this executable writes. The archive includes the compiler details, matching source, examples, tests, [license](../LICENSE) and separate third-party notices.
 
 ## Use the same binary in several repositories
 
@@ -67,11 +67,12 @@ To install the same revision on another machine, set `REVIEWED_SHA` to the full 
 
 ```sh
 build=$(mktemp -d "${TMPDIR:-/tmp}/engtrace.XXXXXXXX") &&
-cargo install --locked --target-dir "$build" --git https://github.com/Anton-M-R/engineering-trace --rev "${REVIEWED_SHA:?Set the reviewed commit ID}" engtrace &&
-engtrace schema challenge
+ENGTRACE_BUILD_COMMIT="${REVIEWED_SHA:?Set the reviewed commit ID}" \
+  cargo install --locked --target-dir "$build" --git https://github.com/Anton-M-R/engineering-trace --rev "$REVIEWED_SHA" engtrace &&
+engtrace --version | grep -Fx "Build commit $REVIEWED_SHA"
 ```
 
-The schema must include `support_mode`. You can remove the temporary build directory after the install. If Cargo skips an installation you expect to replace, check the installed path with `command -v engtrace`. Use `--force` only if you intend to replace that executable.
+The last command checks the executable on `PATH` against the requested commit label. The build supplies the label. It cannot authenticate the source. A plain Cargo build without `ENGTRACE_BUILD_COMMIT` reports `unrecorded`. You can remove the temporary build directory after the install. If Cargo skips an installation you expect to replace, check the installed path with `command -v engtrace`. Use `--force` only if you intend to replace that executable.
 
 ## Update and recover
 
