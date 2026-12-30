@@ -189,14 +189,14 @@ The check can follow several renumberings. An edit can come before or after a nu
 
 If you change a design ID, you can name its predecessor. For example, put `"replaces":"cover@1"` on `p-200` and `"replaces":"carrier@1"` on `p-100`. Use an exact pin of the same kind under a different ID. This records which part continued even if the files moved and changed together. It preserves the reference and follows failures. It does not select the old part or transfer its approval. Use `base` for a new revision of the same ID.
 
-One generator can produce independent parts. If you assign new numbers to both parts, name both predecessors. This can distinguish the carrier from the cover even before the first reviewed configuration. If only one candidate remains, a matching source can still carry the failure. A reference to a different predecessor alone cannot clear it.
+One generator can produce independent parts. If you renumber only the cover, put `"replaces":"cover@1"` on the new drawing and keep the carrier's number. A repeat on the new cover can then address a failed cover inspection. Check `named_replacements` in the `separate-roles` prompt on the carrier. If you renumber both parts, name both predecessors. The check keeps every claim to the old number, including a conflicting bill slot. A reference to a different predecessor alone cannot clear a failure.
 
 If you remove the cover, look for `separate-roles` on the carrier. To infer separate uses, the check looks for both of these facts in the reviewed history of this configuration.
 
 - The carrier was already present when the cover first appeared.
 - An earlier revision used both parts with identical files, content and `read` settings. In that revision the carrier was a member of an assembly, a design on the selected bill or a subject of a selected reviewed result.
 
-Listing two root designs as spares alone cannot establish separate uses. Neither can a different service configuration or the later addition of a replacement during a stock transition. Inspect the failed trial and the cited configuration. The release preserves this lead in `separate_roles`.
+Listing two root designs as spares alone cannot establish separate uses. Neither can a different service configuration or the later addition of a replacement. But if the stock list includes a test of the replacement, the history can look like two independent parts. A configuration check can then pass despite the earlier failure. Inspect the failed trial and the cited configuration. If the number changed, record `replaces` and repeat the test. Run the working check as well. A release keeps the references in `separate_roles`.
 
 Keep the slot names stable on a cut list. The check compares a `design` with earlier occupants of the same slot in reviewed revisions of that bill for the selected variant. In that slot, either unchanged paths or identical file contents can establish continuity with the same `read` settings. Renaming a slot later keeps the earlier match. A failed cover inspection follows the cover when both parts get new numbers in their respective slots.
 
@@ -228,6 +228,8 @@ The release includes the report and its inputs. Changing the report invalidates 
 A `part` names a `sku`. An optional price needs a decimal string in `unit_cost`, a three-letter `currency` and an `origin`. Use a range such as `["0.04","0.06"]` for an early estimate. `pack` is the purchasing multiple. Totals keep currencies separate. Check `unpriced` for gaps.
 
 A `bom` uses a design. Each line has a unique `slot` and an `item` pin for a part or another BOM. Give a role for a purchased item or inherit it from `position`. Use `positions` for a group of distinct references. Use `qty` on a parent line for repeated boards. Use a single role and `qty` for four equivalent fasteners. An estimated `qty` such as `[2,4]` must become an exact count before release. List allowed `variants` on the BOM and restrict individual lines with `variants`. Record non-purchased features in `omit` with a position and reason. Native DNP and excluded components need no purchase line.
+
+The `uses` of a bill apply to all its variants. If only the field unit has a fabricated lid, put the lid design in the `uses` of a nested bill. Restrict its parent line to the field variant. Restricting only the purchase line leaves the lid design and its tests in both configurations.
 
 Read `native_omissions` in `review` and `bom`. A `dnp` flag means the source says to leave a position empty. An `exclude_from_bom` flag only removes the item from the bill. Neither flag proves the actual build. The gate rejects a purchase line for either flag. If the role is critical, explain the exclusion in `omit`, for example `{"position":"circuit@1:R2","reason":"The test socket supplies the low side"}`. Review the coupled positions and the applicable calculation. Routine exclusions need no duplicate entry.
 

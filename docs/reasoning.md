@@ -30,7 +30,7 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | `inspection-scope` | One inspection names several obligations. Check what it actually observed for each one. |
 | `conditions-differ` | The condition strings differ. Equivalent wording can differ. Identical wording can hide a missing load case. |
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
-| `separate-roles` | This configuration used two designs from one source. Check whether the failed trial on the removed design matters here. Inspect `together_in`, `other_subject` and `failure`. |
+| `separate-roles` | Check whether the failed trial on the removed design matters here. Inspect `together_in`, `other_subject`, `failure` and any `named_replacements`. For a number change, record `replaces` and repeat the test. |
 
 When you approve a configuration, `prior-failures` lists earlier trials without a matching reviewed repeat. Run `approve PIN --reviewed-by NAME --dry-run` to preview the questions. Use `check --config PIN` for the full check, including the freshness of repeat reports. A single configuration approval gives that command in `next`.
 
@@ -92,7 +92,7 @@ A challenge on an unselected proposal or alternative part appears as `outside-se
 
 If a target leaves a configuration, look for `previous-selection` on `review`, `check --config` and `work --config`. The tool compares with the preceding reviewed revision of that configuration when its graph is readable, even after retirement. It shows reviewed questions about removed targets at that transition. The approval preview shows `prior-questions` at removal and when a new replacement pin enters the selection. Use `next` to inspect the earlier selection. An answer on the earlier record has no credit here. The display does not establish whether the earlier answer passed review in that configuration.
 
-A first configuration can include a design with an explicit `replaces` link. A reviewed question on that predecessor can appear as `previous-design` even if the team never adopted a configuration with the earlier part. Follow `next` to the question history. In `find`, `predecessor_in` lists the configurations with this link. It gives no approval to the earlier design.
+A reviewed question can appear as `previous-design` even in the first configuration. This happens when a design names a predecessor with `replaces` or when a failed or inconclusive trial follows a new number. Check the question even if a repeat passed. Follow `next` to its history. In `find`, `predecessor_in` lists the configurations with this link. It gives no approval to the earlier design.
 
 Check `possible_replacements` and the briefing on each candidate. The tool uses the [same renumbering rules as failed trials](records.md#record-evidence). It compares design sources and checks for separate roles and continuing bill slots. For a purchase it looks for the same slot in the same bill ID. A release lists these links in `previous_questions`. They keep the earlier review accessible even after an answer on the original ID. No dismissal or new answer is required to keep this history.
 

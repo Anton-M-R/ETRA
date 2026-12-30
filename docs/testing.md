@@ -69,6 +69,8 @@ The [format 18 fixture](../tests/fixtures/format-18.json) adds an unrelated serv
 
 The [format 19 fixture](../tests/fixtures/format-19.json) changes a part number before the first reviewed selection. The old release reproduces exactly. A new release keeps the question on the named predecessor without approving the earlier draft. Separate tests distinguish two spare numbers from two parts in use.
 
+The [format 20 fixture](../tests/fixtures/format-20.json) repeats a failed inspection under a new drawing number. A new release also shows the earlier question about load. The old release still reproduces without that question.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.

@@ -15,6 +15,8 @@ pub(crate) struct Adverse {
     pub(crate) pin: String,
     targets: Pins,
     subjects: Pins,
+    /// Old numbers that actually carried this result into the selection.
+    pub(crate) renamed: Edges,
     pub retest: Option<String>,
     rejected: Vec<Value>,
 }
@@ -156,9 +158,12 @@ pub(crate) fn adverse(
         })
     };
     let renumbers = crate::renumber::Renumberings::new(store, historical_format, &design, config);
-    let retained = |old: &str| -> Pins {
+    let retained = |old: &str| {
         if by_id.contains_key(id(old)) {
-            return active(old).into_iter().cloned().collect();
+            return crate::renumber::Successors {
+                matched: active(old).into_iter().cloned().collect(),
+                ..Default::default()
+            };
         }
         renumbers.replacements(old, design.iter())
     };
@@ -179,13 +184,28 @@ pub(crate) fn adverse(
         {
             continue;
         }
+        let mut renamed = Edges::new();
+        let mut siblings = Edges::new();
+        let mut follow = |old: &str| {
+            if let Some(current) = renamed.get(old) {
+                return current.clone();
+            }
+            let current = retained(old);
+            if !current.matched.is_empty() && !by_id.contains_key(id(old)) {
+                renamed.insert(old.to_owned(), current.matched.clone());
+                if !current.siblings.is_empty() {
+                    siblings.insert(old.to_owned(), current.siblings);
+                }
+            }
+            current.matched
+        };
         let targets: Pins = inputs[text(result, "test")]
             .iter()
             .flat_map(|p| {
                 if historical_format.is_none_or(|f| f >= 16)
                     && DESIGNS.contains(&text(&store.specs[p], "kind"))
                 {
-                    retained(p)
+                    follow(p)
                 } else {
                     active(p).into_iter().cloned().collect()
                 }
@@ -199,7 +219,7 @@ pub(crate) fn adverse(
                 let (current, group) = renumbers.separate_role(old)?;
                 Some(json!({"code":"separate-roles","pin":current,"other_subject":old,
                     "failure":pin,"together_in":group,"next":["show",pin],
-                    "question":format!("{group} used both designs from one source. The check treats {old} as a separate role. Does its result {pin} also apply here?")}))
+                    "question":format!("{group} used both designs from one source. The check treats {old} as a separate role. Does its result {pin} also apply here? If {current} is a new number for {old}, name {old} with replaces and repeat the test.")}))
             })
         };
         if targets.is_empty() {
@@ -214,10 +234,15 @@ pub(crate) fn adverse(
                 // This experiment used a later revision than the selection.
                 continue 'results;
             }
-            let current = retained(old);
+            let current = follow(old);
             if current.is_empty() && store.specs[old]["kind"] == "assembly" {
                 subjects.extend(assembly_subjects(
-                    store, inputs, old, &design, &targets, &retained,
+                    store,
+                    inputs,
+                    old,
+                    &design,
+                    &targets,
+                    &|p| retained(p).matched,
                 ));
                 // A bought unit may have neither drawings nor design members.
                 // Its pinned bill supplies the continuity across a renumber.
@@ -246,6 +271,20 @@ pub(crate) fn adverse(
         if subjects.is_empty() {
             questions.extend(separate_roles());
             continue;
+        }
+        // A joint trial can name a sibling directly. Ask only about parts
+        // that would otherwise escape review of this particular failure.
+        for (old, others) in siblings {
+            let named = renumbers.declared_replacements(&old);
+            let numbers = named.iter().cloned().collect::<Vec<_>>().join(", ");
+            for other in others
+                .difference(&subjects)
+                .filter(|p| !targets.contains(*p))
+            {
+                questions.push(json!({"code":"separate-roles","pin":other,"other_subject":old,
+                    "failure":pin,"together_in":config,"named_replacements":named,"next":["show",pin],
+                    "question":format!("The replacements for {old} include {numbers}. The check treats {other} as a separate role. Does the result {pin} also apply to it?")}));
+            }
         }
         // A reviewed repeat must address every surviving subject and requirement.
         // Include its sources and procedure in the normal checks and the release.
@@ -295,6 +334,7 @@ pub(crate) fn adverse(
             pin: pin.clone(),
             targets,
             subjects,
+            renamed,
             retest,
             rejected,
         });
@@ -364,6 +404,7 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         subjects,
         retest,
         rejected,
+        ..
     } in &graph.adverse
     {
         if retest.as_ref().is_some_and(|p| !review.contains(p)) {

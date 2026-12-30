@@ -187,6 +187,7 @@ function pinLinks(pins) {
 function reviewQuestion(row) {
   return div("row",div("flex",traceLink(row.pin),badge(row.code)),row.question,
     row.failure && div("flex",traceLink(row.failure),traceLink(row.other_subject),traceLink(row.together_in)),
+    row.named_replacements && note("Named replacements",pinLinks(row.named_replacements)),
     row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("engtrace "+row.next.join(" ")));
 }
 function challengeStatus(row) {
@@ -218,7 +219,7 @@ function detailsFor(n) {
         note("Earlier subject",traceLink(row.previous_target)),note("Review the change","Check whether this question applies to the replacement."),
         note("Earlier context",mono("engtrace "+row.next.join(" "))));
       else if(row.previous_target) detail.append(note("Review the change",
-        "A design names this predecessor. Check whether the question still applies. An earlier answer gives the new design no approval."));
+        "A replacement record or a trial links the two designs. Check whether the question still applies. An earlier answer gives the new design no approval."));
       if(row.possible_replacements?.length) detail.append(note("Possible replacements",pinLinks(row.possible_replacements)));
       for(const cause of row.causes) detail.append(note(cause.code,
         div("item",traceLink(cause.pin),cause.message,mono("engtrace "+cause.next.join(" ")))));
@@ -307,9 +308,8 @@ function finding(row,detail=false) {
     b.append(div("flex",small("Repeat rejected"),traceLink(x.pin),small(x.reason)));
   }
   if(row.test && !detail) b.append(div("flex",small("Test"),traceLink(row.test)));
-  if(row.observed_subjects) b.append(div("flex",small("Tested on"),mono(row.observed_subjects.join(", "))));
-  for (const k of ["subjects","targets","conflicts"]) if(row[k]?.length) {
-    b.append(div("flex",small(k==="conflicts" ? "Conflicts with" : k),row[k].map(p=>traceLink(p))));
+  for (const [k,label] of [["observed_subjects","Tested on"],["subjects","subjects"],["targets","targets"],["conflicts","Conflicts with"]]) {
+    if(row[k]?.length) b.append(div("flex",small(label),row[k].map(p=>traceLink(p))));
   }
   b.dataset.code=row.code;
   return b;

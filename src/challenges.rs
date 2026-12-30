@@ -106,9 +106,11 @@ fn replacements(
         // A successor can already be in use while the last batch of
         // the earlier drawing is still selected.
         if g.historical_format.is_none_or(|f| f >= 19) {
-            return renumbers.replacements(subject, g.active.iter());
+            return renumbers.replacements(subject, g.active.iter()).matched;
         }
-        return renumbers.replacements(subject, g.active.difference(previous));
+        return renumbers
+            .replacements(subject, g.active.difference(previous))
+            .matched;
     }
     let mut found = Pins::new();
     if matches!(kind, "part" | "bom") {
@@ -211,14 +213,23 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
         transition = false;
     }
     // A replacement may be the first configuration the team adopted.
-    // A question on its named predecessor still deserves a review. No
-    // earlier configuration or answer gains approval through this link.
+    // Keep a lead when a design names a predecessor or a trial already
+    // links the two. Neither link grants approval to the earlier answer.
     for pin in missing {
         let subject = text(g.spec(&pin), "target");
         if !DESIGNS.contains(&text(g.spec(subject), "kind")) {
             continue;
         }
-        let replacements = renumbers.declared_replacements(subject);
+        let mut replacements = renumbers.declared_replacements(subject);
+        if g.historical_format.is_none_or(|f| f >= 21) {
+            for (old, current) in g.adverse.iter().flat_map(|a| &a.renamed) {
+                if g.spec(old)["id"] == g.spec(subject)["id"]
+                    && crate::graph::revision(old) >= crate::graph::revision(subject)
+                {
+                    replacements.extend(current.iter().cloned());
+                }
+            }
+        }
         if !replacements.is_empty() {
             prior.insert(
                 pin,

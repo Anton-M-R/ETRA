@@ -16,13 +16,13 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 [Review challenges](reasoning.md#leave-an-objection-for-the-next-reviewer) show objections and their status. Follow the question to its original target, the current revision, the proposed or reviewed answer and its supporting results. An open or reopened reviewed challenge holds a new release. Draft questions and prompts for engineering judgment can appear even when the trace check passes. Compare the stated test inputs and credited claims with the actual procedure.
 
-**Previous selection** identifies a question from an earlier reviewed configuration. **Previous design** identifies a question on a named predecessor without that earlier selection. Follow the links to the earlier subject and the possible replacement. Decide whether the objection still applies.
+**Previous selection** identifies a question from an earlier reviewed configuration. **Previous design** identifies a question linked by a replacement record or a trial without that earlier selection. Follow the links to the earlier subject and the possible replacement. Decide whether the objection still applies.
 
 **Tested designs** lists the implementations reached through the subjects, including members of a tested assembly. A linked design can still lack a passing result for a particular requirement.
 
-Follow **Conflicting evidence** from a blocked pass to the result that contradicts it. Inspect the test and any rejected repeats even if the configuration omits them. A draft repeat stays outside the selection until the team selects it or it becomes an applicable reviewed repeat.
+Follow **Conflicting evidence** from a blocked pass to the result that contradicts it. Use **Tested on** to inspect the original drawing when a revision or part number changed. Inspect the test and any rejected repeats even if the configuration omits them. A draft repeat stays outside the selection until the team selects it or it becomes an applicable reviewed repeat.
 
-Check **Separate roles** beside the verdict. The generator made more than one part. The check treated a failure on another part as independent. Follow the links to the result, earlier part and configuration. Compare the designs before relying on that distinction.
+Check **Separate roles** beside the verdict. The check treated two designs from one source as independent. Follow the links to the result, earlier part, configuration and any named replacements. Compare the designs before relying on that distinction.
 
 Open **Repeated checks** to compare earlier failures and accepted repeats. From a passing repeat, follow **Earlier failures** to see what failed and which procedure the team used. Follow **Repeated by** to return to the accepted result. A repeat can address a failure without earning credit for a requirement.
 

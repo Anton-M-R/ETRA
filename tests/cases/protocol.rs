@@ -14,7 +14,10 @@ fn version_identifies_the_writer_and_uses_only_the_build_time_label() {
     assert!(version.status.success());
     assert_eq!(version.stdout, command(&"b".repeat(40)).stdout);
     let output = String::from_utf8(version.stdout).unwrap();
-    assert!(output.contains("\nRelease format 20\n"), "{output}");
+    assert!(
+        output.contains(&format!("\nRelease format {RELEASE_FORMAT}\n")),
+        "{output}"
+    );
     let stamp = output
         .lines()
         .find_map(|s| s.strip_prefix("Build commit "))

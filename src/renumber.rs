@@ -9,6 +9,13 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 type Binding<'a> = (&'a Value, &'a Value, &'a Value);
 
+#[derive(Default)]
+pub(crate) struct Successors {
+    pub matched: Pins,
+    /// Other outputs from the same source, set aside by an explicit link.
+    pub siblings: Pins,
+}
+
 /// Objects in a shared parameter file can have different source selections.
 fn binding<'a>(store: &'a Store, pin: &str) -> Option<Binding<'a>> {
     let hashes = &store.records[pin]["hashes"];
@@ -305,8 +312,7 @@ impl<'s> Renumberings<'s> {
         })
     }
 
-    /// Only explicit references support a lead before the first reviewed
-    /// selection. Do not treat an input from a later trial as a predecessor.
+    /// Do not treat an input from a later trial as a predecessor.
     pub(crate) fn declared_replacements(&self, old: &str) -> Pins {
         if self.format.is_some_and(|f| f < 20) {
             return Pins::new();
@@ -331,19 +337,23 @@ impl<'s> Renumberings<'s> {
         &self,
         old: &str,
         candidates: impl Iterator<Item = &'a String>,
-    ) -> Pins {
+    ) -> Successors {
         let store = self.store;
         if self.format.is_some_and(|f| f < 16) {
             let Some(first) = binding(store, old) else {
-                return Pins::new();
+                return Successors::default();
             };
-            return candidates
+            let matched = candidates
                 .filter(|p| binding(store, p) == Some(first))
                 .cloned()
                 .collect();
+            return Successors {
+                matched,
+                ..Default::default()
+            };
         }
         if self.format.is_some_and(|f| f < 19) && binding(store, old).is_none() {
-            return Pins::new();
+            return Successors::default();
         }
         let id = |pin: &str| text(&store.specs[pin], "id");
         let kind = &store.specs[old]["kind"];
@@ -352,7 +362,7 @@ impl<'s> Renumberings<'s> {
             .map(|p| (id(p), p))
             .collect();
         if selected.is_empty() {
-            return Pins::new();
+            return Successors::default();
         }
         let legacy = self.format == Some(16);
         let index = self.index.get_or_init(|| Index::new(self));
@@ -458,18 +468,33 @@ impl<'s> Renumberings<'s> {
                 pending.push(next);
             }
         }
-        // A shared generator can match several numbered parts. Narrow that
-        // match only if a named successor remains. Keep ambiguous candidates
-        // without a declaration and any conflicting bill history.
+        // A named successor distinguishes one output of a shared generator.
+        // Keep every claim on the old number, including conflicting bill slots.
+        let mut siblings = Pins::new();
         if found.len() > 1
             && !index.declared.is_empty()
             && !found.is_disjoint(&self.declared_replacements(old))
         {
             found.retain(|p| {
-                !index.declared.contains_key(p.as_str())
-                    || index.predecessors[id(p)].contains(id(old))
+                if index
+                    .predecessors
+                    .get(id(p))
+                    .is_some_and(|ids| ids.contains(id(old)))
+                {
+                    return true;
+                }
+                if !index.declared.contains_key(p.as_str()) {
+                    if self.format == Some(20) {
+                        return true;
+                    }
+                    siblings.insert(p.clone());
+                }
+                false
             });
         }
-        found
+        Successors {
+            matched: found,
+            siblings,
+        }
     }
 }

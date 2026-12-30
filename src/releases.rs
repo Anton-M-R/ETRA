@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub const FORMAT: u64 = 20;
+pub const FORMAT: u64 = 21;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -123,9 +123,13 @@ fn manifest(
             .map(|row| {
                 let failure = text(row, "failure");
                 let group = text(row, "together_in");
-                json!({"subject":row["pin"],"other_subject":row["other_subject"],
+                let mut role = json!({"subject":row["pin"],"other_subject":row["other_subject"],
                     "failure":failure,"failure_digest":store.records[failure]["digest"],
-                    "together_in":group,"configuration_digest":store.records[group]["digest"]})
+                    "together_in":group,"configuration_digest":store.records[group]["digest"]});
+                if let Some(named) = row.get("named_replacements") {
+                    role["named_replacements"] = named.clone();
+                }
+                role
             })
             .collect();
         if !roles.is_empty() {

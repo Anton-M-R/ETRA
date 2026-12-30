@@ -74,6 +74,20 @@ fn blocked(p: &Project, config: &str, subjects: Value) {
     assert_eq!(issue["subjects"], subjects);
 }
 
+fn report_links(p: &Project, config: &str, code: i32, pins: &[&str]) {
+    let path = p.root.join("report.html");
+    p.cli(
+        &["report", config, "--output", path.to_str().unwrap()],
+        None,
+        code,
+    );
+    let view = super::report::payload(&path);
+    let related = view["related"].as_array().unwrap();
+    for &pin in pins {
+        assert!(related.iter().any(|r| r["pin"] == pin), "{pin}");
+    }
+}
+
 #[test]
 fn an_unresolved_failure_does_not_make_another_repeat_stale() {
     let p = fixture();
@@ -365,20 +379,9 @@ fn two_members_of_one_assembly_are_distinct_even_with_one_generator() {
     assert_eq!(notice["pin"], "carrier@1");
     assert_eq!(notice["other_subject"], "face@1");
     assert_eq!(notice["together_in"], "pair@1");
+    assert!(notice["question"].as_str().unwrap().contains("replaces"));
     assert_eq!(notice["next"], json!(["show", "bench@1"]));
-    let path = p.root.join("report.html");
-    p.ok(&["report", "pair", "--output", path.to_str().unwrap()]);
-    let view = super::report::payload(&path);
-    for key in ["bench@1", "face@1", "pair@1"] {
-        assert!(
-            view["related"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|r| r["pin"] == key),
-            "{key}"
-        );
-    }
+    report_links(&p, "pair", 0, &["bench@1", "face@1", "pair@1"]);
     p.write("design/carrier.scad", "cube(11);");
     p.revise("carrier", json!({}));
     result(&p, "large", json!(["carrier@2"]), "pass");
@@ -530,6 +533,7 @@ fn a_check_on_the_drawing_itself_follows_successive_numbers_and_edits() {
     );
     let checked = p.ok(&["check", "--config", "a"]);
     assert_eq!(checked["retests"][0]["repeat"], "bench@2");
+    report_links(&p, "a", 0, &["carrier@1"]);
 }
 
 #[test]
@@ -664,6 +668,7 @@ fn an_extra_source_in_a_draft_keeps_the_failed_trial_through_a_renumber() {
     let held = p.fail(&["context", "tray", "--config", "trial"], 1);
     assert_eq!(conflict(&held)["subjects"], json!(["tray@1"]));
     assert_eq!(conflict(&held)["observed_subjects"], json!(["carrier@1"]));
+    report_links(&p, "trial", 1, &["carrier@1"]);
     let proposed = p.edit("trial");
     p.cli(&["save", "-"], Some(proposed), 0);
     let preview = p.ok(&["approve", "trial@2", "--reviewed-by", "tester", "--dry-run"]);
@@ -888,6 +893,69 @@ fn removing_a_later_cover_preserves_the_independent_carrier_inspection() {
                     && q["together_in"] == earlier)
         );
     }
+}
+
+#[test]
+fn renumbering_the_face_does_not_require_a_new_number_or_a_joint_repeat_for_the_carrier() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    let shared = json!({"uses":["close@1"],"sources":["design/carrier.scad"]});
+    p.save("face", "mechanical", "Front face", shared.clone());
+    result(&p, "bench", json!(["face@1"]), "fail");
+    let named = merge(shared, json!({"replaces":"face@1"}));
+    p.save("panel", "mechanical", "Numbered face", named.clone());
+    result(&p, "back", json!(["carrier@1"]), "pass");
+    p.save(
+        "pair",
+        "configuration",
+        "Keep the carrier",
+        json!({
+            "roots":["carrier@1","panel@1"],"evidence":["back@1"]
+        }),
+    );
+    let held = p.fail(&["check", "--config", "pair"], 1);
+    assert_eq!(conflict(&held)["subjects"], json!(["panel@1"]));
+    p.write("reports/bench.txt", "0.3 mm");
+    p.revise(
+        "bench",
+        json!({"outcome":"pass","observed":"0.3 mm","subjects":["panel@1"]}),
+    );
+    p.revise("pair", json!({"evidence":["back@1","bench@2"]}));
+    let view = p.ok(&["context", "carrier", "--config", "pair"]);
+    let lead = view["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["code"] == "separate-roles")
+        .unwrap();
+    assert_eq!(lead["other_subject"], "face@1");
+    assert_eq!(lead["named_replacements"], json!(["panel@1"]));
+    assert_eq!(lead["together_in"], "pair@2");
+    p.commit("Repeat the face check and keep the original carrier");
+    let release = p.ok(&["release", "faces", "pair@2"]);
+    assert_eq!(release["retests"][0]["repeat"], "bench@2");
+    let roles = &release["separate_roles"][0];
+    assert_eq!(roles["subject"], "carrier@1");
+    assert_eq!(roles["named_replacements"], json!(["panel@1"]));
+    assert_eq!(p.ok(&["verify", "faces"]), release);
+    // Both successors now claim the old face. A repeat on one is insufficient.
+    p.save("trim", "mechanical", "Split face", named);
+    p.revise("pair", json!({"roots":["carrier@1","panel@1","trim@1"]}));
+    let split = p.fail(&["check", "--config", "pair"], 1);
+    assert_eq!(conflict(&split)["subjects"], json!(["panel@1", "trim@1"]));
+    // The carrier took part in this trial. Its involvement is already known.
+    result(&p, "joint", json!(["carrier@1", "face@1"]), "fail");
+    let joint = p.fail(&["check", "--config", "pair"], 1);
+    assert!(
+        joint["data"]["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["failure"] != "joint@1")
+    );
+    assert!(joint["diagnostics"].as_array().unwrap().iter().any(
+        |d| d["pin"] == "joint@1" && d["subjects"] == json!(["carrier@1", "panel@1", "trim@1"])
+    ));
 }
 
 #[test]

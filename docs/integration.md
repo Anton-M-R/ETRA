@@ -127,6 +127,8 @@ engtrace review "$CONFIG_PIN" | jq -e '
 
 This example accepts inspection and measurement reports. A run can still execute the wrong command. Inspect `review "$CONFIG_PIN" --evidence-details` privately before accepting it. Set the policy for imported test reports and intentionally empty positions in the protected job.
 
+If a stock list and a tested replacement share a source, the configuration can treat them as [separate parts](records.md#record-evidence). Keep the working check. To require a person to inspect every such match, add `(.data.prompts | all(.code != "separate-roles")) and` before the evidence clause in the example. This also stops for independent parts from the same generator.
+
 The base comparison protects files that existed at that commit, including previous releases and the project policy. A base equal to the candidate cannot detect changes already committed on the candidate. Use a prior trusted revision. A release manifest should also pass `engtrace verify NAME` before publication.
 
 Keep the job definition, executable, base choice and branch rules under independent control. Require review of changes to the policy, evidence, engineering judgments and native checks. Do not run untrusted design scripts in a privileged job. Plain hashes detect edits and disagreements. They are not signatures. A writer who can replace history, invent reviews or change a required job can defeat these controls.
@@ -161,7 +163,7 @@ In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for mater
 
 An earlier version could miss a failed test after a change to the assembly or its part numbers. If the original manifest still reconstructs exactly, `verify` and `bom --release` return the historical data with `conflicting-evidence`, `ok: false` and exit 1. Treat the data as a record of what was released. Resolve the finding with a [reviewed repeat](records.md#record-evidence) before you issue a new release. The CLI withholds data if the reconstruction differs from the original.
 
-The CLI writes release format 20 and reads formats 1 through 20 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
+The CLI writes release format 21 and reads formats 1 through 21 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
 
 Format 5 added `retests`. The list pairs each resolved failure and its digest with the reviewed repeat. Earlier formats could omit an inferred repeat from the manifest. The CLI checks the repeat against the original commit before it reproduces the older record list. A missing or changed report outside that list leaves the failure open. You can still recover the original bill with exit 1. The CLI always requires the frozen inputs. Use a trusted Git base to protect the original manifest itself.
 
@@ -193,7 +195,9 @@ Format 18 compares sources and follows fabrication slots. It could treat two dra
 
 Format 19 checks the first use of those designs in the selected configuration's reviewed history. It records inferred distinctions in `separate_roles` with the earlier configuration, failed result and their digests. It could infer two uses from a list of spares.
 
-Format 20 requires a record of use for the retained part. It can also distinguish two new part numbers with explicit predecessors before the first reviewed configuration. In `previous_questions` a `null` value for `previous_selection` means a named predecessor carries the question without an earlier reviewed selection. Check the [matching rules and limits](records.md#record-evidence) before you rely on the result. Earlier manifests keep their original repeats and questions. A newly detected failure still blocks a new release.
+Format 20 requires a record of use for the retained part. It can also distinguish two new part numbers with explicit predecessors before the first reviewed configuration. In `previous_questions` a `null` value for `previous_selection` means there was no earlier reviewed selection for that question.
+
+Format 21 follows a question when a trial links an earlier design to a new number, even without an explicit predecessor. If one part from a shared source keeps its number and another names its predecessor, inspect `named_replacements` in `separate_roles`. Check the [matching rules and limits](records.md#record-evidence) before you rely on the result. Earlier manifests keep their original repeats and questions. A newly detected failure still blocks a new release.
 
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 

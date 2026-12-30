@@ -194,13 +194,16 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
             }
         }
     }
-    // A repeat may use a revised procedure. Keep the failed trial's own
-    // test available for inspection without including it in the selection.
-    let tests: Pins = pins
+    // A repeat may change the procedure or the part number. Keep both
+    // originals available for inspection outside the selection.
+    let observed: Pins = pins
         .iter()
-        .filter_map(|p| Some(graph.store.specs.get(p)?["test"].as_str()?.to_owned()))
+        .filter_map(|p| graph.store.specs.get(p))
+        .filter(|s| s["kind"] == "evidence")
+        .flat_map(|s| names(s, "subjects").chain(s["test"].as_str()))
+        .map(str::to_owned)
         .collect();
-    pins.extend(tests);
+    pins.extend(observed);
     pins.difference(&graph.active)
         .filter(|p| graph.store.records.contains_key(*p))
         .map(|p| {

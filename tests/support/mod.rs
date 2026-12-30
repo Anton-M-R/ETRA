@@ -16,6 +16,8 @@ use std::{
 use tempfile::TempDir;
 use wait_timeout::ChildExt;
 
+pub const RELEASE_FORMAT: u64 = 21;
+
 pub struct Project {
     _temp: TempDir,
     pub root: PathBuf,
