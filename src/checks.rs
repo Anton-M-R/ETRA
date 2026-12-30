@@ -162,10 +162,8 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
                 }
             }
         }
-        if matches!(
-            kind,
-            "software" | "mechanical" | "schematic" | "pcb" | "calculation" | "evidence"
-        ) && record["hashes"] == json!({})
+        if crate::model::SOURCE_REQUIRED.contains(&kind)
+            && record["hashes"] == json!({})
             && record.get("execution").is_none()
         {
             out.push(issue("no-source", pin, "Link the native source or report"));

@@ -99,6 +99,25 @@ fn an_agent_can_distinguish_draft_fields_and_allowed_choices_before_saving() {
         json!([])
     );
     let decision = p.ok(&["schema", "decision"]);
+    for kind in [
+        "software",
+        "mechanical",
+        "schematic",
+        "pcb",
+        "calculation",
+        "evidence",
+    ] {
+        let schema = p.ok(&["schema", kind]);
+        let condition = &schema["when_selected"]["source"];
+        assert!(
+            condition.as_str().is_some_and(|s| s.contains("sources")),
+            "{kind}: {condition}"
+        );
+        assert_eq!(
+            condition.as_str().unwrap().contains("run"),
+            kind == "evidence"
+        );
+    }
     assert_eq!(
         strings(&decision["selection_fields"]),
         BTreeSet::from([

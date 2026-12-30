@@ -27,7 +27,9 @@ A selection can still refer to two schematic revisions during an edit. If `why c
 
 Read `data.needs_review` and `diagnostics` from `check`. A query such as `matrix`, `graph` or `bom` can succeed on an incomplete design. Use the exit status of `check --config` for the gate. Use `graph --config kit --dot` for Graphviz input. The JSON graph is the default.
 
-Read `review kit` to see how each result was recorded. An entry with `recording: run` gives the process exit status. An `attestation` has no recorded run. Check `show RESULT@REV` for one result or `review kit --evidence-details` for all selected observations, arguments, tools and reviewer names. Compare the actual procedure, inputs and observations with the acceptance conditions. A zero exit status alone cannot show that the command tested the design.
+Read `review kit` to see how each result was recorded. An entry with `recording: run` gives the process exit status. An `attestation` has no recorded run. Bind the report in `sources` when you save an attestation. See `schema evidence` under `when_selected` for the alternatives. Saving a draft can succeed without the report. The selection check will flag the gap.
+
+Check `show RESULT@REV` for one result or `review kit --evidence-details` for all selected observations, arguments, tools and reviewer names. Compare the actual procedure, inputs and observations with the acceptance conditions. A zero exit status alone cannot show that the command tested the design.
 
 ## Make one change
 

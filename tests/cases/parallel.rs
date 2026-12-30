@@ -497,3 +497,25 @@ fn announced_targets_expose_pending_edits_without_assuming_authorship() {
     p.ok(&["retire", "cover@2", "--reason", "Use the original drawing"]);
     assert_eq!(plans()[0]["target_drafts"], json!([]));
 }
+
+#[test]
+fn a_register_error_identifies_the_branch_or_the_common_base() {
+    let p = project();
+    let base = p.git(&["rev-parse", "HEAD"]);
+    p.git(&["switch", "-c", "incoming"]);
+    p.write(".engtrace/records/README.md", "Unexpected note");
+    let tip = p.commit("Unrelated file under the register");
+    p.git(&["switch", "-c", "integration", &base]);
+    let invalid = p.fail(&["work", "--with", "incoming"], 2);
+    let problem = invalid["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(
+        problem.contains("incoming") && problem.contains(&tip) && problem.contains("README.md"),
+        "{problem}"
+    );
+    let missing = p.fail(&["work", "--config", "next@1", "--with", "incoming"], 2);
+    let problem = missing["diagnostics"][0]["message"].as_str().unwrap();
+    assert!(
+        problem.contains("next@1") && problem.contains(&base) && problem.contains("base"),
+        "{problem}"
+    );
+}

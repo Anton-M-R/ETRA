@@ -10,6 +10,14 @@ pub const OBLIGATIONS: &[&str] = &["need", "function", "quality", "constraint"];
 pub const ACCEPTANCE_FIELDS: [&str; 4] = ["criterion", "conditions", "origin", "verification"];
 pub const OBJECTIVES: [&str; 2] = ["goal", "constraints"];
 pub const DESIGNS: &[&str] = &["schematic", "pcb", "mechanical", "assembly", "software"];
+pub(crate) const SOURCE_REQUIRED: &[&str] = &[
+    "software",
+    "mechanical",
+    "schematic",
+    "pcb",
+    "calculation",
+    "evidence",
+];
 pub const RUN_MODES: &[&str] = &["native", "calculation", "simulation"];
 const OUTCOMES: &[&str] = &["pass", "fail", "inconclusive"];
 pub const MODES: &[&str] = &[
@@ -355,6 +363,15 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
     });
     if kind == "test" {
         schema["run_modes"] = json!(RUN_MODES);
+    }
+    if SOURCE_REQUIRED.contains(&kind) {
+        schema["when_selected"]["source"] = if kind == "evidence" {
+            json!(
+                "For an attestation, bind the report with sources, read or outputs. A result recorded by run already binds its execution."
+            )
+        } else {
+            json!("Bind at least one native file with sources, read or outputs.")
+        };
     }
     if OBLIGATIONS.contains(&kind) {
         schema["when_selected"] = json!({

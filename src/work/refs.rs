@@ -2,7 +2,7 @@
 //! All impact and repeat advice uses the common design, before the edits.
 use super::{Scope, Work, comparisons, graph, id, investigation, investigations, questions};
 use crate::checks::owner_pins;
-use crate::error::{Result, ensure};
+use crate::error::{Error, Result, ensure};
 use crate::fields::{names, text};
 use crate::graph::{Edges, Graph, Pins};
 use crate::repository::{POLICY, Tree, common_base};
@@ -209,6 +209,11 @@ impl Base<'_> {
     }
 }
 
+fn at(side: &str, commit: &str, mut error: Error) -> Error {
+    error.message = format!("Could not compare {side} at {commit}. {}", error.message);
+    error
+}
+
 pub(super) fn compare(query: &Work, store: &Store) -> Result<Value> {
     let mut names = Pins::from(["working".into()]);
     for name in &query.with {
@@ -220,8 +225,9 @@ pub(super) fn compare(query: &Work, store: &Store) -> Result<Value> {
     }
     let (base, tips) = common_base(&store.root, query.base.as_deref(), &query.with)?;
     let tree = Tree::read(&store.root, &base)?;
-    let original = register(&tree, &store.root)?;
-    let g = graph(&original, query.config.as_deref())?;
+    let original = register(&tree, &store.root).map_err(|e| at("the common base", &base, e))?;
+    let g =
+        graph(&original, query.config.as_deref()).map_err(|e| at("the common base", &base, e))?;
     let reference = Base {
         tree: &tree,
         owners: owners(&g),
@@ -238,9 +244,12 @@ pub(super) fn compare(query: &Work, store: &Store) -> Result<Value> {
     };
     add(reference.side("working", &working, None)?);
     for (name, tip) in query.with.iter().zip(&tips[1..]) {
-        let tree = Tree::read(&store.root, tip)?;
-        let branch = register(&tree, &store.root)?;
-        add(reference.side(name, &graph(&branch, None)?, Some(&tree))?);
+        let load = || {
+            let tree = Tree::read(&store.root, tip)?;
+            let branch = register(&tree, &store.root)?;
+            reference.side(name, &graph(&branch, None)?, Some(&tree))
+        };
+        add(load().map_err(|e| at(name, tip, e))?);
     }
     Ok(json!({"base":base,"head":tips[0],"configuration":g.config,
         "questions":questions(&working)?,"sides":sides,"comparisons":comparisons(&g,&scopes),

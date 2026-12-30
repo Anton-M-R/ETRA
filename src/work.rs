@@ -3,7 +3,7 @@ mod refs;
 use crate::error::Result;
 use crate::fields::{items, names, text};
 use crate::graph::{Graph, Pins};
-use crate::model::{OBLIGATIONS, split_pin};
+use crate::model::{DESIGNS, OBLIGATIONS, split_pin};
 use crate::store::Store;
 use clap::Args;
 use serde_json::{Value, json};
@@ -92,6 +92,7 @@ struct Scope {
     ids: Pins,
     paths: Pins,
     inputs: Pins,
+    joint_inputs: Pins,
     affected: Pins,
     unknown: Pins,
     unowned: Pins,
@@ -103,8 +104,12 @@ struct Scope {
 
 impl Scope {
     fn collect_inputs(&mut self, g: &Graph, pin: &str) {
+        let design = DESIGNS.contains(&text(g.spec(pin), "kind"));
         for input in g.upstream(pin) {
             let kind = text(g.spec(&input), "kind");
+            if design && (kind == "interface" || g.spec(&input)["joint"] == true) {
+                self.joint_inputs.insert(input.clone());
+            }
             if OBLIGATIONS.contains(&kind)
                 || matches!(kind, "assumption" | "interface" | "calculation")
             {
@@ -122,6 +127,21 @@ impl Scope {
             found.insert(id(p).into());
             self.affected.extend(g.impact(p, None)?);
             self.collect_inputs(g, p);
+        }
+        // A new contributor has no consumers in the base. Its shared
+        // limit can still identify an exact combined check to repeat.
+        for limit in self.joint_inputs.intersection(&g.active) {
+            for test in g.consumers[limit]
+                .intersection(&g.active)
+                .filter(|p| g.spec(p)["kind"] == "test")
+            {
+                self.affected.extend(
+                    g.consumers[test]
+                        .intersection(&g.active)
+                        .filter(|p| g.spec(p)["test"] == *test)
+                        .cloned(),
+                );
+            }
         }
         self.unknown.extend(self.ids.difference(&found).cloned());
         Ok(())

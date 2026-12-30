@@ -1134,3 +1134,43 @@ fn a_directly_tested_design_can_implement_a_requirement_through_a_derived_limit(
         "support-unrelated"
     );
 }
+
+#[test]
+fn a_new_contributor_to_a_joint_limit_points_to_the_existing_combined_check() {
+    let p = two_modules(json!({"joint":true}));
+    p.git(&["init", "-q"]);
+    p.write("design/combined.txt", "107 g");
+    p.save(
+        "weighed",
+        "evidence",
+        "Check the assembled unit",
+        json!({
+            "test":"weigh@1","subjects":["arm@1","base@1"],"outcome":"fail",
+            "observed":"107 g","conditions":"Ready for use","sources":["design/combined.txt"]
+        }),
+    );
+    p.revise("kit", json!({"evidence":["weighed@1"]}));
+    let common = p.commit("Keep the first combined result");
+    p.git(&["switch", "-c", "clip"]);
+    p.draft(
+        "clip",
+        "mechanical",
+        "New clip",
+        json!({"uses":["carry@1"]}),
+    );
+    p.commit("Propose the clip");
+    p.git(&["switch", "-c", "lighter", &common]);
+    p.cli(
+        &["save", "-"],
+        Some(merge(p.edit("arm"), json!({"title":"Shorter arm"}))),
+        0,
+    );
+    let work = p.ok(&["work", "--config", "kit", "--with", "clip"]);
+    let link = &work["comparisons"][0];
+    assert_eq!(link["relation"], "combined-check");
+    assert_eq!(
+        link["repeat_together"],
+        json!([{"pin":"weighed@1","subjects":["arm@1","base@1"],"test":"weigh@1"}])
+    );
+    assert_eq!(work["sides"][1]["unmapped"], json!(["clip"]));
+}
