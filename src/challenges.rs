@@ -223,10 +223,16 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
         let mut replacements = renumbers.declared_replacements(subject);
         if g.historical_format.is_none_or(|f| f >= 21) {
             for (old, current) in g.adverse.iter().flat_map(|a| &a.renamed) {
-                if g.spec(old)["id"] == g.spec(subject)["id"]
-                    && crate::graph::revision(old) >= crate::graph::revision(subject)
-                {
+                if g.spec(old)["id"] != g.spec(subject)["id"] {
+                    continue;
+                }
+                if crate::graph::revision(old) >= crate::graph::revision(subject) {
                     replacements.extend(current.iter().cloned());
+                } else if g.historical_format.is_none_or(|f| f >= 22) {
+                    // A question raised after the trial still matters if its
+                    // own revision leads to the same replacement.
+                    let later = renumbers.replacements(subject, g.active.iter());
+                    replacements.extend(current.intersection(&later.matched).cloned());
                 }
             }
         }

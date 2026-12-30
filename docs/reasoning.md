@@ -94,6 +94,8 @@ If a target leaves a configuration, look for `previous-selection` on `review`, `
 
 A reviewed question can appear as `previous-design` even in the first configuration. This happens when a design names a predecessor with `replaces` or when a failed or inconclusive trial follows a new number. Check the question even if a repeat passed. Follow `next` to its history. In `find`, `predecessor_in` lists the configurations with this link. It gives no approval to the earlier design.
 
+For example, a case fails a closure test. The next revision of its cover raises a question about weight. If you renumber that revision and repeat the closure test, the weight question can follow the cover. The closure test cannot answer it.
+
 Check `possible_replacements` and the briefing on each candidate. The tool uses the [same renumbering rules as failed trials](records.md#record-evidence). It compares design sources and checks for separate roles and continuing bill slots. For a purchase it looks for the same slot in the same bill ID. A release lists these links in `previous_questions`. They keep the earlier review accessible even after an answer on the original ID. No dismissal or new answer is required to keep this history.
 
 Different roles can share a file or slot. These links cannot transfer an objection or an approval to a different ID. A new ID does not establish that the issue went away. Keep the same ID for revisions of the same claim. If a replacement still has the problem, challenge it before release. If the ID and the binding both change, or the team starts a new configuration ID, use `find` without a configuration and inspect `history`.

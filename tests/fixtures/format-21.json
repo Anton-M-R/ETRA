@@ -1,0 +1,257 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**",
+        "reports/**"
+      ],
+      "format": 1,
+      "name": "housing"
+    },
+    ".engtrace/records/cover/000000001.json": {
+      "digest": "74344cc03ba3b712be6a7f37dbff954df7cae9b46c63c098d9ff5ae87ffce2ae",
+      "hashes": {
+        "design/top.scad": "211e06eb816356b344633681321e3a6289eb48d490cbc9fd9a1931f5bc50e51a"
+      },
+      "inputs": {
+        "seat@1": "a71eb81386cf1bc54d30e721fc45e4715d2f6697f6e75f8c9bcd1fad826fcfdd"
+      },
+      "pin": "cover@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "cover",
+        "kind": "mechanical",
+        "sources": [
+          "design/top.scad"
+        ],
+        "title": "Square cover",
+        "uses": [
+          "seat@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/fit/000000001.json": {
+      "digest": "fdcaaa3e78a63f77ebf8dcece03d2eb82d62906f74e2776091d7d70295894183",
+      "hashes": {},
+      "inputs": {
+        "seat@1": "a71eb81386cf1bc54d30e721fc45e4715d2f6697f6e75f8c9bcd1fad826fcfdd"
+      },
+      "pin": "fit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Unloaded",
+        "id": "fit",
+        "kind": "test",
+        "method": "Look for light under each corner",
+        "mode": "inspection",
+        "title": "Check the corners",
+        "uses": [
+          "seat@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/inspection/000000001.json": {
+      "digest": "d3ceeb14399a7acc860e3bcc334447d99d2c5fdb963b8e19399c3badb31f0136",
+      "hashes": {
+        "reports/fit.txt": "bb0e3ea1271e95f3f006d786f6e2c6b84d56c13b49456caca75ecb53c57d0253"
+      },
+      "inputs": {
+        "fit@1": "fdcaaa3e78a63f77ebf8dcece03d2eb82d62906f74e2776091d7d70295894183",
+        "lid@1": "472ef04800ff5c8a4eb3f480903e66ee7912bdbe5aa916c62ba5c2ae5d812d33"
+      },
+      "pin": "inspection@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Unloaded",
+        "id": "inspection",
+        "kind": "evidence",
+        "observed": "All corners touch the gauge",
+        "outcome": "pass",
+        "sources": [
+          "reports/fit.txt"
+        ],
+        "subjects": [
+          "lid@1"
+        ],
+        "test": "fit@1",
+        "title": "Check the fit"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "b5c4a23075de67f4326e5a6056a173d03a8f37bf54f2bfce3d8dd84be52abe53",
+      "hashes": {},
+      "inputs": {
+        "inspection@1": "d3ceeb14399a7acc860e3bcc334447d99d2c5fdb963b8e19399c3badb31f0136",
+        "lid@1": "472ef04800ff5c8a4eb3f480903e66ee7912bdbe5aa916c62ba5c2ae5d812d33"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "evidence": [
+          "inspection@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "lid@1"
+        ],
+        "title": "First selection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/lid/000000001.json": {
+      "digest": "472ef04800ff5c8a4eb3f480903e66ee7912bdbe5aa916c62ba5c2ae5d812d33",
+      "hashes": {
+        "design/final.scad": "1520e8e6b85a0e3753f4b940f41c877b04989f4f9877d5bd0203df5dca705195"
+      },
+      "inputs": {
+        "sample@1": "938bb1d34f65d124fb32ce406c396d5bb5997190d3f184523a5b536c574b2e46",
+        "seat@1": "a71eb81386cf1bc54d30e721fc45e4715d2f6697f6e75f8c9bcd1fad826fcfdd"
+      },
+      "pin": "lid@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "lid",
+        "kind": "mechanical",
+        "replaces": "sample@1",
+        "sources": [
+          "design/final.scad"
+        ],
+        "title": "Numbered lid",
+        "uses": [
+          "seat@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sample/000000001.json": {
+      "digest": "938bb1d34f65d124fb32ce406c396d5bb5997190d3f184523a5b536c574b2e46",
+      "hashes": {
+        "design/sample.scad": "f4b97b1d0780a5555aeab43ced68bdd98fc0fd7f64b5b4ea84b0bb13b809124c"
+      },
+      "inputs": {
+        "cover@1": "74344cc03ba3b712be6a7f37dbff954df7cae9b46c63c098d9ff5ae87ffce2ae",
+        "seat@1": "a71eb81386cf1bc54d30e721fc45e4715d2f6697f6e75f8c9bcd1fad826fcfdd"
+      },
+      "pin": "sample@1",
+      "previous": null,
+      "reviewer": null,
+      "spec": {
+        "id": "sample",
+        "kind": "mechanical",
+        "replaces": "cover@1",
+        "sources": [
+          "design/sample.scad"
+        ],
+        "title": "Review copy",
+        "uses": [
+          "seat@1"
+        ]
+      },
+      "state": "draft"
+    },
+    ".engtrace/records/seat/000000001.json": {
+      "digest": "a71eb81386cf1bc54d30e721fc45e4715d2f6697f6e75f8c9bcd1fad826fcfdd",
+      "hashes": {},
+      "inputs": {},
+      "pin": "seat@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Unloaded",
+        "criterion": "All four corners touch the gauge",
+        "id": "seat",
+        "kind": "need",
+        "origin": "Fit brief",
+        "title": "Seat the lid",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/trial/000000001.json": {
+      "digest": "5d23c4fae1834ed71230d39fffeaa3189626eba19b34df524060e28b5f11d546",
+      "hashes": {
+        "reports/fit.txt": "4bdf9be3cae43cd7cde2b0a06cfd06fc93d02a83cd7d50aa42d927d01ab40460"
+      },
+      "inputs": {
+        "cover@1": "74344cc03ba3b712be6a7f37dbff954df7cae9b46c63c098d9ff5ae87ffce2ae",
+        "fit@1": "fdcaaa3e78a63f77ebf8dcece03d2eb82d62906f74e2776091d7d70295894183"
+      },
+      "pin": "trial@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Unloaded",
+        "id": "trial",
+        "kind": "evidence",
+        "observed": "One corner lifts",
+        "outcome": "fail",
+        "sources": [
+          "reports/fit.txt"
+        ],
+        "subjects": [
+          "cover@1"
+        ],
+        "test": "fit@1",
+        "title": "Check the fit"
+      },
+      "state": "reviewed"
+    },
+    "design/final.scad": "cube(22);\n",
+    "design/sample.scad": "cube(21);\n",
+    "design/top.scad": "cube(20);\n",
+    "reports/fit.txt": "All corners touch the gauge.\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "aaa1223a3f49d7b4d9faa5fef5a3e8da7ba62a2e",
+    "configuration": "kit@1",
+    "digest": "edc8f7baf1a5bdd7eb161649166d22789be6c95ee670ab3c0c96563b63792050",
+    "format": 21,
+    "matrix": [
+      {
+        "criterion": "All four corners touch the gauge",
+        "fit_subjects": [],
+        "passes": [
+          "inspection@1"
+        ],
+        "requirement": "seat@1",
+        "title": "Seat the lid",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/final.scad": "cd98e9742987f99eb6147815f1c51633b44c2036",
+      "reports/fit.txt": "b56349a1c89b05c4040ba91c1728183772211586"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "fabd77683d8a3437d95a4bc779152eba351e819d",
+    "project_path": ".",
+    "records": {
+      "fit@1": "fdcaaa3e78a63f77ebf8dcece03d2eb82d62906f74e2776091d7d70295894183",
+      "inspection@1": "d3ceeb14399a7acc860e3bcc334447d99d2c5fdb963b8e19399c3badb31f0136",
+      "kit@1": "b5c4a23075de67f4326e5a6056a173d03a8f37bf54f2bfce3d8dd84be52abe53",
+      "lid@1": "472ef04800ff5c8a4eb3f480903e66ee7912bdbe5aa916c62ba5c2ae5d812d33",
+      "seat@1": "a71eb81386cf1bc54d30e721fc45e4715d2f6697f6e75f8c9bcd1fad826fcfdd"
+    },
+    "retests": [],
+    "reviews": {
+      "fit@1": "Example",
+      "inspection@1": "Example",
+      "kit@1": "Example",
+      "lid@1": "Example",
+      "seat@1": "Example"
+    }
+  }
+}

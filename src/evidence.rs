@@ -53,6 +53,34 @@ fn procedure_change(store: &Store, failed: &str, later: &str) -> Option<&'static
     None
 }
 
+/// A test of a unit includes its design members. It does not cover every
+/// supporting input in the dependency graph.
+fn tested_members<'a>(
+    store: &Store,
+    inputs: &'a Edges,
+    roots: impl Iterator<Item = &'a str>,
+) -> Pins {
+    let mut tested = Pins::new();
+    let mut pending = roots.collect::<Vec<_>>();
+    while let Some(pin) = pending.pop() {
+        if !tested.insert(pin.to_owned()) {
+            continue;
+        }
+        let parent = text(&store.specs[pin], "kind");
+        if matches!(parent, "assembly" | "pcb") {
+            for input in &inputs[pin] {
+                let kind = text(&store.specs[input], "kind");
+                if (parent == "assembly" && DESIGNS.contains(&kind))
+                    || (parent == "pcb" && kind == "schematic")
+                {
+                    pending.push(input);
+                }
+            }
+        }
+    }
+    tested
+}
+
 /// Follow a disassembled unit to the first retained designs on each branch.
 /// A shared member unrelated to this requirement does not carry the failure.
 fn assembly_subjects(
@@ -61,7 +89,8 @@ fn assembly_subjects(
     old: &str,
     design: &Pins,
     targets: &Pins,
-    retained: &impl Fn(&str) -> Pins,
+    retained: &mut impl FnMut(&str) -> Pins,
+    successors: Option<&Pins>,
 ) -> Pins {
     let mut shared = Pins::new();
     let mut pending = vec![old];
@@ -76,11 +105,26 @@ fn assembly_subjects(
                 continue;
             }
             let members = retained(part);
-            if kind == "assembly" && members.is_empty() {
+            if kind == "assembly" && (members.is_empty() || successors.is_some()) {
                 pending.push(part);
             }
             shared.extend(members);
         }
+    }
+    if let Some(current) = successors {
+        // A retained assembly can shrink. Its repeat covers only the parts
+        // still inside it. Check the ones that moved outside separately.
+        let inside = current
+            .union(&shared)
+            .filter(|p| store.specs[*p]["kind"] == "assembly")
+            .flat_map(|p| &inputs[p])
+            .filter(|p| DESIGNS.contains(&text(&store.specs[*p], "kind")))
+            .map(String::as_str);
+        let covered = tested_members(store, inputs, inside);
+        shared.retain(|p| !covered.contains(p));
+    }
+    if shared.is_empty() {
+        return shared;
     }
     let applies = |pins: &Pins| targets.iter().any(|t| matches_target(store, pins, t));
     let relevant: Pins = shared
@@ -175,6 +219,7 @@ pub(crate) fn adverse(
                 .any(|p| DESIGNS.contains(&text(&store.specs[p], "kind")))
     };
     let follow_bills = historical_format.is_none_or(|f| f >= 11);
+    let follow_members = historical_format.is_none_or(|f| f >= 22);
     let mut findings = Vec::new();
     let mut questions = Vec::new();
     'results: for (pin, result) in &store.specs {
@@ -186,11 +231,15 @@ pub(crate) fn adverse(
         }
         let mut renamed = Edges::new();
         let mut siblings = Edges::new();
+        let mut compared = Pins::new();
         let mut follow = |old: &str| {
             if let Some(current) = renamed.get(old) {
                 return current.clone();
             }
             let current = retained(old);
+            if follow_members && !by_id.contains_key(id(old)) {
+                compared.insert(old.to_owned());
+            }
             if !current.matched.is_empty() && !by_id.contains_key(id(old)) {
                 renamed.insert(old.to_owned(), current.matched.clone());
                 if !current.siblings.is_empty() {
@@ -211,20 +260,24 @@ pub(crate) fn adverse(
                 }
             })
             .collect();
-        let separate_roles = || {
-            names(result, "subjects").filter_map(|old| {
-                if by_id.contains_key(id(old)) {
-                    return None;
+        let mut separate_roles = |old: &str, covered: &Pins, matched: Option<&Pins>| {
+            if by_id.contains_key(id(old)) {
+                return;
+            }
+            for (current, group) in renumbers.separate_roles(old, matched) {
+                if covered.contains(current) {
+                    continue;
                 }
-                let (current, group) = renumbers.separate_role(old)?;
-                Some(json!({"code":"separate-roles","pin":current,"other_subject":old,
+                questions.push(json!({"code":"separate-roles","pin":current,"other_subject":old,
                     "failure":pin,"together_in":group,"next":["show",pin],
-                    "question":format!("{group} used both designs from one source. The check treats {old} as a separate role. Does its result {pin} also apply here? If {current} is a new number for {old}, name {old} with replaces and repeat the test.")}))
-            })
+                    "question":format!("{group} used both designs from one source. The check treats {old} as a separate role. Does its result {pin} also apply here? If {current} is a new number for {old}, name {old} with replaces and repeat the test.")}));
+            }
         };
         if targets.is_empty() {
             if names(result, "subjects").any(|old| inputs[text(result, "test")].contains(old)) {
-                questions.extend(separate_roles());
+                for old in names(result, "subjects") {
+                    separate_roles(old, &targets, None);
+                }
             }
             continue;
         }
@@ -235,19 +288,27 @@ pub(crate) fn adverse(
                 continue 'results;
             }
             let current = follow(old);
-            if current.is_empty() && store.specs[old]["kind"] == "assembly" {
+            if store.specs[old]["kind"] == "assembly" && (current.is_empty() || follow_members) {
+                let mut member = |p: &str| {
+                    if follow_members {
+                        follow(p)
+                    } else {
+                        retained(p).matched
+                    }
+                };
                 subjects.extend(assembly_subjects(
                     store,
                     inputs,
                     old,
                     &design,
                     &targets,
-                    &|p| retained(p).matched,
+                    &mut member,
+                    follow_members.then_some(&current),
                 ));
                 // A bought unit may have neither drawings nor design members.
                 // Its pinned bill supplies the continuity across a renumber.
                 // Do not match other units by a common requirement or SKU.
-                if follow_bills && purchased(old) {
+                if current.is_empty() && follow_bills && purchased(old) {
                     let bills =
                         pinned_bills(store, selected, inputs[text(result, "test")].iter(), true);
                     for before in bills.iter().filter(|b| inputs[*b].contains(old)) {
@@ -264,12 +325,24 @@ pub(crate) fn adverse(
                         }
                     }
                 }
-            } else {
-                subjects.extend(current);
+            }
+            subjects.extend(current);
+        }
+        let covered = if follow_members && (!compared.is_empty() || !siblings.is_empty()) {
+            tested_members(store, inputs, subjects.iter().map(String::as_str))
+        } else {
+            subjects.clone()
+        };
+        if follow_members {
+            for old in &compared {
+                separate_roles(old, &covered, renamed.get(old));
+            }
+        } else if subjects.is_empty() {
+            for old in names(result, "subjects") {
+                separate_roles(old, &subjects, None);
             }
         }
         if subjects.is_empty() {
-            questions.extend(separate_roles());
             continue;
         }
         // A joint trial can name a sibling directly. Ask only about parts
@@ -278,7 +351,7 @@ pub(crate) fn adverse(
             let named = renumbers.declared_replacements(&old);
             let numbers = named.iter().cloned().collect::<Vec<_>>().join(", ");
             for other in others
-                .difference(&subjects)
+                .difference(&covered)
                 .filter(|p| !targets.contains(*p))
             {
                 questions.push(json!({"code":"separate-roles","pin":other,"other_subject":old,
@@ -518,24 +591,7 @@ pub(crate) fn tested_designs(
         );
     }
 
-    let mut tested = Pins::new();
-    let mut pending = subjects.collect::<Vec<_>>();
-    while let Some(pin) = pending.pop() {
-        if !tested.insert(pin.to_owned()) {
-            continue;
-        }
-        let parent = text(graph.spec(pin), "kind");
-        if matches!(parent, "assembly" | "pcb") {
-            for input in &graph.inputs[pin] {
-                let kind = text(graph.spec(input), "kind");
-                if (parent == "assembly" && DESIGNS.contains(&kind))
-                    || (parent == "pcb" && kind == "schematic")
-                {
-                    pending.push(input);
-                }
-            }
-        }
-    }
+    let mut tested = tested_members(graph.store, &graph.inputs, subjects);
     // A purchased assembly may have no drawing. Bind the check to its
     // selected bill so changing the purchased parts invalidates the result.
     let targets = &graph.inputs[text(claim, "test")];

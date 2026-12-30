@@ -696,6 +696,29 @@ fn releases_keep_leads_to_earlier_objections_apart_from_credited_answers() {
 }
 
 #[test]
+fn an_exact_chain_through_a_draft_keeps_the_failure_and_the_original_release() {
+    // The format 21 writer accepted an independent pass on the final drawing.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-21.json")).unwrap();
+    let original = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), original["commit"]);
+    p.write(".engtrace/releases/old.json", original.to_string());
+    let held = p.fail(&["verify", "old"], 1);
+    assert_eq!(held["data"], *original);
+    assert_eq!(conflict(&held)["subjects"], json!(["lid@1"]));
+    let check = p.fail(&["check", "--config", "kit"], 1);
+    assert_eq!(conflict(&check)["pin"], "trial@1");
+    p.revise("inspection", json!({"retests":["trial@1"]}));
+    p.revise("kit", json!({"evidence":["inspection@2"]}));
+    p.commit("Repeat the check on the final lid");
+    let new = p.ok(&["release", "fixed", "kit@2"]);
+    assert_eq!(new["retests"][0]["failure"], "trial@1");
+    assert!(new["records"].get("sample@1").is_none());
+    assert_eq!(p.ok(&["verify", "fixed"]), new);
+    assert_eq!(p.fail(&["verify", "old"], 1)["data"], *original);
+}
+
+#[test]
 fn a_trial_that_follows_a_new_number_also_points_to_the_earlier_question() {
     let old: Value = serde_json::from_str(include_str!("../fixtures/format-20.json")).unwrap();
     let original = &old["release"];

@@ -71,6 +71,7 @@ impl<'s> Index<'s> {
         };
         let current = &store.specs[lookup.config];
         let local = lookup.format.is_none_or(|f| f >= 19);
+        let mut linked = HashSet::new();
         for (pin, spec) in &store.specs {
             let kind = text(spec, "kind");
             index.pins.entry(kind).or_default().push(pin);
@@ -84,10 +85,21 @@ impl<'s> Index<'s> {
                 index.record_slots(store, pin, spec, current["variant"].as_str(), local);
             }
             if local
-                && let Some(previous) = spec["replaces"].as_str()
+                && spec.get("replaces").is_some()
                 && (store.records[pin]["state"] == "reviewed" || lookup.selection.contains(pin))
             {
-                index.successors.entry(previous).or_default().push(pin);
+                // A reviewed number can explicitly continue an intermediate
+                // draft. Only follow the exact links, never unrelated drafts.
+                let mut next = pin.as_str();
+                while let Some(previous) = store.specs[next]["replaces"].as_str()
+                    && linked.insert(next)
+                {
+                    index.successors.entry(previous).or_default().push(next);
+                    if lookup.format.is_some_and(|f| f < 22) {
+                        break;
+                    }
+                    next = previous;
+                }
             }
             if (kind == "configuration"
                 || (legacy && kind == "assembly" && items(spec, "uses").len() >= 2))
@@ -107,14 +119,19 @@ impl<'s> Index<'s> {
             }
         }
         if local {
-            index.record_replacements(store, lookup.selection);
+            index.record_replacements(store, lookup.selection, &linked);
         }
         index
     }
 
     /// An exact predecessor names one output of a shared generator. Follow
     /// its own earlier names without making them design inputs.
-    fn record_replacements(&mut self, store: &'s Store, selection: &'s Pins) {
+    fn record_replacements(
+        &mut self,
+        store: &'s Store,
+        selection: &'s Pins,
+        linked: &HashSet<&str>,
+    ) {
         if self.successors.is_empty() {
             return;
         }
@@ -132,7 +149,7 @@ impl<'s> Index<'s> {
                 }
                 let prior = &store.specs[p];
                 if let Some(old) = prior["replaces"].as_str()
-                    && (selection.contains(p) || store.records[p]["state"] == "reviewed")
+                    && linked.contains(p)
                 {
                     self.declared.entry(pin).or_default().insert(old);
                     self.predecessors
@@ -300,16 +317,38 @@ impl<'s> Renumberings<'s> {
         }
     }
 
-    /// Give the reviewer a concrete reason why a shared source did not
-    /// transfer the observation. Return one verifiable example.
-    pub(crate) fn separate_role(&self, old: &str) -> Option<(&str, &str)> {
-        let index = self.index.get()?;
+    /// Name each output set aside by earlier joint use. Older manifests
+    /// recorded only the first example, in selection order.
+    pub(crate) fn separate_roles(&self, old: &str, matched: Option<&Pins>) -> Vec<(&str, &str)> {
+        let Some(index) = self.index.get() else {
+            return Vec::new();
+        };
         let id = |pin: &str| text(&self.store.specs[pin], "id");
-        self.selection.iter().find_map(|pin| {
-            index
-                .separate(id(old), id(pin))
-                .map(|group| (pin.as_str(), group))
-        })
+        // If both roles have continuing bill slots or explicit predecessors,
+        // the earlier grouping is not what distinguished the two parts.
+        let traced = matched.is_some_and(|pins| {
+            pins.iter().any(|p| {
+                index
+                    .predecessors
+                    .get(id(p))
+                    .is_some_and(|prior| prior.contains(id(old)))
+            })
+        });
+        let limit = if self.format.is_some_and(|f| f < 22) {
+            1
+        } else {
+            usize::MAX
+        };
+        self.selection
+            .iter()
+            .filter(|pin| !traced || !index.predecessors.contains_key(id(pin)))
+            .filter_map(|pin| {
+                index
+                    .separate(id(old), id(pin))
+                    .map(|group| (pin.as_str(), group))
+            })
+            .take(limit)
+            .collect()
     }
 
     /// Do not treat an input from a later trial as a predecessor.

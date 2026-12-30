@@ -227,6 +227,160 @@ fn flatten(nested: bool) {
 }
 
 #[test]
+fn a_part_moved_out_of_a_failed_assembly_still_needs_the_repeat() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    p.save(
+        "pair",
+        "assembly",
+        "Closure",
+        json!({"uses":["carrier@1","cover@1"]}),
+    );
+    p.save("case", "assembly", "Case", json!({"uses":["pair@1"]}));
+    result(&p, "bench", json!(["case@1"]), "fail");
+    p.revise("pair", json!({"uses":["carrier@1"]}));
+    p.revise("case", json!({"uses":["pair@2"]}));
+    result(&p, "back", json!(["case@2"]), "pass");
+    p.revise("back", json!({"retests":["bench@1"]}));
+    result(&p, "front", json!(["cover@1"]), "pass");
+    p.save(
+        "job",
+        "configuration",
+        "Separate cover",
+        json!({"roots":["case@2","cover@1"],"evidence":["front@1","back@2"]}),
+    );
+    let held = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(conflict(&held)["subjects"], json!(["case@2", "cover@1"]));
+    assert_eq!(
+        conflict(&held)["rejected_retests"][0]["reason"],
+        "missing-subject"
+    );
+    p.save(
+        "unit",
+        "assembly",
+        "New case number",
+        json!({"uses":["pair@2"],"replaces":"case@1"}),
+    );
+    p.revise("job", json!({"roots":["unit@1","cover@1"]}));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "job"], 1))["subjects"],
+        json!(["cover@1", "unit@1"])
+    );
+    p.revise("back", json!({"subjects":["unit@1","cover@1"]}));
+    p.revise("job", json!({"evidence":["back@3"]}));
+    p.ok(&["check", "--config", "job"]);
+}
+
+#[test]
+fn a_joint_repeat_keeps_every_possible_separate_role_in_the_review() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    for id in ["face", "panel"] {
+        p.save(
+            id,
+            "mechanical",
+            id,
+            json!({"uses":["close@1"],"sources":["design/carrier.scad"]}),
+        );
+    }
+    result(&p, "bench", json!(["face@1", "cover@1"]), "fail");
+    result(&p, "stock", json!(["carrier@1", "panel@1"]), "pass");
+    p.save(
+        "job",
+        "configuration",
+        "Use both numbers",
+        json!({"roots":["face@1","carrier@1","panel@1","cover@1"],"evidence":["stock@1"]}),
+    );
+    result(&p, "repeat", json!(["cover@1"]), "pass");
+    p.revise("repeat", json!({"retests":["bench@1"]}));
+    p.revise(
+        "job",
+        json!({"roots":["carrier@1","panel@1","cover@1"],"evidence":["stock@1","repeat@2"]}),
+    );
+    p.commit("Remove the old face");
+    let view = p.ok(&["context", "panel", "--config", "job"]);
+    assert!(
+        view["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|q| q["pin"] == "panel@1"
+                && q["failure"] == "bench@1"
+                && q["together_in"] == "job@1")
+    );
+    let release = p.ok(&["release", "stock", "job@2"]);
+    let roles = release["separate_roles"].as_array().unwrap();
+    assert_eq!(
+        roles.iter().map(|q| &q["subject"]).collect::<Vec<_>>(),
+        ["carrier@1", "panel@1"]
+    );
+    assert_eq!(p.ok(&["verify", "stock"]), release);
+}
+
+#[test]
+fn a_split_assembly_keeps_the_other_output_and_questions_on_the_member() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    let drawing = json!({"uses":["close@1"],"sources":["design/carrier.scad"]});
+    p.save("face", "mechanical", "Outer face", drawing.clone());
+    p.save(
+        "case",
+        "assembly",
+        "Complete case",
+        json!({"uses":["face@1","cover@1"]}),
+    );
+    result(&p, "bench", json!(["case@1"]), "fail");
+    p.save(
+        "panel",
+        "mechanical",
+        "Numbered face",
+        merge(drawing, json!({"replaces":"face@1"})),
+    );
+    p.write("design/cover.scad", "cube(11);");
+    p.revise("cover", json!({"reason":"Increase thickness"}));
+    p.save(
+        "trim",
+        "mechanical",
+        "Cut trim",
+        json!({"uses":["close@1"],"sources":["design/cover.scad"]}),
+    );
+    p.save(
+        "load",
+        "challenge",
+        "Does it close under side load?",
+        json!({"target":"cover@1"}),
+    );
+    p.save(
+        "mass",
+        "challenge",
+        "How much does the thicker cover weigh?",
+        json!({"target":"cover@2"}),
+    );
+    result(&p, "repeat", json!(["panel@1", "trim@1"]), "pass");
+    p.revise("repeat", json!({"retests":["bench@1"]}));
+    result(&p, "back", json!(["carrier@1"]), "pass");
+    p.save(
+        "job",
+        "configuration",
+        "Separate the parts",
+        json!({"roots":["panel@1","carrier@1","trim@1"],"evidence":["repeat@2","back@1"]}),
+    );
+    p.commit("Inspect the new numbers");
+    let release = p.ok(&["release", "split", "job@1"]);
+    let notice = &release["separate_roles"][0];
+    assert_eq!(notice["subject"], "carrier@1");
+    assert_eq!(notice["other_subject"], "face@1");
+    assert_eq!(notice["named_replacements"], json!(["panel@1"]));
+    for question in ["load@1", "mass@1"] {
+        assert_eq!(
+            release["previous_questions"][question]["possible_replacements"],
+            json!(["trim@1"])
+        );
+    }
+    assert_eq!(p.ok(&["verify", "split"]), release);
+}
+
+#[test]
 fn renumbering_the_same_drawing_keeps_the_failure_but_a_separate_source_does_not() {
     let p = fixture();
     p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
@@ -729,6 +883,13 @@ fn bill_slots_keep_the_right_roles_when_two_parts_from_one_file_get_new_numbers(
     let current = check();
     assert_eq!(current["data"]["retests"][0]["repeat"], "bench@2");
     assert!(!codes(&current).contains("conflicting-evidence"));
+    assert!(
+        current["data"]["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|q| q["code"] != "separate-roles")
+    );
     let mut renamed = cut("f-20@1", "c-10@1");
     renamed["lines"][0]["slot"] = json!("f-20");
     renamed["lines"][1]["slot"] = json!("c-10");
@@ -1010,6 +1171,7 @@ fn two_drawings_from_one_generator_can_name_their_predecessors_without_a_bill() 
     p.commit("Repeat only the face inspection");
     let release = p.ok(&["release", "faces", "job@2"]);
     assert_eq!(release["retests"][0]["repeat"], "bench@2");
+    assert!(release.get("separate_roles").is_none());
     assert!(release["records"].get("face@1").is_none());
     assert_eq!(p.ok(&["verify", "faces"]), release);
     let new = p.ok(&["release", "other", "new@2"]);
