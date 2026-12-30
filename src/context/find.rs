@@ -8,7 +8,7 @@ use crate::store::Store;
 use clap::Args;
 use serde_json::{Value, json};
 use std::cmp::Reverse;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Args)]
 pub struct Find {
@@ -28,6 +28,7 @@ struct Selection {
     active: Pins,
     others: Pins,
     challenges: Pins,
+    previous: BTreeMap<String, (String, String)>,
 }
 
 fn selection(graph: Graph) -> Selection {
@@ -38,15 +39,17 @@ fn selection(graph: Graph) -> Selection {
         .map(|(p, _)| p.to_owned())
         .collect::<Pins>();
     others.extend(outside);
-    let challenges = crate::challenges::applicable(&graph, &graph.active)
+    let challenges: Pins = crate::challenges::applicable(&graph, &graph.active)
         .into_iter()
         .map(|(p, _)| p.to_owned())
         .collect();
+    let previous = crate::challenges::previous(&graph, &(&challenges | &others));
     Selection {
         pin: pin.to_owned(),
         active: graph.active,
         others,
         challenges,
+        previous,
     }
 }
 
@@ -76,6 +79,7 @@ impl Find {
             let selected = selection(Graph::new(store, Some(&pin))?);
             candidates.extend(selected.active.union(&selected.others).cloned());
             candidates.extend(selected.challenges.iter().cloned());
+            candidates.extend(selected.previous.keys().cloned());
             selections.push(selected);
         }
         let mut path = Value::Null;
@@ -161,6 +165,13 @@ impl Find {
                     "matched":matched,"in_configurations":inside,"other_option_in":other});
                 if kind == "challenge" {
                     row["target"] = spec["target"].clone();
+                    let prior: BTreeSet<_> = selections
+                        .iter()
+                        .filter_map(|s| s.previous.get(&pin).map(|(base, _)| base))
+                        .collect();
+                    if !prior.is_empty() {
+                        row["previous_selection"] = json!(prior);
+                    }
                     row["challenge_in"] = json!(
                         selections
                             .iter()

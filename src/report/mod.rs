@@ -156,6 +156,11 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
     for row in items(check, "challenges") {
         pins.insert(text(row, "pin").into());
         pins.insert(text(row, "target").into());
+        for key in ["previous_selection", "previous_target"] {
+            if let Some(pin) = row[key].as_str() {
+                pins.insert(pin.into());
+            }
+        }
         pins.extend(names(row, "support").map(String::from));
     }
     for row in items(check, "pending_questions") {

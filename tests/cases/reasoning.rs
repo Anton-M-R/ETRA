@@ -936,3 +936,60 @@ fn an_intermediate_draft_or_clarification_cannot_hide_a_dropped_check() {
         "carry@6"
     ));
 }
+
+#[test]
+fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
+    let p = bridge();
+    p.review(question("rail@1"));
+    let held = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(objection(&held["data"], "load-case@1")["status"], "open");
+    p.save(
+        "spare",
+        "part",
+        "Alternate stock",
+        json!({"sku":"Q1","origin":"Tool store","unit_cost":"18","currency":"EUR"}),
+    );
+    p.revise("list",json!({"lines":[{"item":"spare@1","slot":"cross","role":"Hold the camera","design":"bridge@1"}]}));
+    let trial = merge(p.edit("job"), json!({"roots":["list@2"]}));
+    p.cli(&["save", "-"], Some(trial), 0);
+    p.revise("job", json!({"title":"Cabinet camera"}));
+    let gate = p.ok(&["check", "--config", "job"]);
+    let row = objection(&gate, "load-case@1");
+    assert_eq!(row["status"], "previous-selection");
+    assert_eq!(row["previous_selection"], "job@1");
+    assert_eq!(row["previous_target"], "rail@1");
+    assert_eq!(row["blocking"], false);
+    assert!(row.get("selected").is_none());
+    assert_eq!(
+        row["next"],
+        json!(["context", "load-case@1", "--config", "job@1"])
+    );
+    assert_eq!(objection(&p.ok(&["review", "job"]), "load-case@1"), row);
+    let work = p.ok(&["work", "--config", "job"]);
+    assert!(
+        work["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["pin"] == "load-case@1" && r["status"] == "previous-selection")
+    );
+    let find = p.ok(&["find", "load-case", "--config", "job"]);
+    let found = &find["matches"][0];
+    assert_eq!(found["challenge_in"], json!([]));
+    assert_eq!(found["previous_selection"], json!(["job@1"]));
+    assert_eq!(
+        objection(&p.ok(&["context", "job", "--config", "job"]), "load-case@1"),
+        row
+    );
+    let outside = p.fail(&["context", "load-case", "--config", "job"], 1);
+    assert_eq!(codes(&outside), BTreeSet::from(["outside-selection"]));
+    assert_eq!(outside["data"]["target"]["pin"], "rail@1");
+    assert_eq!(objection(&outside["data"], "load-case@1"), row);
+    p.commit("Use the alternate purchase");
+    let manifest = p.ok(&["release", "spare", "job@3"]);
+    assert!(manifest.get("challenges").is_none());
+    // Changing the unrelated title again must not keep reporting a replacement.
+    p.revise("job", json!({"title":"Cabinet camera with spare"}));
+    assert_eq!(p.ok(&["review", "job"])["challenges"], json!([]));
+    assert_eq!(p.ok(&["verify", "spare"]), manifest);
+}

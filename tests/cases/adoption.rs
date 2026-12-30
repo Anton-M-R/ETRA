@@ -246,7 +246,12 @@ fn preview_and_save_a_slice_with_exact_links_in_one_call() {
     );
     let partial = p.ok(&["check", "--incremental", "--base", &base]);
     assert_eq!(partial["deferred"].as_array().unwrap().len(), 2);
-    assert!(codes(&p.fail(&["check", "--config", "day"], 1)).contains("draft"));
+    let gate = p.fail(&["check", "--config", "day"], 1);
+    assert!(codes(&gate).contains("draft"));
+    let findings = gate["diagnostics"].as_array().unwrap();
+    let (design, gaps) = findings.split_at(findings.len() - 2);
+    assert!(design.iter().all(|d| d["code"] != "uncovered"));
+    assert!(gaps.iter().all(|d| d["code"] == "uncovered"));
     let mut revision = p.edit("filter");
     revision.as_object_mut().unwrap().remove("sources");
     let update = json!([

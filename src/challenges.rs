@@ -5,6 +5,7 @@ use crate::fields::{names, text};
 use crate::graph::{Graph, Pins, walk};
 use crate::model::{DESIGNS, OBLIGATIONS, split_pin};
 use serde_json::{Value, json};
+use std::collections::BTreeMap;
 
 pub(crate) const TARGETS: &[&str] = &[
     "need",
@@ -81,6 +82,41 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
         }
     }
     matched
+}
+
+/// Show the transition once. A replacement ID does not prove that the two
+/// designs are equivalent or that an earlier objection still applies.
+pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, (String, String)> {
+    let mut prior = BTreeMap::new();
+    let Some(config) = &g.config else {
+        return prior;
+    };
+    if crate::graph::revision(config) == 1
+        || !g
+            .reviewed
+            .values()
+            .any(|p| g.spec(p)["kind"] == "challenge" && !visible.contains(p))
+    {
+        return prior;
+    }
+    let Some(base) = g
+        .store
+        .prior_for_review(config)
+        .into_iter()
+        .find(|p| g.store.records[*p]["state"] == "reviewed")
+    else {
+        return prior;
+    };
+    // Apply the earlier variant and board choices. An invalid older graph
+    // cannot supply context and must not prevent a corrected selection.
+    if let Ok(old) = Graph::new(g.store, Some(base)) {
+        for (pin, subject) in applicable(&old, &old.active) {
+            if !visible.contains(pin) && g.store.records[pin]["state"] == "reviewed" {
+                prior.insert(pin.into(), (base.into(), subject.into()));
+            }
+        }
+    }
+    prior
 }
 
 /// A requirement needs credit on its own row. An exact purchasing check
@@ -238,6 +274,17 @@ pub(crate) fn evaluate(
             row["blocking"] = json!(false);
             row["causes"] = json!([]);
             row["next"] = json!(["history", pin]);
+            rows.push(row);
+        }
+        let visible = rows.iter().map(|r| text(r, "pin").to_owned()).collect();
+        for (pin, (base, subject)) in previous(g, &visible) {
+            let mut row = g.node(&pin);
+            row["previous_selection"] = json!(base);
+            row["previous_target"] = json!(subject);
+            row["status"] = json!("previous-selection");
+            row["blocking"] = json!(false);
+            row["causes"] = json!([]);
+            row["next"] = json!(["context", pin, "--config", base]);
             rows.push(row);
         }
     }

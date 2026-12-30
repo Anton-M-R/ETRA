@@ -619,7 +619,10 @@ impl Context {
             .filter(|r| r["pin"].as_str() == requested.as_deref());
         let from_challenge = matching.next().filter(|_| matching.next().is_none());
         let key = from_challenge.map_or(self.key.as_str(), |r| {
-            r["selected"].as_str().unwrap_or_else(|| text(r, "option"))
+            r["selected"]
+                .as_str()
+                .or_else(|| r["option"].as_str())
+                .unwrap_or_else(|| text(r, "previous_target"))
         });
         let mut focus = Focus::new(&g, config, key, &check)?;
         focus.placement_limits(&g, self.limit);
@@ -783,6 +786,8 @@ impl Context {
                 pins.contains(text(r, "selected"))
                     || pins.contains(text(r, "pin"))
                     || pins.contains(text(r, "option"))
+                    || pins.contains(text(r, "previous_target"))
+                    || (focus.pin == config && r.get("previous_selection").is_some())
                     || names(r, "via").any(|p| pins.contains(p))
             })
             .collect();

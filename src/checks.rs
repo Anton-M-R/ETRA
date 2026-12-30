@@ -257,10 +257,6 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         .difference(&owned(store, &heads, &active))
         .cloned()
         .collect();
-    out.extend(
-        gaps.iter()
-            .map(|name| json!({"code":"uncovered","path":name,"message":"No owner"})),
-    );
     if heads.is_empty() {
         out.push(json!({"code":"empty","message":"No records"}));
     }
@@ -337,6 +333,11 @@ pub(crate) fn check_graph(graph: &Graph, mut out: Vec<Value>) -> Result<(Value, 
         Some(json!({"failure":a.pin,"failure_digest":store.records[&a.pin]["digest"],"repeat":repeat}))
     }).collect();
     let challenges = crate::challenges::evaluate(graph, &active, &matrix, &mut review, &mut out);
+    // Keep design findings visible ahead of a long legacy inventory.
+    out.extend(
+        gaps.iter()
+            .map(|name| json!({"code":"uncovered","path":name,"message":"No owner"})),
+    );
     let pending: Vec<_> = active
         .iter()
         .filter_map(|p| crate::reasoning::pending(graph, p))

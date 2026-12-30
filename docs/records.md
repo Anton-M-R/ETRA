@@ -37,7 +37,7 @@ Read `review kit` to see how each result was recorded. An entry with `recording:
 
 To propose several linked drafts, give `save` an array of records in input order. Each ID appears once. Pin an earlier member of the same array by its predicted revision. Keep `base` for each existing ID. See [the indicator](first-project.md#link-the-code-to-a-need).
 
-Use `save FILE --dry-run` to inspect `drafts`, including the resolved input digests and imported snapshots. `coverage` lists controlled paths that gain or lose an owner in the working register. `uncovered_count` includes all remaining controlled gaps. File ownership alone gives no approval. Run the normal checks after you save.
+Use `save FILE --dry-run` to inspect `drafts`, including the resolved input digests and imported snapshots. `coverage` lists controlled paths that gain or lose an owner in the working register. `uncovered_count` includes all remaining controlled gaps. For a coverage preview of one draft, use an array with one member. A single object returns the record directly. File ownership alone gives no approval. Run the normal checks after you save.
 
 An array can only create drafts. A validation error writes none. Publication writes one immutable revision at a time. A concurrent write or an I/O failure can leave a prefix of the array. Read the error, inspect `history`, compare digests and submit only the remaining work with corrected pins. Do not retry the whole array blindly. See [parallel work](integration.md#parallel-work).
 
