@@ -193,7 +193,10 @@ function pinLinks(pins) {
 }
 function reviewQuestion(row) {
   return div("row",div("flex",traceLink(row.pin),badge(row.code)),row.question,
-    row.failure && div("flex",traceLink(row.failure),traceLink(row.other_subject),traceLink(row.together_in)),
+    row.failure && div("flex",traceLink(row.failure),row.test && traceLink(row.test),
+      row.other_subject && traceLink(row.other_subject),row.together_in && traceLink(row.together_in)),
+    row.previous_targets && note("Earlier targets",pinLinks(row.previous_targets)),
+    row.subjects && note("Selected subjects",pinLinks(row.subjects)),
     row.named_replacements && note("Named replacements",pinLinks(row.named_replacements)),
     row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("engtrace "+row.next.join(" ")));
 }
@@ -224,8 +227,12 @@ function detailsFor(n) {
     }
     const basis=latestFor.get(n.pin)||n.price_basis;
     if(basis) detail.append(note("Newer offer",traceLink(basis)));
-    const count=records.get(bill?.stock)?.items?.find(i=>i.item===n.pin);
-    if(count) detail.append(note("Counted",div("flex",amount(count.qty),small("in"),traceLink(bill.stock))));
+    const stock=records.get(bill?.stock);
+    for(const count of stock?.items || []) {
+      if(count.item===n.pin || stock.equivalent_counts?.[n.pin]?.includes(count.item))
+        detail.append(note("Counted",div("flex",amount(count.qty),small("in"),traceLink(bill.stock),
+          count.item!==n.pin && div("flex",small("as"),traceLink(count.item)))));
+    }
   }
   if(n.kind==="stock" && n.items) detail.append(note("Counts for this bill and its options",
     n.items.length ? chunk(n.items,i=>div("flex",traceLink(i.item),mono("× "+amount(i.qty))),8) : "No matching items"));
@@ -416,7 +423,8 @@ function inspect(key,push=true,open=true) {
     || c.previous_selection===key || c.possible_replacements?.includes(key) || c.support?.includes(key) || c.via?.includes(key)
     || affected.has(c.selected||c.option||c.previous_target||c.target)));
   if(concerns.length) section(facts("Review challenges",chunk(concerns,objection,4)));
-  const prompts=check.prompts.filter(p=>p.pin===key || p.targets?.includes(key));
+  const prompts=check.prompts.filter(p=>p.pin===key || p.targets?.includes(key) ||
+    p.subjects?.includes(key) || p.previous_targets?.includes(key));
   if(prompts.length) section(facts("Questions for review",chunk(prompts,reviewQuestion,4)));
   const draft=check.pending_questions.find(q=>q.selected===key);
   if(draft) section(facts("Draft questions",traceLink(draft.pin),draft.open.map(q=>div("sub",q))));
@@ -512,7 +520,8 @@ function showReview() {
   if (blockers.length) root.append(blockerList(blockers));
   list("Review challenges",check.challenges,objection,true);
   list("Separate roles",roleQuestions,reviewQuestion,true);
-  list("Questions for review",check.prompts.filter(q=>q.code!=="separate-roles"),reviewQuestion);
+  list("Earlier trials with removed targets",earlierTrials,reviewQuestion,true);
+  list("Questions for review",check.prompts.filter(q=>q.code!=="separate-roles" && q.code!=="removed-target"),reviewQuestion);
   list("Draft questions",check.pending_questions,q=>div("row",div("flex",traceLink(q.pin),small("Draft after"),traceLink(q.selected)),q.open.map(t=>small(t))));
   list("Files without an owner",gaps,d=>path(d.path),!blockers.length);
   list("Affected records",check.needs_review,p=>entry(p));
@@ -613,7 +622,8 @@ function purchasing() {
 function observed() {
   const b=bill.built;
   const diffs=new Map(b.deviations.map(x=>[x.path,x]));
-  return div("",div("row",div("flex",traceLink(b.pin),small("Serial "+b.serial),
+  return div("",div("row",div("flex",traceLink(b.pin),
+    records.get(b.pin)?.state==="draft" && badge("Draft","warn"),small("Serial "+b.serial),
     badge(countOf(b.deviations.length,"deviation"),diffs.size?"warn":""),
     b.extra.length>0 && badge(b.extra.length+" extra","warn"),
     badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":"")),small(records.get(b.pin)?.origin)),
@@ -636,7 +646,8 @@ function showBOM() {
   root.append(div("panel",
     div("bill-head",heading("Bill of materials"),div("flex",traceLink(bill.bom),bill.estimated && badge("Estimate","warn"))),
     div("prices",price("Installed cost",bill.installed_cost),price("Cost to buy",bill.purchase_cost)),
-    div("row",stock ? div("flex",small("On hand from"),traceLink(bill.stock),el("b","",stock.title)) : small("No stock applied."),
+    div("row",stock ? div("flex",small("On hand from"),traceLink(bill.stock),
+      stock.state==="draft" && badge("Draft","warn"),el("b","",stock.title)) : small("No stock applied."),
       stock?.origin,report.repriced && small("Totals use pinned prices. See Purchase for the current comparison.")),
     bill.unpriced.length>0 && div("hint",el("b","","Partial costs. Missing prices for "+countOf(bill.unpriced.length,"item")+"."),
       div("flex",bill.unpriced.slice(0,8).map(p=>traceLink(p)),bill.unpriced.length>8 && small("See Purchase for all items.")))));
@@ -748,6 +759,7 @@ $("#refresh").onclick=()=>$("#help").showModal();
 
 const pass=!diagnostics.length;
 const roleQuestions=check.prompts.filter(q=>q.code==="separate-roles");
+const earlierTrials=check.prompts.filter(q=>q.code==="removed-target");
 const deferred=check.deferred?.length||0;
 const title=selected?.title || "Working register";
 document.title=title+" · "+report.project+" · Engineering Trace";
@@ -763,11 +775,12 @@ const status=pass?(deferred?"Legacy gaps deferred":configuration?"Trace check pa
 const tone=pass?(deferred?"warn":"good"):"bad";
 $("#verdict").append(div("status "+tone,el("span","mark",pass&&!deferred?"✓":"!"),status),
   small(countOf(diagnostics.length,"finding")+" · "+pending.size+" affected"+(deferred?" · "+deferred+" deferred":"")));
-if(roleQuestions.length) {
+for(const [rows,label] of [[earlierTrials,"earlier trial"],[roleQuestions,"separate role"]]) {
+  if(!rows.length) continue;
   $("#verdict").append(button("badge warn",()=>{
     navigate("review");
-    inspect(roleQuestions[0].pin);
-  },countOf(roleQuestions.length,"separate role")+" to review ›"));
+    inspect(rows[0].pin);
+  },countOf(rows.length,label)+" to review ›"));
 }
 if(bill?.built) {
   const {deviations,extra,unrecorded}=bill.built;

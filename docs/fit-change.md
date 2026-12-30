@@ -104,7 +104,7 @@ The matrix now credits `fit-run@3` for `carrier@3` and `cover@3`. It still credi
 
 The `--config` preview follows recorded inputs in dependency order. In the reader it proposes five drafts, including the assembly and bill. Read `manual` for work that needs a separate step. A newer revision, a retired record, a link from a generator or a review decision can stop a branch. Consumers beyond that point can appear as `manual-input`. Update a `source-owned` link at its source. Check an `indirect` link against the selected configuration and board compatibility. Review the configuration and test results separately.
 
-The preview cannot write. Inspect `drafts[].inputs`, `drafts[].copied` and the proposed argument list in `apply`. Use the explicit pins you want. Omit the assembly and bill during the first trial in this example. When a consumer file has changed, review its native edits before trying again. Recheck the selection after writing.
+The preview cannot write. Inspect `drafts[].inputs`, `drafts[].copied` and the proposed argument list in `apply`. Use the explicit pins you want. Omit the assembly and bill during the first trial in this example. For `changed-source`, inspect the consumer files for missing, unreadable or changed inputs. Independent branches can still appear in `apply`. Recheck the selection after writing.
 
 `repin` changes exact links on the named consumers. It follows newly drafted revisions in the same request. It updates all matching placements in a bill, across variants. It preserves text, alternatives, exclusions and the original records. Use `edit` and `save` to change only one occurrence or adopt changed source files. Change imported links at their controlling source.
 

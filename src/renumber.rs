@@ -444,6 +444,36 @@ impl<'s> Renumberings<'s> {
             .collect()
     }
 
+    /// Only an explicit, unchanged reissue can stand in for the reviewed
+    /// revision before a failed prototype. A different file is not enough.
+    pub(crate) fn earlier_reissues(&self, trial: &str) -> Pins {
+        let store = self.store;
+        if self.format.is_some_and(|f| f < 26)
+            || revision(trial) == 1
+            || store.records[trial]["state"] != "draft"
+        {
+            return Pins::new();
+        }
+        let same = |a: &str, b: &str| {
+            store.specs[a]["uses"] == store.specs[b]["uses"]
+                && binding(store, a, self.format) == binding(store, b, self.format)
+        };
+        self.selection
+            .iter()
+            .filter(|pin| {
+                let Some(prior) = store.specs[*pin]["replaces"].as_str() else {
+                    return false;
+                };
+                store.specs[prior]["id"] == store.specs[trial]["id"]
+                    && revision(prior) < revision(trial)
+                    && store.records[prior]["state"] == "reviewed"
+                    && same(prior, pin)
+                    && !same(prior, trial)
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Follow renumberings through identical bindings, then follow each ID
     /// forward to its selected revision. Never infer a pass from this path.
     pub(crate) fn replacements<'a>(

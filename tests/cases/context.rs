@@ -964,6 +964,7 @@ fn an_alternative_links_back_to_its_own_slots_and_counts_without_being_installed
     assert_eq!(offer["newer_offer"]["pack"], 50);
     let installed = p.ok(&["context", "circuit:R2", "--config", "kit", "--cost"]);
     assert_eq!(installed["cost"]["alternatives"][0], *offer);
+    assert!(installed["next"].get("reprice_bom").is_none());
     assert_eq!(
         installed["cost"]["configuration_totals"][0]["item"],
         "film@1"
@@ -974,6 +975,19 @@ fn an_alternative_links_back_to_its_own_slots_and_counts_without_being_installed
         newer["cost"]["alternatives"][0]
             .get("newer_offer")
             .is_none()
+    );
+    p.revise("film", json!({"unit_cost":"0.05","origin":"Revised price"}));
+    let update = p.ok(&[
+        "context",
+        "circuit:R2",
+        "--config",
+        "kit",
+        "--stock",
+        "stock@1",
+    ]);
+    assert_eq!(
+        update["next"]["reprice_bom"],
+        json!(["bom", "kit@2", "--stock", "stock@1", "--reprice"])
     );
 }
 

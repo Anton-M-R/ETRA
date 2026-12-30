@@ -57,7 +57,7 @@ For R1 the installed subtotal covers one resistor. The order total includes both
 
 `cost.configuration_totals` covers all uses of each matched item in the configuration. Pack rounding and stock apply there once. Review `counts` and their origin. Use `--stock ID@REV` for a specific count. A bare ID can apply a draft. Check `cost.stock_state` and compare the latest reviewed count. A count makes no reservation. Use `bom CONFIG --built PIN` for a recorded build.
 
-Look for `newer_offer` on both the installed totals and the alternatives. Use `engtrace bom CONFIG --stock PIN --reprice` to apply the latest reviewed equivalent offers to installed items. Evaluate alternatives separately. An offer can change price, pack, currency or origin. The physical fields and source hashes must still match. The same SKU alone is insufficient.
+Look for `newer_offer` on both the installed totals and the alternatives. Follow `next.reprice_bom` for an installed item with a newer offer. The command keeps your stock selection. Evaluate alternatives separately. An offer can change price, pack, currency or origin. The physical fields and source hashes must still match. The same SKU alone is insufficient.
 
 Use `alternative_for` to find the bill, slot and installed item when you start from a substitute. For a single line, `next.installed` leads to the installed position or item. Check the limits, shared consumers and evidence there. `cost.alternatives` and `cost.alternative_counts` stay separate from the totals. A listed alternative can still lack qualification. The configuration check covers the selected inputs. Recheck the sources and evidence for a candidate before adopting it.
 

@@ -312,12 +312,17 @@ fn rollup<'a>(
                         .ok_or_else(overflow)?;
                 }
             }
-            for key in ["unit_cost", "currency", "origin"] {
+            for key in ["unit_cost", "currency"] {
                 total[key] = offer[key].clone();
             }
             estimated |= prices[0] != prices[1];
         } else {
-            unpriced.push(item);
+            unpriced.push(basis);
+        }
+        if let Some(origin) = offer.get("origin")
+            && (offer.get("unit_cost").is_some() || graph.historical_format.is_none_or(|f| f >= 26))
+        {
+            total["origin"] = origin.clone();
         }
         estimated |= amount[0] != amount[1];
         totals.push(total);
@@ -361,17 +366,24 @@ pub(crate) fn offer(g: &Graph, pin: &str) -> Value {
 }
 
 /// One stock observation can include items unrelated to the requested work.
-pub(crate) fn stock_filter<'a>(g: &'a Graph, parts: &'a Pins) -> impl Fn(&Value) -> bool + 'a {
+pub(crate) fn stock_matches<'a>(
+    g: &'a Graph,
+    parts: &'a Pins,
+) -> impl Fn(&Value) -> Vec<&'a str> + 'a {
     let mut ids = BTreeMap::new();
     for pin in parts {
         ids.entry(text(g.spec(pin), "id"))
             .or_insert_with(Vec::new)
-            .push(pin);
+            .push(pin.as_str());
     }
     move |row| {
         let item = text(row, "item");
         ids.get(text(g.spec(item), "id"))
-            .is_some_and(|group| group.iter().any(|p| g.same_part(p, item)))
+            .into_iter()
+            .flatten()
+            .copied()
+            .filter(|p| g.same_part(p, item))
+            .collect()
     }
 }
 

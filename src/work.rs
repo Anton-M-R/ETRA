@@ -75,6 +75,16 @@ fn questions(g: &Graph) -> Result<Vec<Value>> {
         );
         rows.push(row);
     }
+    for prompt in &g.trial_questions {
+        let mut row = prompt.clone();
+        let investigators: BTreeSet<_> = names(prompt, "subjects")
+            .chain([text(prompt, "pin")])
+            .filter_map(|p| actors.get(id(p)))
+            .flatten()
+            .collect();
+        row["investigators"] = json!(investigators);
+        rows.push(row);
+    }
     let active: Pins = g.store.working_heads().chain(&g.active).cloned().collect();
     for pin in active {
         let spec = g.spec(&pin);
@@ -90,6 +100,8 @@ fn questions(g: &Graph) -> Result<Vec<Value>> {
 struct Scope {
     name: String,
     ids: Pins,
+    question_targets: Pins,
+    predecessors: Pins,
     paths: Pins,
     inputs: Pins,
     joint_inputs: Pins,
@@ -162,6 +174,15 @@ impl Scope {
 
     fn compare(&self, other: &Self, g: &Graph) -> Value {
         let same_ids: Vec<_> = self.ids.intersection(&other.ids).collect();
+        let questioned: BTreeSet<_> = [(self, other), (other, self)]
+            .into_iter()
+            .flat_map(|(questions, edits)| {
+                questions
+                    .question_targets
+                    .iter()
+                    .filter(|p| edits.ids.contains(*p) || edits.predecessors.contains(*p))
+            })
+            .collect();
         let same_files: Vec<_> = self.paths.intersection(&other.paths).collect();
         let divergent: Vec<_> = self
             .revisions
@@ -190,7 +211,7 @@ impl Scope {
                 _ => consumers.push(p),
             }
         }
-        let relation = if !same_ids.is_empty() || !same_files.is_empty() {
+        let relation = if !same_ids.is_empty() || !same_files.is_empty() || !questioned.is_empty() {
             "overlap"
         } else if !repeat.is_empty() {
             "combined-check"
@@ -205,7 +226,8 @@ impl Scope {
             "no-known-overlap"
         };
         json!({"left":self.name,"right":other.name,"relation":relation,
-            "same_ids":same_ids,"same_files":same_files,"divergent_pins":divergent,"review_conflicts":review_conflicts,"common_inputs":common_inputs,
+            "same_ids":same_ids,"same_files":same_files,"questioned_ids":questioned,
+            "divergent_pins":divergent,"review_conflicts":review_conflicts,"common_inputs":common_inputs,
             "common_consumers":consumers,"repeat_together":repeat,"integration":integration})
     }
 }

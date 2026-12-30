@@ -171,6 +171,14 @@ impl Base<'_> {
                 }
             }
             let spec = g.spec(pin);
+            if spec["kind"] == "challenge" {
+                scope
+                    .question_targets
+                    .insert(id(text(spec, "target")).into());
+            }
+            if let Some(prior) = spec["replaces"].as_str() {
+                scope.predecessors.insert(id(prior).into());
+            }
             if spec["kind"] == "evidence" {
                 row["test"] = spec["test"].clone();
                 row["subjects"] = spec["subjects"].clone();

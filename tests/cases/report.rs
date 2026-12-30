@@ -512,6 +512,10 @@ fn an_order_exposes_the_count_alternative_substitution_and_current_offer_without
         .collect();
     assert_eq!(related["shelf@1"]["origin"], "Reserved for service");
     assert_eq!(
+        related["shelf@1"]["equivalent_counts"]["screw@2"],
+        json!(["screw@1"])
+    );
+    assert_eq!(
         related["shelf@1"]["items"],
         json!([{"item":"screw@1","qty":3},{"item":"spare@1","qty":4}])
     );

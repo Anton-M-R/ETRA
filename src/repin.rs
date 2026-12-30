@@ -118,6 +118,11 @@ pub fn preview(store: Store, pairs: &[String], config: &str) -> Result<Value> {
                 .collect(),
         ) {
             "indirect"
+        } else if !record["hashes"].as_object().unwrap().is_empty()
+            && !crate::sources::capture(&store.root, &record["spec"])
+                .is_ok_and(|now| now["hashes"] == record["hashes"])
+        {
+            "changed-source"
         } else {
             affected.insert(pin.clone());
             used.extend(edits);

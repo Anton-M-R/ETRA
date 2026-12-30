@@ -164,23 +164,29 @@ fn context(
         .map(str::to_owned)
         .collect();
     pins.extend(built["pin"].as_str().map(str::to_owned));
-    pins.extend(
-        parts
-            .iter()
-            .flat_map(|p| [p.clone(), graph.price_basis(p).to_owned()]),
-    );
+    let offers: Pins = parts
+        .iter()
+        .flat_map(|p| [p.clone(), graph.price_basis(p).to_owned()])
+        .collect();
     let mut counted = Vec::new();
+    let mut equivalent = std::collections::BTreeMap::<_, Vec<_>>::new();
     if let Some(stock) = bill["stock"].as_str() {
         pins.insert(stock.into());
-        let relevant = bom::stock_filter(graph, &parts);
-        for item in items(graph.spec(stock), "items")
-            .iter()
-            .filter(|r| relevant(r))
-        {
-            pins.insert(text(item, "item").into());
+        let matches = bom::stock_matches(graph, &offers);
+        for item in items(graph.spec(stock), "items") {
+            let held = text(item, "item");
+            let applicable = matches(item);
+            if applicable.is_empty() {
+                continue;
+            }
+            for part in applicable.into_iter().filter(|&p| p != held) {
+                equivalent.entry(part).or_default().push(held);
+            }
+            pins.insert(held.into());
             counted.push(item);
         }
     }
+    pins.extend(offers.iter().cloned());
     if let Some(config) = &graph.config {
         let selection = graph.spec(config);
         for pin in names(selection, "decisions") {
@@ -211,8 +217,9 @@ fn context(
     for row in diagnostics
         .iter()
         .chain(items(check, "retests"))
-        .chain(&graph.role_questions)
+        .chain(&graph.trial_questions)
     {
+        pins.extend(names(row, "previous_targets").map(String::from));
         for key in [
             "pin",
             "current",
@@ -256,6 +263,9 @@ fn context(
             };
             if bill["stock"] == *p {
                 node["items"] = json!(counted);
+                if !equivalent.is_empty() {
+                    node["equivalent_counts"] = json!(equivalent);
+                }
             }
             if node["kind"] == "evidence" && graph.config.is_some() {
                 node["evidence"] = graph.evidence_review(p, details);

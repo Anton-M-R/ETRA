@@ -143,6 +143,30 @@ fn plan_the_chain_in_one_selection_without_taking_over_a_parallel_draft() {
 }
 
 #[test]
+fn changed_drawings_need_manual_review_without_hiding_independent_work() {
+    let p = bench();
+    p.revise("mount", json!({"title":"Revise the locating pins"}));
+    p.write("mechanical/cover.txt", "An independent change");
+    let change = ["repin", "--replace", "mount@1=mount@2"];
+    let plan = p.ok(&[&change[..], &["--config", "kit@1", "--dry-run"]].concat());
+    assert_eq!(plan["manual"]["cover@1"], "changed-source");
+    assert_eq!(plan["manual"]["device@1"], "manual-input");
+    assert_eq!(
+        plan["apply"],
+        json!([
+            "repin",
+            "--replace",
+            "mount@1=mount@2",
+            "fit@1",
+            "carrier@1"
+        ])
+    );
+    assert!(codes(&p.fail(&[&change[..], &["cover@1"]].concat(), 2)).contains("changed"));
+    assert_eq!(p.edit("cover")["base"], "cover@1");
+    assert_eq!(p.edit("carrier")["base"], "carrier@1");
+}
+
+#[test]
 fn a_preview_distinguishes_carried_reasoning_from_a_new_change_note() {
     let p = Project::new();
     p.init();

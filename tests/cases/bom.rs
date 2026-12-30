@@ -312,6 +312,26 @@ fn price_refresh_retains_the_original_basis_and_stock_identity() {
 }
 
 #[test]
+fn a_missing_price_identifies_the_actual_offer_and_why_it_needs_review() {
+    let p = fasteners();
+    let mut withdrawn = p.edit("screw");
+    let offer = withdrawn.as_object_mut().unwrap();
+    offer.remove("unit_cost");
+    offer.remove("currency");
+    withdrawn["origin"] = json!("Quote expired");
+    p.review(withdrawn);
+    let latest = p.ok(&["bom", "kit", "--reprice"]);
+    assert_eq!(latest["unpriced"], json!(["screw@2"]));
+    assert_eq!(latest["totals"][0]["origin"], "Quote expired");
+    assert_eq!(latest["totals"][0]["item"], "screw@1");
+    assert_eq!(latest["totals"][0]["price_basis"], "screw@2");
+    assert_eq!(
+        p.ok(&["bom", "kit"])["totals"][0]["origin"],
+        "May quotation"
+    );
+}
+
+#[test]
 fn repricing_two_drawings_to_one_offer_rounds_packs_only_once() {
     let p = fasteners();
     p.revise("screw", json!({"unit_cost":"0.14","origin":"July quote"}));

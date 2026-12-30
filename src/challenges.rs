@@ -330,7 +330,7 @@ pub(crate) fn approval_prompts(g: &Graph, pin: &str) -> Vec<Value> {
                     "question":"These earlier trials have no matching reviewed repeat. Which checks must you repeat on this selection?"
                 }));
             }
-            out.extend(selected.role_questions);
+            out.extend(selected.trial_questions);
             out
         }
         _ => Vec::new(),
@@ -501,7 +501,8 @@ pub(crate) fn evaluate(
     out: &mut Vec<Value>,
 ) -> Vec<Value> {
     let mut rows = Vec::new();
-    for (pin, current) in applicable(g, active) {
+    let claims = applicable(g, active);
+    for &(pin, current) in &claims {
         let mut row = g.node(pin);
         let spec = g.spec(pin);
         let target = text(spec, "target");
@@ -524,10 +525,20 @@ pub(crate) fn evaluate(
                     applied.push(result);
                 }
             }
-            // Existing answers require all their evidence. Never silently
-            // accept a subset when the selection or the evidence changes.
-            if applied.is_empty() || spec["support_mode"] != "any" {
+            if applied.is_empty() {
                 causes.extend(rejected);
+            } else if spec["support_mode"] != "any" {
+                // In a kit, test each named result on its own model. Every
+                // required result must still be selected and credited.
+                causes.extend(rejected.into_iter().filter(|row| {
+                    let result = text(row, "pin");
+                    g.historical_format.is_some_and(|f| f < 26)
+                        || row["code"] != "support-unrelated"
+                        || names_subject(g, result, current)
+                        || !claims.iter().any(|&(question, model)| {
+                            question == pin && names_subject(g, result, model)
+                        })
+                }));
             }
             if replacement
                 && !applied

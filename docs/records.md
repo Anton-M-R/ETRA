@@ -185,6 +185,8 @@ For `measurement` or `inspection`, use `save` to record `evidence`. Give the tes
 
 A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Reissuing the assembly leaves the failure open. A trial of a later draft does not disqualify an earlier selection.
 
+Keep the ID when you revise a requirement or interface. If all the targets of an earlier test leave the design but a tested subject remains, look for `removed-target`. Follow `next` to the earlier result. Compare `previous_targets` with the current limits. For example, individual mass checks cannot settle a failed check of a joint limit. Explain why the old limit no longer applies or restore it and repeat the check. The question is advisory. A new ID alone cannot establish that two limits mean the same thing. A release keeps these references in `previous_trials`.
+
 If you replace one subject of a joint test, the failure still applies to the remaining subjects and targets. This includes a test on drafts. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding. Compare `observed_subjects` with the current subjects when a tested pin changed.
 
 If you split an assembly, the check follows its members that implement the tested requirement. For example, a closure test fails on a case. You move the cover out of a subassembly but keep it in the product. Repeat the test on the revised case and the cover together. An assembly can also own a requirement directly. A new assembly that retains its members and that requirement needs a repeat.
@@ -200,6 +202,8 @@ If you change a design ID, you can name its predecessor. For example, put `"repl
 Keep `replaces` through the first review. If you remove it between drafts, the check can lose the connection. A kit can retain the original part alongside a replacement for a later trial. A failure of that trial follows the replacement. Reissuing only the unchanged original under a new number leaves the later trial separate.
 
 If a failed prototype became a standard model and then a compact model, a kit that includes both models needs a repeat that covers both. An unrelated pass on the compact model cannot close the earlier failure.
+
+An unchanged reissue can keep the earlier selection separate from a later failed draft. Name the reviewed predecessor with `replaces`. Keep the same source bindings and `uses` pins. Check the other subjects of a joint trial. A prototype member that moved to another assembly can still require a repeat.
 
 One generator can produce independent parts. If you renumber only the cover, put `"replaces":"cover@1"` on the new drawing and keep the carrier's number. A repeat on the new cover can then address a failed cover inspection. Check `named_replacements` in the `separate-roles` prompt on the carrier. If you renumber both parts, name both predecessors. The check keeps every claim to the old number, including a conflicting bill slot. A reference to a different predecessor alone cannot clear a failure.
 
@@ -257,7 +261,7 @@ Keep unselected items in `alternatives`. They do not enter totals or the release
 
 The default totals keep exact offers separate. `bom kit --reprice` can use a newer reviewed offer when only `origin`, `currency`, `unit_cost` or `pack` changed. Put the quote reference in `origin`. A change to `reason` can describe an engineering change and requires review. Read `price_basis` for the quote revision. When several revisions use the same offer, the order combines their quantities before subtracting stock and rounding to packs. In that case, `totals[].item` names the shared offer and `design_items` lists the contributing pins. Each installed path keeps its original pin and role.
 
-If `estimated` is true, inspect `unpriced` and the ranges in `totals[].installed` and `totals[].unit_cost`. Subtotals include only known prices, by currency. A design release does not require an order quote. If a budget is a design constraint, record it as one and pin the cost calculation and evidence.
+If `estimated` is true, inspect `unpriced` and the ranges in `totals[].installed` and `totals[].unit_cost`. With `--reprice`, `unpriced` identifies the offer that needs a quote. Check its `origin` for the reason. Subtotals include only known prices, by currency. A design release does not require an order quote. If a budget is a design constraint, record it as one and pin the cost calculation and evidence.
 
 ```sh
 engtrace save - <<'JSON'

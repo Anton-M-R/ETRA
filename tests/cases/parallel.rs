@@ -224,6 +224,51 @@ fn side<'a>(data: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
+fn a_branch_question_finds_an_edit_and_a_named_replacement_of_its_target() {
+    let p = examples::bench();
+    let base = p.commit("Share the original cover");
+    p.git(&["switch", "-c", "objection"]);
+    p.save(
+        "clearance",
+        "challenge",
+        "Does it fit?",
+        json!({"target":"cover@1"}),
+    );
+    p.commit("Challenge the hole clearance");
+    p.git(&["switch", "-c", "new-number", &base]);
+    p.save(
+        "panel",
+        "mechanical",
+        "Upper panel",
+        json!({
+            "replaces":"cover@1","uses":["mount@1"],"sources":["mechanical/cover.txt"]
+        }),
+    );
+    p.commit("Give the cover its final number");
+    p.git(&["switch", "-c", "revision", &base]);
+    p.revise("cover", json!({"title":"Drilled cover"}));
+    let snapshot = p.ok(&[
+        "work",
+        "--config",
+        "kit",
+        "--with",
+        "objection",
+        "--with",
+        "new-number",
+    ]);
+    for who in ["working", "new-number"] {
+        let overlap = pair(&snapshot, who, "objection");
+        assert_eq!(overlap["relation"], "overlap");
+        assert_eq!(overlap["questioned_ids"], json!(["cover"]));
+        assert_eq!(overlap["same_ids"], json!([]));
+    }
+    assert_eq!(
+        pair(&snapshot, "working", "new-number")["questioned_ids"],
+        json!([])
+    );
+}
+
+#[test]
 fn compare_published_intent_to_uncommitted_work_without_switching_branches() {
     let p = examples::bench();
     let base = p.commit("Keep the released selection");

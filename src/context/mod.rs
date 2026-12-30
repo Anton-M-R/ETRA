@@ -767,7 +767,11 @@ impl Context {
         let relevant = |field: &str| {
             items(&check, field)
                 .iter()
-                .filter(|r| pins.contains(text(r, "pin")))
+                .filter(|r| {
+                    pins.contains(text(r, "pin"))
+                        || names(r, "subjects").any(|p| pins.contains(p))
+                        || names(r, "previous_targets").any(|p| pins.contains(p))
+                })
                 .collect::<Vec<_>>()
         };
         let challenges: Vec<_> = items(&check, "challenges")
@@ -834,6 +838,14 @@ impl Context {
                 args.extend(["--stock", stock]);
             }
             data["next"]["bom"] = json!(args);
+            if items(&data["cost"], "configuration_totals")
+                .iter()
+                .any(|r| r.get("newer_offer").is_some())
+            {
+                let mut reprice = data["next"]["bom"].clone();
+                reprice.as_array_mut().unwrap().push(json!("--reprice"));
+                data["next"]["reprice_bom"] = reprice;
+            }
         }
         if let [line] = focus.alternative_for.as_slice() {
             let key = line["position"]

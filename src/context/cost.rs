@@ -18,7 +18,7 @@ fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<
     if parts.is_empty() {
         return Vec::new();
     }
-    let relevant = bom::stock_filter(g, parts);
+    let matches = bom::stock_matches(g, parts);
     let mut keys = super::current_and_reviewed(g, "stock");
     if let Some(key) = stock {
         keys.insert(key.into());
@@ -28,7 +28,7 @@ fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<
         let used = installed && stock == Some(pin.as_str());
         let matches: Vec<_> = items(g.spec(&pin), "items")
             .iter()
-            .filter(|row| relevant(row))
+            .filter(|row| !matches(row).is_empty())
             .collect();
         if used || !matches.is_empty() {
             let mut row = g.node(&pin);

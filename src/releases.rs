@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: u64 = 25;
+pub const FORMAT: u64 = 26;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -154,6 +154,16 @@ fn manifest(
             .collect();
         if !roles.is_empty() {
             body["separate_roles"] = json!(roles);
+        }
+    }
+    if format >= 26 {
+        for row in items(report, "prompts")
+            .iter()
+            .filter(|r| r["code"] == "removed-target")
+        {
+            let failure = text(row, "failure");
+            body["previous_trials"][failure] = json!({"digest":store.records[failure]["digest"],
+                "test":row["test"],"subjects":row["subjects"],"previous_targets":row["previous_targets"]});
         }
     }
     Ok(seal(body))

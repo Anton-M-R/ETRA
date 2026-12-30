@@ -255,7 +255,8 @@ pub(crate) fn adverse(
             }
             current.matched
         };
-        let targets: Pins = inputs[text(result, "test")]
+        let test = text(result, "test");
+        let targets: Pins = inputs[test]
             .iter()
             .flat_map(|p| {
                 if historical_format.is_none_or(|f| f >= 16)
@@ -281,9 +282,37 @@ pub(crate) fn adverse(
             }
         };
         if targets.is_empty() {
-            if names(result, "subjects").any(|old| inputs[text(result, "test")].contains(old)) {
+            if names(result, "subjects").any(|old| inputs[test].contains(old)) {
                 for old in names(result, "subjects") {
                     separate_roles(old, &targets, None);
+                }
+            }
+            // A new requirement number cannot establish that the earlier
+            // limit still applies. Keep the trial visible on surviving work.
+            if historical_format.is_none_or(|f| f >= 26) {
+                let previous: Pins = inputs[test]
+                    .iter()
+                    .filter(|p| {
+                        let kind = text(&store.specs[*p], "kind");
+                        (OBLIGATIONS.contains(&kind) || kind == "interface")
+                            && !by_id.contains_key(id(p))
+                    })
+                    .cloned()
+                    .collect();
+                if !previous.is_empty() {
+                    let subjects: Pins = names(result, "subjects").flat_map(follow).collect();
+                    if let Some(first) = subjects.first() {
+                        let joint = previous.iter().any(|p| store.specs[p]["joint"] == true);
+                        let scope = if joint {
+                            "a joint limit"
+                        } else {
+                            "a test target"
+                        };
+                        questions.push(json!({"code":"removed-target","pin":first,
+                            "failure":pin,"test":test,"subjects":subjects,"previous_targets":previous,
+                            "next":["show",pin],
+                            "question":format!("This selection keeps tested work but drops {scope} from {pin}. Did the limit change or only its ID? Check whether the trial still applies.")}));
+                    }
                 }
             }
             continue;
@@ -296,7 +325,24 @@ pub(crate) fn adverse(
                 // This experiment used a later revision than the selection.
                 continue 'results;
             }
-            if store.specs[old]["kind"] == "assembly" && (current.is_empty() || follow_members) {
+            let assembly = store.specs[old]["kind"] == "assembly";
+            let earlier = if current.is_empty() {
+                renumbers.earlier_reissues(old)
+            } else {
+                Pins::new()
+            };
+            if !assembly
+                && !earlier.is_empty()
+                && names(result, "subjects").all(|p| {
+                    p == old
+                        || (design.contains(p) && renumbers.declared_replacements(p).is_empty())
+                })
+            {
+                // The rest of the fixture is unchanged. This failure came
+                // from a later draft, as it would under the original ID.
+                continue 'results;
+            }
+            if assembly && (current.is_empty() || follow_members) {
                 let mut member = |p: &str| {
                     if follow_members {
                         follow(p)
@@ -311,7 +357,13 @@ pub(crate) fn adverse(
                     &design,
                     &targets,
                     &mut member,
-                    follow_members.then_some(&current),
+                    // Members that left a prototype still need a check if
+                    // they appear elsewhere in the selection.
+                    follow_members.then_some(if current.is_empty() {
+                        &earlier
+                    } else {
+                        &current
+                    }),
                 );
                 for other in outside {
                     if follow_explicit

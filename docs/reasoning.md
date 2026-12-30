@@ -86,6 +86,8 @@ Keep `support_mode` at the default `all` when the answer requires several result
 
 An explicit `replaces` link carries the objection through a change of number. Keep the original question and target ID. For example, if `p-100@1` replaces `carrier@1`, the wall thickness question on the carrier stays open. A passing flatness inspection cannot close it by itself. Review the load case and support the answer with a credited result that names `p-100@1` in `subjects`. Check that the actual observation answers the question. If a kit includes both designs, inspect the row for each `selected` pin. The release identifies the results for each design in `support_by_subject`.
 
+For a kit with separate checks on each model, list all required results and keep `all`. Each result must have credit. A result for one model can support that model alone. Every model needs applicable support. Use `any` only if a single applicable result per model is sufficient.
+
 The answer reopens if the target changes materially or the required support loses credit, disappears from the selection or no longer applies. Replacing a recorded result needs a fresh review even if the new result passes. To reopen it yourself, remove `answer`, `support` and any `support_mode` and give a new `reason`. The unscoped working check labels answers `unassessed` because it has no selection.
 
 Use `engtrace schema challenge` for the allowed targets. To dispute a result, target the claim or the test and describe the result in `reason`. A rejected measurement still belongs in the evidence history. Do not use a challenge as a substitute for recording a failed run.
