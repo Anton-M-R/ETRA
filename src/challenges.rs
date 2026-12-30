@@ -89,6 +89,7 @@ pub(crate) struct Previous {
     pub selection: String,
     subject: String,
     replacements: Pins,
+    prompt: bool,
 }
 
 /// A shared binding or a matching slot can direct a reviewer to the
@@ -96,12 +97,12 @@ pub(crate) struct Previous {
 fn replacements(g: &Graph, old: &Graph, previous: &Pins, subject: &str) -> Pins {
     let kind = text(old.spec(subject), "kind");
     if DESIGNS.contains(&kind) {
-        return g
-            .active
-            .difference(previous)
-            .filter(|p| crate::evidence::same_binding(g.store, subject, p))
-            .cloned()
-            .collect();
+        return crate::evidence::replacements(
+            g.store,
+            subject,
+            g.active.difference(previous),
+            g.historical_format,
+        );
     }
     let mut found = Pins::new();
     if matches!(kind, "part" | "bom") {
@@ -142,6 +143,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
         .cloned()
         .collect();
     let mut transition = true;
+    let mut added = Pins::new();
     for n in (1..rev).rev() {
         if missing.is_empty() {
             break;
@@ -163,7 +165,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
             selected = g.upstream(&base);
             (g, &selected)
         } else {
-            let Ok(index) = Graph::new(g.store, Some(&base)) else {
+            let Ok(index) = Graph::at_format(g.store, Some(&base), g.historical_format) else {
                 transition = false;
                 continue;
             };
@@ -181,6 +183,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
                     Previous {
                         selection: base.clone(),
                         subject: subject.into(),
+                        prompt: transition || !replacements.is_disjoint(&added),
                         replacements,
                     },
                 );
@@ -191,6 +194,9 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
                 let kind = text(g.spec(text(g.spec(p), "target")), "kind");
                 matches!(kind, "part" | "bom") || DESIGNS.contains(&kind)
             });
+            if !missing.is_empty() {
+                added = &g.active - active;
+            }
         }
         transition = false;
     }
@@ -217,9 +223,12 @@ pub(crate) fn approval_prompt(g: &Graph, pin: &str) -> Option<Value> {
                 .into_iter()
                 .map(|(p, _)| p.to_owned())
                 .collect();
-            let prior = previous(&selected, &visible);
+            let prior: Vec<_> = previous(&selected, &visible)
+                .into_iter()
+                .filter_map(|(pin, lead)| lead.prompt.then_some(pin))
+                .collect();
             (!prior.is_empty()).then(|| json!({
-                "code":"prior-questions","pin":pin,"challenges":prior.keys().collect::<Vec<_>>(),
+                "code":"prior-questions","pin":pin,"challenges":prior,
                 "next":["check","--config",pin],
                 "question":"Do any questions about earlier targets still apply to this selection?"
             }))
@@ -367,8 +376,13 @@ fn rejection(g: &Graph, config: &str, target: &str, result: &str, code: &str) ->
             let message = if matches!(text(g.spec(target), "kind"), "pcb" | "assembly")
                 && !g.inputs[test].contains(target)
             {
+                let design = if g.spec(target)["kind"] == "pcb" {
+                    "layout"
+                } else {
+                    "assembled unit"
+                };
                 format!(
-                    "This result does not cover the claim. To check integration, pin {target} in the test's uses and repeat the check on that design."
+                    "This result does not cover the claim. Check the actual {design}. Pin {target} in the test's uses and repeat the check. Adding the link alone is insufficient."
                 )
             } else {
                 "This result does not cover the claim. Compare the test inputs and subjects with the credited requirement.".into()

@@ -183,7 +183,9 @@ A non-passing test of selected work can contradict a pass from another method. F
 
 If you replace one subject of a joint test, the failure still applies to the remaining subjects and targets. This includes a test on drafts. If you split an assembly, the check follows its members that implement the tested requirement. An assembly can also own a requirement directly. A new assembly that retains its members and that requirement needs a repeat. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding.
 
-Keep IDs stable across revisions. If you renumber a design of the same kind with identical file paths, hashes and source selection, the gate still detects the failure. It cannot infer identity across a change to both the ID and the source. Check these changes during review.
+Keep IDs stable across revisions. If you renumber a design of the same kind with identical file paths, hashes and source selection, the gate still detects the failure. The failure follows the new ID through subsequent edits. This applies to test subjects and to designs that a test names directly. For example, a test of `carrier@1` fails. You save the same drawing as `tray@1` and edit it as `tray@2`. A different passing inspection on `tray@2` cannot clear the failure.
+
+The check can follow several renumberings through reviewed revisions. A draft between two unrelated designs cannot connect them. If you change both the ID and the source without a matching revision, the tool cannot infer identity. Check these changes during review.
 
 Investigate the discrepancy. Repeat the test against the current subjects and requirements. Keep the test ID and mode. Normally, use the same result ID and the current `base`. Review the new result. A passing draft or a pass on another design cannot clear the failure. If a local command failed, repeat it with `run`. To correct a command or change a directly bound check script, revise the test first and record the reason. Use the new test pin for the repeat.
 

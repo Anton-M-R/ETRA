@@ -5,7 +5,7 @@ use crate::graph::{Edges, Graph, Pins, revision, walk};
 use crate::model::{DESIGNS, OBLIGATIONS, same_test};
 use crate::store::Store;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 fn issue(code: &str, pin: &str, message: &str) -> Value {
     json!({"code":code,"pin":pin,"message":message})
@@ -51,14 +51,77 @@ fn procedure_change(store: &Store, failed: &str, later: &str) -> Option<&'static
     None
 }
 
-/// A new number for the same native files is not an independent design.
-/// Distinct objects in a shared parameter file can still be independent.
-pub(crate) fn same_binding(store: &Store, old: &str, new: &str) -> bool {
-    let hashes = &store.records[old]["hashes"];
-    hashes.as_object().is_some_and(|files| !files.is_empty())
-        && store.specs[old]["kind"] == store.specs[new]["kind"]
-        && store.specs[old]["read"] == store.specs[new]["read"]
-        && hashes == &store.records[new]["hashes"]
+/// Objects in a shared parameter file can have different source selections.
+fn binding<'a>(store: &'a Store, pin: &str) -> Option<(&'a Value, &'a Value, &'a Value)> {
+    let hashes = &store.records[pin]["hashes"];
+    let spec = &store.specs[pin];
+    (!hashes.as_object()?.is_empty()).then_some((&spec["kind"], &spec["read"], hashes))
+}
+
+/// Follow renumberings through identical bindings, then follow each ID
+/// forward to its selected revision. Never infer a pass from this path.
+pub(crate) fn replacements<'a>(
+    store: &Store,
+    old: &str,
+    candidates: impl Iterator<Item = &'a String>,
+    historical_format: Option<u64>,
+) -> Pins {
+    let Some(first) = binding(store, old) else {
+        return Pins::new();
+    };
+    if historical_format.is_some_and(|f| f < 16) {
+        return candidates
+            .filter(|p| binding(store, p) == Some(first))
+            .cloned()
+            .collect();
+    }
+    let id = |pin: &str| text(&store.specs[pin], "id");
+    let selected: BTreeMap<_, _> = candidates
+        .filter(|p| &store.specs[*p]["kind"] == first.0)
+        .map(|p| (id(p), p))
+        .collect();
+    if selected.is_empty() {
+        return Pins::new();
+    }
+    let mut aliases = HashMap::new();
+    for (pin, spec) in &store.specs {
+        if &spec["kind"] == first.0
+            && id(pin) != id(old)
+            && (selected.contains_key(id(pin)) || store.records[pin]["state"] == "reviewed")
+            && let Some(key) = binding(store, pin)
+        {
+            aliases
+                .entry(key)
+                .or_insert_with(Vec::new)
+                .push(pin.as_str());
+        }
+    }
+    let mut found = Pins::new();
+    let mut pending = vec![old];
+    let mut seen = BTreeSet::new();
+    while let Some(pin) = pending.pop() {
+        if !seen.insert(pin) {
+            continue;
+        }
+        if let Some(current) = selected.get(id(pin)) {
+            if revision(pin) <= revision(current) {
+                found.insert((*current).clone());
+            }
+            continue;
+        }
+        // A speculative edit of an unrelated draft cannot join two drawings.
+        if (pin == old || store.records[pin]["state"] == "reviewed")
+            && let Some(key) = binding(store, pin)
+            && let Some(matches) = aliases.remove(&key)
+        {
+            pending.extend(matches.into_iter().filter(|p| id(p) != id(pin)));
+        }
+        let next = format!("{}@{}", id(pin), revision(pin) + 1);
+        if let Some((next, _)) = store.specs.get_key_value(&next) {
+            pending.push(next);
+        }
+    }
+    found
 }
 
 /// Follow a disassembled unit to the first retained designs on each branch.
@@ -169,11 +232,7 @@ pub(crate) fn adverse(
         if by_id.contains_key(id(old)) {
             return active(old).into_iter().cloned().collect();
         }
-        design
-            .iter()
-            .filter(|p| same_binding(store, old, p))
-            .cloned()
-            .collect()
+        replacements(store, old, design.iter(), historical_format)
     };
     let purchased = |pin: &str| {
         store.specs[pin]["kind"] == "assembly"
@@ -193,7 +252,15 @@ pub(crate) fn adverse(
         }
         let targets: Pins = inputs[text(result, "test")]
             .iter()
-            .filter_map(|p| active(p).cloned())
+            .flat_map(|p| {
+                if historical_format.is_none_or(|f| f >= 16)
+                    && DESIGNS.contains(&text(&store.specs[p], "kind"))
+                {
+                    retained(p)
+                } else {
+                    active(p).into_iter().cloned().collect()
+                }
+            })
             .collect();
         if targets.is_empty() {
             continue;

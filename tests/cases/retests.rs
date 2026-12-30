@@ -204,6 +204,27 @@ fn renumbering_the_same_drawing_keeps_the_failure_but_a_separate_source_does_not
     p.ok(&["check"]);
     p.ok(&["check", "--config", "b"]);
     blocked(&p, "a@1", json!(["tray@1"]));
+
+    p.write("design/carrier.scad", "cube(8);");
+    p.revise("tray", json!({}));
+    select(&p, "c", json!(["tray@2"]));
+    p.commit("Reduce the thickness after renumbering");
+    p.ok(&["check", "--config", "b"]);
+    blocked(&p, "c@1", json!(["tray@2"]));
+
+    // Neither an unreviewed experiment nor a later trial of the separate
+    // design can transfer the failure to its earlier selection.
+    for (id, path) in [
+        ("tray", "design/slide.scad"),
+        ("slide", "design/carrier.scad"),
+    ] {
+        p.cli(
+            &["save", "-"],
+            Some(merge(p.edit(id), json!({"sources":[path]}))),
+            0,
+        );
+    }
+    p.ok(&["check", "--config", "b@1"]);
 }
 
 fn clarified() -> Project {
@@ -262,6 +283,48 @@ fn a_title_correction_keeps_both_failures_and_repeats_applicable() {
     assert_eq!(p.ok(&["verify", "fixed"]), release);
     p.revise("close", json!({"criterion":"Gap below 0.1 mm"}));
     assert!(codes(&p.fail(&["check", "--config", "a"], 1)).contains("outdated"));
+}
+
+#[test]
+fn a_check_on_the_drawing_itself_follows_successive_numbers_and_edits() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    p.save("size","test","Gauge the drawing",json!({
+        "uses":["carrier@1"],"mode":"inspection","method":"Check the width against the gauge","conditions":"Unloaded"
+    }));
+    p.write("reports/gauge.txt", "Too wide");
+    p.save(
+        "bench",
+        "evidence",
+        "Check the width",
+        json!({
+            "test":"size@1","subjects":["carrier@1"],"outcome":"fail","observed":"Too wide",
+            "conditions":"Unloaded","sources":["reports/gauge.txt"]
+        }),
+    );
+    let drawing = "design/carrier.scad";
+    for (id, width) in [("tray", 9), ("sled", 8)] {
+        p.save(
+            id,
+            "mechanical",
+            id,
+            json!({"uses":["close@1"],"sources":[drawing]}),
+        );
+        p.write(drawing, format!("cube({width});"));
+        p.revise(id, json!({}));
+    }
+    select(&p, "a", json!(["sled@2"]));
+    let held = p.fail(&["check", "--config", "a"], 1);
+    assert_eq!(conflict(&held)["targets"], json!(["sled@2"]));
+    assert_eq!(conflict(&held)["subjects"], json!(["sled@2"]));
+    p.revise("size", json!({"uses":["sled@2"]}));
+    p.write("reports/gauge.txt", "Fits");
+    p.revise(
+        "bench",
+        json!({"test":"size@2","subjects":["sled@2"],"outcome":"pass","observed":"Fits"}),
+    );
+    let checked = p.ok(&["check", "--config", "a"]);
+    assert_eq!(checked["retests"][0]["repeat"], "bench@2");
 }
 
 #[test]

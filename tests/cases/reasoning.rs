@@ -887,6 +887,7 @@ fn a_schematic_calculation_needs_an_explicit_board_check_to_answer_for_the_layou
     assert_eq!(cause["code"], "support-unrelated");
     assert_eq!(cause["next"], json!(["show", "ratio@1"]));
     assert!(cause["message"].as_str().unwrap().contains("board@1"));
+    assert!(cause["message"].as_str().unwrap().contains("layout"));
     assert_eq!(p.ok(&args), preview);
     let gate = p.fail(&["check", "--config", "kit"], 1);
     assert_eq!(gate["diagnostics"][0]["causes"][0], *cause);
@@ -1129,6 +1130,22 @@ fn a_new_design_id_on_the_same_source_carries_a_review_lead_without_inheriting_c
             .iter()
             .any(|r| r["pin"] == "load-case@1" && r["possible_replacements"] == json!(["beam@1"]))
     );
+
+    // Keep the link visible, but do not prompt again for an unchanged candidate.
+    let title = merge(p.edit("job"), json!({"title":"Cabinet camera"}));
+    p.cli(&["save", "-"], Some(title), 0);
+    let preview = |pin: &str| p.ok(&["approve", pin, "--reviewed-by", "Lab", "--dry-run"]);
+    assert!(!has_prompt(&preview("job@4"), "prior-questions", "job@4"));
+    p.write("design/bridge.txt", "Span of 170 mm. Alloy Q.");
+    p.revise("beam", json!({}));
+    p.revise("stamp", json!({"subjects":["beam@2"]}));
+    p.revise("list",json!({"uses":["beam@2"],"lines":[{"item":"rail@1","slot":"cross","role":"Hold the camera","design":"beam@2"}]}));
+    let edit = merge(
+        p.edit("job"),
+        json!({"roots":["list@3"],"evidence":["stamp@4"]}),
+    );
+    p.cli(&["save", "-"], Some(edit), 0);
+    assert!(has_prompt(&preview("job@5"), "prior-questions", "job@5"));
 }
 
 #[test]

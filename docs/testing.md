@@ -59,6 +59,8 @@ The [format 11 fixture](../tests/fixtures/format-11.json) has a title clarificat
 
 The [format 14 fixture](../tests/fixtures/format-14.json) changes a device ID while keeping the same source. The original manifest omits an earlier question. The test reproduces it and checks the link to the question in two new releases.
 
+The [format 15 fixture](../tests/fixtures/format-15.json) edits the source after the ID change. The original release missed a failed inspection. The test recovers that release with a blocking finding. A new release records the linked repeat and preserves the earlier question.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.
