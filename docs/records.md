@@ -203,6 +203,8 @@ If you change a design ID, you can name its predecessor. For example, put `"repl
 
 Keep `replaces` through the first review. If you remove it between drafts, the check can lose the connection. A kit can retain the original part alongside a replacement for a later trial. A failure of that trial follows the replacement. Reissuing only the unchanged original under a new number leaves the later trial separate.
 
+Check which revision you name. For example, a reviewed `beam@2` fails a test. A new drawing names `beam@1` as its predecessor and passes a different inspection. The configuration check can miss the failure on `beam@2`. Run `engtrace check` on the working register as well. Inspect the intervening trials. If the drawing continues `beam@2`, name that exact predecessor and repeat the test.
+
 If a failed prototype became a standard model and then a compact model, a kit that includes both models needs a repeat that covers both. An unrelated pass on the compact model cannot close the earlier failure.
 
 An unchanged reissue can keep the earlier selection separate from a later failed draft. Name the reviewed predecessor with `replaces`. Keep the same source bindings and `uses` pins. The check considers each model in the selection. If a changed model names that predecessor, repeat the relevant failed trial on the changed model. A member of a failed prototype can also require a repeat when supplied as a spare. Check all the subjects of a joint trial.

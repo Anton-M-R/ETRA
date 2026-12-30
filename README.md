@@ -6,7 +6,7 @@ In the example reader, the cover and carrier share a mounting interface. Repeat 
 
 `engtrace` is a local CLI for engineers and coding agents. It follows the links you record between design files, requirements, decisions and test results. Commit the JSON files in `.engtrace/` with your design in Git. Explore the evidence in an [offline report](docs/report.md).
 
-[Build](#build-from-source) · [Try the reader](#try-a-complete-project) · [Agent task](#give-an-agent-a-task)
+[Install](#install) · [Build](#build-from-source) · [Try the reader](#try-a-complete-project) · [Agent task](#give-an-agent-a-task)
 
 <p>
   <picture>
@@ -17,6 +17,10 @@ In the example reader, the cover and carrier share a mounting interface. Repeat 
 </p>
 
 The cover needs at least **0.10 mm of radial clearance** on each post. At the worst tolerance limits, a 3.4 mm hole leaves only 0.07 mm. A 3.5 mm hole passes with 0.12 mm. [Reproduce both trials](docs/fit-change.md).
+
+## Install
+
+Download [Engineering Trace v1.0.0](https://github.com/Anton-M-R/engineering-trace/releases/tag/v1.0.0) for macOS or Linux on Arm64 or x86-64. Follow the [installation guide](docs/install.md) to check the system requirements, verify the archive against `SHA256SUMS` and put `engtrace` on your `PATH`. Each archive includes the examples below.
 
 ## Build from source
 
@@ -30,7 +34,7 @@ export PATH="$PWD/target/release:$PATH" &&
 engtrace --version
 ```
 
-If [GitHub Releases](https://github.com/Anton-M-R/engineering-trace/releases) lists an archive for your system, follow the [installation guide](docs/install.md) to verify the binary. You can also [install a specific source revision](docs/install.md#install-from-source).
+You can also [install a specific source revision](docs/install.md#install-from-source).
 
 ## Try a complete project
 

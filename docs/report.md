@@ -36,6 +36,8 @@ Check **Critical omissions** and **Export reminders** even when the trace check 
 
 **BOM** shows installed quantities along each path. Open a branch to see its children. Each subtotal includes the parent quantities. Costs stay in the quoted currencies. Missing prices leave partial totals. Alternative parts stay out of the totals.
 
+A partial purchase total can be zero when every part still needed lacks a price. Check **Missing prices** in the report or `unpriced` in the CLI result. Get the missing quotes before using the total.
+
 Select a position to inspect its purpose, nets, limits and evidence. Select a part to see its placements. The detail panel focuses on results for the linked design and the assemblies that contain it. Use **All subjects** or select the requirement to see results for other designs. For a shared role such as a fastener, the inherited evidence applies to the assembly.
 
 Use `--stock PIN` to apply a stock observation. Read its origin beside the totals. Confirm that this count applies to this order. A note that reserves stock for service cannot prevent its use in an estimate. Open the count to see the relevant items. Follow each alternative to its offer and the paths where it could be used. An alternative needs separate review before substitution.
