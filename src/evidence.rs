@@ -5,7 +5,7 @@ use crate::graph::{Edges, Graph, Pins, revision, walk};
 use crate::model::{DESIGNS, OBLIGATIONS, same_test};
 use crate::store::Store;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 fn issue(code: &str, pin: &str, message: &str) -> Value {
     json!({"code":code,"pin":pin,"message":message})
@@ -49,79 +49,6 @@ fn procedure_change(store: &Store, failed: &str, later: &str) -> Option<&'static
         }
     }
     None
-}
-
-/// Objects in a shared parameter file can have different source selections.
-fn binding<'a>(store: &'a Store, pin: &str) -> Option<(&'a Value, &'a Value, &'a Value)> {
-    let hashes = &store.records[pin]["hashes"];
-    let spec = &store.specs[pin];
-    (!hashes.as_object()?.is_empty()).then_some((&spec["kind"], &spec["read"], hashes))
-}
-
-/// Follow renumberings through identical bindings, then follow each ID
-/// forward to its selected revision. Never infer a pass from this path.
-pub(crate) fn replacements<'a>(
-    store: &Store,
-    old: &str,
-    candidates: impl Iterator<Item = &'a String>,
-    historical_format: Option<u64>,
-) -> Pins {
-    let Some(first) = binding(store, old) else {
-        return Pins::new();
-    };
-    if historical_format.is_some_and(|f| f < 16) {
-        return candidates
-            .filter(|p| binding(store, p) == Some(first))
-            .cloned()
-            .collect();
-    }
-    let id = |pin: &str| text(&store.specs[pin], "id");
-    let selected: BTreeMap<_, _> = candidates
-        .filter(|p| &store.specs[*p]["kind"] == first.0)
-        .map(|p| (id(p), p))
-        .collect();
-    if selected.is_empty() {
-        return Pins::new();
-    }
-    let mut aliases = HashMap::new();
-    for (pin, spec) in &store.specs {
-        if &spec["kind"] == first.0
-            && id(pin) != id(old)
-            && (selected.contains_key(id(pin)) || store.records[pin]["state"] == "reviewed")
-            && let Some(key) = binding(store, pin)
-        {
-            aliases
-                .entry(key)
-                .or_insert_with(Vec::new)
-                .push(pin.as_str());
-        }
-    }
-    let mut found = Pins::new();
-    let mut pending = vec![old];
-    let mut seen = BTreeSet::new();
-    while let Some(pin) = pending.pop() {
-        if !seen.insert(pin) {
-            continue;
-        }
-        if let Some(current) = selected.get(id(pin)) {
-            if revision(pin) <= revision(current) {
-                found.insert((*current).clone());
-            }
-            continue;
-        }
-        // A speculative edit of an unrelated draft cannot join two drawings.
-        if (pin == old || store.records[pin]["state"] == "reviewed")
-            && let Some(key) = binding(store, pin)
-            && let Some(matches) = aliases.remove(&key)
-        {
-            pending.extend(matches.into_iter().filter(|p| id(p) != id(pin)));
-        }
-        let next = format!("{}@{}", id(pin), revision(pin) + 1);
-        if let Some((next, _)) = store.specs.get_key_value(&next) {
-            pending.push(next);
-        }
-    }
-    found
 }
 
 /// Follow a disassembled unit to the first retained designs on each branch.
@@ -228,11 +155,12 @@ pub(crate) fn adverse(
                 || store.before_clarifications(p) == store.before_clarifications(pin)
         })
     };
+    let renumbers = crate::renumber::Renumberings::new(store, historical_format);
     let retained = |old: &str| -> Pins {
         if by_id.contains_key(id(old)) {
             return active(old).into_iter().cloned().collect();
         }
-        replacements(store, old, design.iter(), historical_format)
+        renumbers.replacements(old, design.iter())
     };
     let purchased = |pin: &str| {
         store.specs[pin]["kind"] == "assembly"
@@ -411,6 +339,9 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         }
     }
     let evidence: BTreeSet<_> = names(selected, "evidence").collect();
+    // Assess each repeat against its own inputs before withholding credit
+    // for other unresolved failures. The result IDs cannot decide freshness.
+    let mut disputed = Pins::new();
     for Adverse {
         pin,
         targets,
@@ -444,8 +375,9 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
             "test":test, "targets":targets, "subjects":subjects,"rejected_retests":attempts,
             "message":format!("Use the same test ID as {test} in {mode} mode. Revise it for changed inputs or commands. Check the current targets and subjects. Review the pass under result ID {id} or select evidence that explicitly retests {pin}.")
         }));
-        review.extend(conflicting.into_iter().map(String::from));
+        disputed.extend(conflicting.into_iter().map(String::from));
     }
+    review.extend(disputed);
 }
 
 /// Stop at the first implementation on each branch. A container downstream

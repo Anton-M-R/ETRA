@@ -61,6 +61,8 @@ The [format 14 fixture](../tests/fixtures/format-14.json) changes a device ID wh
 
 The [format 15 fixture](../tests/fixtures/format-15.json) edits the source after the ID change. The original release missed a failed inspection. The test recovers that release with a blocking finding. A new release records the linked repeat and preserves the earlier question.
 
+The [format 16 fixture](../tests/fixtures/format-16.json) edits the source in a draft before the ID change. It exercises the same recovery in the reverse order. Separate controls cover an abandoned draft, nested parts from one generator and a bill with variant lines.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.

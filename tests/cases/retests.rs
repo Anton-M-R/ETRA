@@ -75,6 +75,43 @@ fn blocked(p: &Project, config: &str, subjects: Value) {
 }
 
 #[test]
+fn an_unresolved_failure_does_not_make_another_repeat_stale() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    for id in ["first", "second"] {
+        result(&p, id, json!(["carrier@1"]), "fail");
+    }
+    select(&p, "a", json!(["carrier@1"]));
+    p.revise("a-gap", json!({"retests":["second@1"]}));
+    p.revise("a", json!({"evidence":["a-gap@2"]}));
+    let held = p.fail(&["check", "--config", "a"], 1);
+    let conflicts: Vec<_> = held["diagnostics"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|row| row["code"] == "conflicting-evidence")
+        .map(|row| &row["pin"])
+        .collect();
+    assert_eq!(conflicts, ["first@1"]);
+    assert_eq!(conflict(&held)["conflicts"], json!(["a-gap@2"]));
+    assert!(
+        held["data"]["matrix"][0]["passes"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    p.revise("a-gap", json!({"retests":["first@1","second@1"]}));
+    p.revise("a", json!({"evidence":["a-gap@3"]}));
+    assert_eq!(
+        p.ok(&["check", "--config", "a"])["retests"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
 fn separate_repeats_keep_both_variants_qualified() {
     let p = fixture();
     p.ok(&[
@@ -286,6 +323,114 @@ fn a_title_correction_keeps_both_failures_and_repeats_applicable() {
 }
 
 #[test]
+fn two_members_of_one_assembly_are_distinct_even_with_one_generator() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    p.save(
+        "face",
+        "mechanical",
+        "Front face",
+        json!({
+            "uses":["close@1"],"sources":["design/carrier.scad"]
+        }),
+    );
+    p.save(
+        "skin",
+        "assembly",
+        "Outer panel",
+        json!({"uses":["face@1"]}),
+    );
+    p.save("base", "assembly", "Backing", json!({"uses":["carrier@1"]}));
+    p.save(
+        "door",
+        "assembly",
+        "Complete door",
+        json!({"uses":["skin@1","base@1"]}),
+    );
+    select(&p, "pair", json!(["door@1"]));
+    result(&p, "bench", json!(["face@1"]), "fail");
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "pair"], 1))["subjects"],
+        json!(["face@1"])
+    );
+    select(&p, "open", json!(["carrier@1"]));
+    p.ok(&["check", "--config", "open"]);
+    p.write("design/carrier.scad", "cube(11);");
+    p.revise("carrier", json!({}));
+    select(&p, "large", json!(["carrier@2"]));
+    p.commit("Use the carrier without the front face");
+    let manifest = p.ok(&["release", "carrier", "large@1"]);
+    assert_eq!(manifest["retests"], json!([]));
+    assert_eq!(p.ok(&["verify", "carrier"]), manifest);
+}
+
+#[test]
+fn two_fabricated_lines_establish_distinct_roles_only_when_selected_together() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    p.save(
+        "face",
+        "mechanical",
+        "Front face",
+        json!({
+            "uses":["close@1"],"sources":["design/carrier.scad"]
+        }),
+    );
+    p.save(
+        "sheet",
+        "part",
+        "Door stock",
+        json!({"origin":"Store","sku":"AL"}),
+    );
+    p.save("panels","bom","Cut list",json!({"uses":["close@1"],"variants":["open","closed"],"lines":[
+        {"slot":"front","item":"sheet@1","design":"face@1","role":"Close the door","variants":["closed"]},
+        {"slot":"back","item":"sheet@1","design":"carrier@1","role":"Hold the panel"}
+    ]}));
+    p.save(
+        "order",
+        "configuration",
+        "Back only",
+        json!({"roots":["panels@1"],"variant":"open"}),
+    );
+    result(&p, "bench", json!(["face@1"]), "fail");
+    select(&p, "trial", json!(["carrier@1"]));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "trial"], 1))["subjects"],
+        json!(["carrier@1"])
+    );
+    let mut list = p.edit("panels");
+    list.as_object_mut().unwrap().remove("variants");
+    list["lines"][0].as_object_mut().unwrap().remove("variants");
+    p.cli(&["save", "-"], Some(list), 0);
+    p.save(
+        "both",
+        "configuration",
+        "Both pieces",
+        json!({"roots":["panels@2"]}),
+    );
+    // Reviewing the configuration cannot promote its draft bill.
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "trial"], 1))["pin"],
+        "bench@1"
+    );
+    p.ok(&["approve", "panels@2", "--reviewed-by", "tester"]);
+    p.ok(&["check", "--config", "trial"]);
+}
+
+#[test]
+fn trying_another_design_in_a_draft_does_not_make_it_an_ancestor() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    result(&p, "bench", json!(["carrier@1"]), "fail");
+    let trial = merge(p.edit("cover"), json!({"sources":["design/carrier.scad"]}));
+    p.cli(&["save", "-"], Some(trial), 0);
+    p.write("design/cover.scad", "cube(9);");
+    p.revise("cover", json!({"sources":["design/cover.scad"]}));
+    select(&p, "own", json!(["cover@3"]));
+    p.ok(&["check", "--config", "own"]);
+}
+
+#[test]
 fn a_check_on_the_drawing_itself_follows_successive_numbers_and_edits() {
     let p = fixture();
     p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
@@ -304,7 +449,7 @@ fn a_check_on_the_drawing_itself_follows_successive_numbers_and_edits() {
     );
     let drawing = "design/carrier.scad";
     for (id, width) in [("tray", 9), ("sled", 8)] {
-        p.save(
+        p.draft(
             id,
             "mechanical",
             id,

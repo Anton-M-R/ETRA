@@ -15,6 +15,7 @@ pub mod kicad;
 pub mod materials;
 pub mod model;
 mod reasoning;
+mod renumber;
 pub mod repin;
 pub mod report;
 pub mod repository;

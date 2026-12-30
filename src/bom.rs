@@ -36,7 +36,7 @@ fn overflow() -> Error {
 }
 
 /// A BOM without declared variants fits any selection.
-fn offers(spec: &Value, variant: Option<&str>) -> bool {
+pub(crate) fn offers(spec: &Value, variant: Option<&str>) -> bool {
     items(spec, "variants").is_empty() || names(spec, "variants").any(|name| Some(name) == variant)
 }
 

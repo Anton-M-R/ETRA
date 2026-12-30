@@ -45,7 +45,7 @@ An array can only create drafts. A validation error writes none. Publication wri
 
 An `unchanged` error means the design and inputs match the current revision. Keep its pin. Omitting `--reviewed-by` does not reopen a reviewed design input as a draft. For an intentional reissue, describe the change in `reason`. You can return a configuration to draft for review. You can also repeat a test, stock count or build observation even when the result is the same.
 
-For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` to append drafts. Only the named consumers change. See [the fit example](fit-change.md) for a failed trial and a repeat.
+For a group of consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` to append drafts. Only the named consumers change. Inspect the copied `reason` and other text before approval. Revise any explanation that no longer applies. See [the fit example](fit-change.md) for a failed trial and a repeat.
 
 An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digits, hyphens or underscores. Links require exact pins such as `carrier@1`. A bare ID in an ordinary read means the latest revision, which may be a draft. Under `--config` it means the unique selected revision. `show` returns a saved record. `history` returns all revisions. `diff` compares two pins of one ID.
 
@@ -185,7 +185,11 @@ If you replace one subject of a joint test, the failure still applies to the rem
 
 Keep IDs stable across revisions. If you renumber a design of the same kind with identical file paths, hashes and source selection, the gate still detects the failure. The failure follows the new ID through subsequent edits. This applies to test subjects and to designs that a test names directly. For example, a test of `carrier@1` fails. You save the same drawing as `tray@1` and edit it as `tray@2`. A different passing inspection on `tray@2` cannot clear the failure.
 
-The check can follow several renumberings through reviewed revisions. A draft between two unrelated designs cannot connect them. If you change both the ID and the source without a matching revision, the tool cannot infer identity. Check these changes during review.
+The check can follow several renumberings. An edit can come before or after a number change. A draft can connect two identical copies if its file paths and `read` settings also occur on a reviewed revision of that ID, the failed or questioned pin, or the selected pin. For example, reducing the span in a draft before renumbering the beam leaves the test failure open. Trying another drawing in a draft and returning to the original file does not link the two products.
+
+One generator can produce independent designs. If a reviewed assembly or configuration includes both the cover and carrier, a failed cover inspection does not move to the carrier when you remove the cover. The tool follows reviewed members through nested assemblies and selected bill lines. Alternatives, inactive variants and draft bills cannot establish separate roles.
+
+These inferences have limits. Without a recorded joint use, two independent roles with identical bindings can look like one renamed design. If both the ID and source change without a matching revision, a renamed design can look independent. Check the history and the actual members during review.
 
 Investigate the discrepancy. Repeat the test against the current subjects and requirements. Keep the test ID and mode. Normally, use the same result ID and the current `base`. Review the new result. A passing draft or a pass on another design cannot clear the failure. If a local command failed, repeat it with `run`. To correct a command or change a directly bound check script, revise the test first and record the reason. Use the new test pin for the repeat.
 
@@ -200,7 +204,7 @@ If a repeat does not clear a finding, inspect `rejected_retests`. Each candidate
 
 Use a distinct result ID for each procedure and variant. If two variants share a failed result, repeat the test separately on each variant. Give each repeat its own ID and link the exact failed result. Pass `--retest bench@1` to `run` or include `"retests":["bench@1"]` in a report. Repeat the flag for multiple failures. Select the reviewed repeat in that configuration's `evidence`. Use the same method to separate procedures that shared a result ID.
 
-The link preserves the earlier digest without making the failed input part of the current design. The same test, subject and target checks still apply. If the unused failure remains a working head, retire it after review.
+The link preserves the earlier digest without making the failed input part of the current design. The same test, subject and target checks still apply. If the unused failure remains a working head, retire it after review. Retirement alone cannot clear a failed trial, including a draft. If two failures affect the same requirement, resolve both before relying on the pass.
 
 The graph shows a `retest` link when the configuration depends on a corrective report outside its evidence list. Read `data.retests` in the configuration check or release for the exact failures and accepted repeats. In `review` and `context`, each accepted repeat lists the failures it addresses in `retests`.
 

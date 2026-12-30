@@ -94,15 +94,16 @@ pub(crate) struct Previous {
 
 /// A shared binding or a matching slot can direct a reviewer to the
 /// question. Neither establishes the identity of the replacement.
-fn replacements(g: &Graph, old: &Graph, previous: &Pins, subject: &str) -> Pins {
+fn replacements(
+    g: &Graph,
+    old: &Graph,
+    previous: &Pins,
+    subject: &str,
+    renumbers: &crate::renumber::Renumberings,
+) -> Pins {
     let kind = text(old.spec(subject), "kind");
     if DESIGNS.contains(&kind) {
-        return crate::evidence::replacements(
-            g.store,
-            subject,
-            g.active.difference(previous),
-            g.historical_format,
-        );
+        return renumbers.replacements(subject, g.active.difference(previous));
     }
     let mut found = Pins::new();
     if matches!(kind, "part" | "bom") {
@@ -144,6 +145,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
         .collect();
     let mut transition = true;
     let mut added = Pins::new();
+    let renumbers = crate::renumber::Renumberings::new(g.store, g.historical_format);
     for n in (1..rev).rev() {
         if missing.is_empty() {
             break;
@@ -176,7 +178,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
             if !missing.remove(pin) {
                 continue;
             }
-            let replacements = replacements(g, old, active, subject);
+            let replacements = replacements(g, old, active, subject, &renumbers);
             if transition || !replacements.is_empty() {
                 prior.insert(
                     pin.into(),
