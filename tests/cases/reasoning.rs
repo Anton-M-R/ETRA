@@ -1025,6 +1025,11 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     p.revise("list",json!({"lines":[{"item":"spare@1","slot":"cross","role":"Hold the camera","design":"bridge@1"}]}));
     let trial = merge(p.edit("job"), json!({"roots":["list@2"]}));
     p.cli(&["save", "-"], Some(trial), 0);
+    let preview = p.ok(&["approve", "job@2", "--reviewed-by", "Lab", "--dry-run"]);
+    assert!(has_prompt(&preview, "prior-questions", "job@2"));
+    let prompt = &preview["prompts"][0];
+    assert_eq!(prompt["challenges"], json!(["load-case@1"]));
+    assert_eq!(prompt["next"], json!(["check", "--config", "job@2"]));
     p.revise("job", json!({"title":"Cabinet camera"}));
     let gate = p.ok(&["check", "--config", "job"]);
     let row = objection(&gate, "load-case@1");
@@ -1071,8 +1076,11 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     p.commit("Use the alternate purchase");
     let manifest = p.ok(&["release", "spare", "job@3"]);
     assert!(manifest.get("challenges").is_none());
-    // Changing the unrelated title again must not keep reporting a replacement.
+    // The slot and possible replacement remain the same after a title edit.
     p.revise("job", json!({"title":"Cabinet camera with spare"}));
+    assert_eq!(objection(&p.ok(&["review", "job"]), "load-case@1"), row);
+    p.revise("list",json!({"lines":[{"item":"spare@1","slot":"frame","role":"Hold the camera","design":"bridge@1"}]}));
+    p.revise("job", json!({"roots":["list@3"]}));
     assert_eq!(p.ok(&["review", "job"])["challenges"], json!([]));
     assert_eq!(p.ok(&["verify", "spare"]), manifest);
 }
@@ -1101,6 +1109,26 @@ fn a_new_design_id_on_the_same_source_carries_a_review_lead_without_inheriting_c
     assert_eq!(prior["possible_replacements"], json!(["beam@1"]));
     assert_eq!(prior["previous_target"], "bridge@1");
     assert!(prior.get("applied_support").is_none());
+    // A later review of another input must not bury the drawing match.
+    p.revise(
+        "stamp",
+        json!({"observed":"Identified the stamping on the beam"}),
+    );
+    p.revise("job", json!({"evidence":["stamp@3"]}));
+    let later = p.ok(&["context", "beam", "--config", "job"]);
+    assert_eq!(objection(&later, "load-case@1"), prior);
+    assert_eq!(
+        p.ok(&["find", "load-case", "--config", "job"])["matches"][0]["previous_selection"],
+        json!(["job@1"])
+    );
+    let work = p.ok(&["work", "--config", "job"]);
+    assert!(
+        work["questions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["pin"] == "load-case@1" && r["possible_replacements"] == json!(["beam@1"]))
+    );
 }
 
 #[test]

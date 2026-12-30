@@ -165,7 +165,7 @@ fn silent_native_exclusions_are_preserved_in_history_and_reviewed_for_new_bills(
     );
     p.commit("Explain the absent critical role");
     let current = p.ok(&["release", "documented", "kit@2"]);
-    assert_eq!(current["format"], 14);
+    assert_eq!(current["format"], 15);
     assert_eq!(current["project_path"], ".");
     assert_eq!(current["retests"], json!([]));
     let bill = &current["bom"];
@@ -233,7 +233,7 @@ fn an_earlier_writer_could_leave_a_valid_repeat_out_of_the_frozen_records() {
     p.write(".engtrace/releases/resolved.json", release.to_string());
 
     let current = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(current["format"], 14);
+    assert_eq!(current["format"], 15);
     assert!(current["records"]["probe@2"].is_string());
     let failed = p.ok(&["show", "probe@1"]);
     assert_eq!(
@@ -377,7 +377,7 @@ fn a_derived_constraint_does_not_make_an_interface_an_implementation() {
     );
     p.commit("Check the reading on a sensor");
     let corrected = p.ok(&["release", "tested", "unit@2"]);
-    assert_eq!(corrected["format"], 14);
+    assert_eq!(corrected["format"], 15);
     assert_eq!(p.ok(&["verify", "tested"]), corrected);
     assert_eq!(p.fail(&["verify", "original"], 1)["data"], *release);
 }
@@ -452,7 +452,7 @@ fn coupling_declared_once_is_visible_from_either_leg_without_rewriting_a_bill() 
     }
 
     let updated = p.ok(&["release", "both", "kit@1"]);
-    assert_eq!(updated["format"], 14);
+    assert_eq!(updated["format"], 15);
     assert_eq!(
         updated["bom"]["lines"][1]["details"]["coupled"],
         json!(["R1"])
@@ -558,7 +558,7 @@ fn a_new_assembly_number_on_the_same_purchase_does_not_clear_a_failure() {
     );
     assert_eq!(p.ok(&["verify", "linked"]), old["linked"]);
     let next = p.ok(&["release", "new", "checked@1"]);
-    assert_eq!(next["format"], 14);
+    assert_eq!(next["format"], 15);
     assert_eq!(next["retests"][0]["repeat"], "repeat@1");
     assert_eq!(p.ok(&["verify", "new"]), next);
     let brief = p.ok(&["context", "lead2", "--config", "checked@1"]);
@@ -662,10 +662,37 @@ fn an_objection_to_a_clarification_is_visible_on_the_earlier_requirement() {
     p.revise("color",json!({"answer":"Only the indicator color is in this inspection. State identification has a separate test.","support":["seen@1"]}));
     p.commit("Answer the question on the clarification");
     let new = p.ok(&["release", "updated", "kit@1"]);
-    assert_eq!(new["format"], 14);
+    assert_eq!(new["format"], 15);
     assert_eq!(new["challenges"]["color@2"]["target"], "signal@2");
     assert_eq!(p.ok(&["verify", "updated"]), new);
     assert_eq!(p.fail(&["verify", "old"], 1)["data"], *release);
+}
+
+#[test]
+fn releases_keep_leads_to_earlier_objections_apart_from_credited_answers() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-14.json")).unwrap();
+    let release = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), release["commit"]);
+    p.write(".engtrace/releases/old.json", release.to_string());
+    assert_eq!(p.ok(&["verify", "old"]), *release);
+    let current = p.ok(&["release", "replacement", "kit@2"]);
+    assert_eq!(
+        current["previous_questions"]["glare@1"],
+        json!({
+            "digest":p.ok(&["show","glare@1"])["digest"],
+            "previous_selection":"kit@1","previous_target":"led@1","possible_replacements":["beacon@1"]
+        })
+    );
+    assert!(current.get("challenges").is_none());
+    assert_eq!(current["format"], 15);
+    p.revise("kit", json!({"reason":"Clarify the operating mode"}));
+    p.commit("Add an explanation");
+    let later = p.ok(&["release", "later", "kit@3"]);
+    assert_eq!(later["previous_questions"], current["previous_questions"]);
+    assert_eq!(p.ok(&["verify", "old"]), *release);
+    assert_eq!(p.ok(&["verify", "replacement"]), current);
+    assert_eq!(p.ok(&["verify", "later"]), later);
 }
 
 #[test]
@@ -695,7 +722,7 @@ fn neither_a_buzzer_nor_an_enclosure_check_on_the_unit_can_answer_for_the_lamp()
         p.revise("glare",json!({"answer":"Only claim visibility in shade as observed with the lamp on.","support":["seen@1"]}));
         p.commit("Cite the lamp observation");
         let new = p.ok(&["release", "lamp", "kit@1"]);
-        assert_eq!(new["format"], 14);
+        assert_eq!(new["format"], 15);
         assert_eq!(new["challenges"]["glare@2"]["support"], json!(["seen@1"]));
         assert_eq!(p.ok(&["verify", "lamp"]), new);
         assert_eq!(p.fail(&["verify", "old"], 1)["data"], *release);

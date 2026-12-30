@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub const FORMAT: u64 = 14;
+pub const FORMAT: u64 = 15;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -104,6 +104,17 @@ fn manifest(
         let record = &store.records[pin];
         body["challenges"][pin] = json!({"digest":record["digest"],"reviewer":record["reviewer"],
             "approvals":record["approvals"],"target":row["target"],"support":row["applied_support"]});
+    }
+    if format >= 15 {
+        for row in items(report, "challenges")
+            .iter()
+            .filter(|r| r["status"] == "previous-selection")
+        {
+            let pin = text(row, "pin");
+            body["previous_questions"][pin] = json!({"digest":store.records[pin]["digest"],
+                "previous_selection":row["previous_selection"],"previous_target":row["previous_target"],
+                "possible_replacements":row["possible_replacements"]});
+        }
     }
     Ok(seal(body))
 }
@@ -221,11 +232,11 @@ pub fn release(
     let mut paths = files(store, &tree, &pins);
     paths.extend(tree.register().map(String::from));
     paths.insert(POLICY.into());
-    let answers = items(&report, "challenges")
+    let questions = items(&report, "challenges")
         .iter()
-        .filter(|r| r["status"] == "resolved")
+        .filter(|r| r["status"] == "resolved" || r["status"] == "previous-selection")
         .map(|r| text(r, "pin"));
-    for pin in pins.iter().map(String::as_str).chain(answers) {
+    for pin in pins.iter().map(String::as_str).chain(questions) {
         paths.insert(file_for(pin)?);
         if let Some(events) = store.records[pin]["approvals"].as_object() {
             paths.extend(events.keys().map(|id| review_path(id)));

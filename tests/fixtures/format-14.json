@@ -1,0 +1,233 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "lamp"
+    },
+    ".engtrace/records/beacon/000000001.json": {
+      "digest": "b52634510fe7a00443d4e0678417ec3dc09eef55b8e42caced79ec9014b669bc",
+      "hashes": {
+        "design/lamp.c": "e204ecda402152b15398d113f3c1becd2ff8be3e447f4edac95d91298d147fe9"
+      },
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "beacon@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "beacon",
+        "kind": "software",
+        "sources": [
+          "design/lamp.c"
+        ],
+        "title": "Run the indicator",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/glare/000000001.json": {
+      "digest": "3d44436997a688ad9a5dc9cb373a988891bdd3604b9d7cd7e5a7d78a422cd1bf",
+      "hashes": {},
+      "inputs": {
+        "led@1": "ded243633f17f5d4deab8d8e737dd40f7b84db7c0f9ccb1d8ad4ac129f9ef828"
+      },
+      "pin": "glare@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "glare",
+        "kind": "challenge",
+        "target": "led@1",
+        "title": "Does the operator see the light in daylight?"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "c890ed8714a33aefe83f57209e615472adeed0fe0168af660859686e3aaa3c90",
+      "hashes": {},
+      "inputs": {
+        "led@1": "ded243633f17f5d4deab8d8e737dd40f7b84db7c0f9ccb1d8ad4ac129f9ef828"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "led@1"
+        ],
+        "title": "Indicator"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000002.json": {
+      "digest": "17343bc7b68f0a861f2d7d868f9e96758a05d91feb5b8eacf0f75bbddb74243e",
+      "hashes": {},
+      "inputs": {
+        "beacon@1": "b52634510fe7a00443d4e0678417ec3dc09eef55b8e42caced79ec9014b669bc",
+        "seen@1": "0424ad43f47502ae0abca38461a1cc204e1ce9d4cd3e7ffc102432f7d53a74b1"
+      },
+      "pin": "kit@2",
+      "previous": "c890ed8714a33aefe83f57209e615472adeed0fe0168af660859686e3aaa3c90",
+      "reviewer": "lab",
+      "spec": {
+        "evidence": [
+          "seen@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "beacon@1"
+        ],
+        "title": "Indicator"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/led/000000001.json": {
+      "digest": "ded243633f17f5d4deab8d8e737dd40f7b84db7c0f9ccb1d8ad4ac129f9ef828",
+      "hashes": {
+        "design/lamp.c": "e204ecda402152b15398d113f3c1becd2ff8be3e447f4edac95d91298d147fe9"
+      },
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "led@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "led",
+        "kind": "software",
+        "sources": [
+          "design/lamp.c"
+        ],
+        "title": "Run the light",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/observe/000000001.json": {
+      "digest": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+      "hashes": {},
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "observe@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "observe",
+        "kind": "test",
+        "method": "Check the color",
+        "mode": "inspection",
+        "title": "Inspect the light",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/seen/000000001.json": {
+      "digest": "0424ad43f47502ae0abca38461a1cc204e1ce9d4cd3e7ffc102432f7d53a74b1",
+      "hashes": {
+        "design/result.txt": "c8ae9c865221a4e91eb0245c42d48646c5c55473eeb5f63b19faa26208b97fc5"
+      },
+      "inputs": {
+        "beacon@1": "b52634510fe7a00443d4e0678417ec3dc09eef55b8e42caced79ec9014b669bc",
+        "observe@1": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2"
+      },
+      "pin": "seen@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "seen",
+        "kind": "evidence",
+        "observed": "Blue",
+        "outcome": "pass",
+        "sources": [
+          "design/result.txt"
+        ],
+        "subjects": [
+          "beacon@1"
+        ],
+        "test": "observe@1",
+        "title": "Observed light"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/signal/000000001.json": {
+      "digest": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885",
+      "hashes": {},
+      "inputs": {},
+      "pin": "signal@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "criterion": "The light is blue",
+        "id": "signal",
+        "kind": "need",
+        "origin": "Operator test",
+        "title": "Show a blue light",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    "design/lamp.c": "Indicator\n",
+    "design/result.txt": "Blue\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "f84c4173a75cd8ab473d91607441a7a8febb0f7f",
+    "configuration": "kit@2",
+    "digest": "19f935b83e024665b689267821a336496ed55143b240d8bfc7457459051b9fd1",
+    "format": 14,
+    "matrix": [
+      {
+        "criterion": "The light is blue",
+        "fit_subjects": [],
+        "passes": [
+          "seen@1"
+        ],
+        "requirement": "signal@1",
+        "title": "Show a blue light",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/lamp.c": "4234d90d4d960baebb36cc9709dcb9a8fb8ba069",
+      "design/result.txt": "040b6daa9ca994829c2468803aa362fd3f07a95c"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "8d4d5df9badeb7752b34edea2c01a122dbbcb3b3",
+    "project_path": ".",
+    "records": {
+      "beacon@1": "b52634510fe7a00443d4e0678417ec3dc09eef55b8e42caced79ec9014b669bc",
+      "kit@2": "17343bc7b68f0a861f2d7d868f9e96758a05d91feb5b8eacf0f75bbddb74243e",
+      "observe@1": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+      "seen@1": "0424ad43f47502ae0abca38461a1cc204e1ce9d4cd3e7ffc102432f7d53a74b1",
+      "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+    },
+    "retests": [],
+    "reviews": {
+      "beacon@1": "lab",
+      "kit@2": "lab",
+      "observe@1": "lab",
+      "seen@1": "lab",
+      "signal@1": "lab"
+    }
+  }
+}

@@ -93,12 +93,12 @@ pub(crate) struct Previous {
 
 /// A shared binding or a matching slot can direct a reviewer to the
 /// question. Neither establishes the identity of the replacement.
-fn replacements(g: &Graph, old: &Graph, subject: &str) -> Pins {
+fn replacements(g: &Graph, old: &Graph, previous: &Pins, subject: &str) -> Pins {
     let kind = text(old.spec(subject), "kind");
     if DESIGNS.contains(&kind) {
         return g
             .active
-            .difference(&old.active)
+            .difference(previous)
             .filter(|p| crate::evidence::same_binding(g.store, subject, p))
             .cloned()
             .collect();
@@ -106,7 +106,7 @@ fn replacements(g: &Graph, old: &Graph, subject: &str) -> Pins {
     let mut found = Pins::new();
     if matches!(kind, "part" | "bom") {
         let mut slots = std::collections::BTreeSet::new();
-        for pin in old.consumers[subject].intersection(&old.active) {
+        for pin in old.consumers[subject].intersection(previous) {
             let bill = old.spec(pin);
             for line in materials::active(bill, old.variant()).filter(|r| r["item"] == subject) {
                 slots.insert((text(bill, "id"), text(line, "slot")));
@@ -124,46 +124,108 @@ fn replacements(g: &Graph, old: &Graph, subject: &str) -> Pins {
     found
 }
 
-/// Show the transition once. A replacement ID does not prove that the two
-/// designs are equivalent or that an earlier objection still applies.
+/// Show all removed questions at a transition. Keep a lead in later
+/// revisions while the same drawing or bill slot still connects them.
 pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> {
     let mut prior = BTreeMap::new();
     let Some(config) = &g.config else {
         return prior;
     };
-    if crate::graph::revision(config) == 1
-        || !g
-            .reviewed
-            .values()
-            .any(|p| g.spec(p)["kind"] == "challenge" && !visible.contains(p))
-    {
+    let (id, rev) = split_pin(config).unwrap();
+    if rev == 1 || g.historical_format.is_some_and(|f| f < 15) {
         return prior;
     }
-    let Some(base) = g
-        .store
-        .prior_for_review(config)
-        .into_iter()
-        .find(|p| g.store.records[*p]["state"] == "reviewed")
-    else {
-        return prior;
-    };
-    // Apply the earlier variant and board choices. An invalid older graph
-    // cannot supply context and must not prevent a corrected selection.
-    if let Ok(old) = Graph::new(g.store, Some(base)) {
-        for (pin, subject) in applicable(&old, &old.active) {
-            if !visible.contains(pin) && g.store.records[pin]["state"] == "reviewed" {
+    let mut missing: Pins = g
+        .reviewed
+        .values()
+        .filter(|p| g.spec(p)["kind"] == "challenge" && !visible.contains(*p))
+        .cloned()
+        .collect();
+    let mut transition = true;
+    for n in (1..rev).rev() {
+        if missing.is_empty() {
+            break;
+        }
+        let base = format!("{id}@{n}");
+        if g.store.records[&base]["state"] != "reviewed" {
+            continue;
+        }
+        // Reconstruct the preceding review including inferred repeats.
+        // Older design leads need only the explicit selection. Reuse the
+        // index when the variant and board substitutions are identical.
+        let earlier;
+        let selected;
+        let (old, active) = if !transition
+            && ["variant", "compatibility"]
+                .iter()
+                .all(|k| g.spec(&base)[k] == g.spec(config)[k])
+        {
+            selected = g.upstream(&base);
+            (g, &selected)
+        } else {
+            let Ok(index) = Graph::new(g.store, Some(&base)) else {
+                transition = false;
+                continue;
+            };
+            earlier = index;
+            (&earlier, &earlier.active)
+        };
+        for (pin, subject) in applicable(old, active) {
+            if !missing.remove(pin) {
+                continue;
+            }
+            let replacements = replacements(g, old, active, subject);
+            if transition || !replacements.is_empty() {
                 prior.insert(
                     pin.into(),
                     Previous {
-                        selection: base.into(),
+                        selection: base.clone(),
                         subject: subject.into(),
-                        replacements: replacements(g, &old, subject),
+                        replacements,
                     },
                 );
             }
         }
+        if transition {
+            missing.retain(|p| {
+                let kind = text(g.spec(text(g.spec(p), "target")), "kind");
+                matches!(kind, "part" | "bom") || DESIGNS.contains(&kind)
+            });
+        }
+        transition = false;
     }
     prior
+}
+
+/// Approval records a review of a pin. It cannot certify every selection.
+pub(crate) fn approval_prompt(g: &Graph, pin: &str) -> Option<Value> {
+    let spec = g.spec(pin);
+    match text(spec, "kind") {
+        "challenge" if spec.get("answer").is_some() => Some(json!({
+            "code":"answer-scope","pin":pin,"next":["find",pin],
+            "question":"This approval does not check the answer against a selection. Check the causes and applied support in each configuration listed in challenge_in."
+        })),
+        "configuration"
+            if crate::graph::revision(pin) > 1
+                && g.reviewed
+                    .values()
+                    .any(|p| g.spec(p)["kind"] == "challenge") =>
+        {
+            let selected = Graph::new(g.store, Some(pin)).ok()?;
+            let options: Pins = selected.other_options(pin).into_keys().collect();
+            let visible = applicable(&selected, &(&selected.active | &options))
+                .into_iter()
+                .map(|(p, _)| p.to_owned())
+                .collect();
+            let prior = previous(&selected, &visible);
+            (!prior.is_empty()).then(|| json!({
+                "code":"prior-questions","pin":pin,"challenges":prior.keys().collect::<Vec<_>>(),
+                "next":["check","--config",pin],
+                "question":"Do any questions about earlier targets still apply to this selection?"
+            }))
+        }
+        _ => None,
+    }
 }
 
 /// Follow the implementation's own rationale, including derived limits.
