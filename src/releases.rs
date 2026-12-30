@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-const FORMAT: u64 = 12;
+const FORMAT: u64 = 13;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree

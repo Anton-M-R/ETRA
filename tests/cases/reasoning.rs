@@ -802,3 +802,74 @@ fn joint_limits_with_one_contributor_and_removed_checks_need_a_review() {
     let work = p.fail(&["check"], 1)["data"].take();
     assert!(has_prompt(&work, "weaker-check", "carry@3"));
 }
+
+#[test]
+fn a_current_inspection_of_the_exact_purchase_can_answer_without_a_matrix_row() {
+    let p = bridge();
+    p.write("design/section.txt", "Section mark Q1");
+    p.save("section","test","Inspect the section",json!({
+        "uses":["rail@1","list@1"],"mode":"inspection","method":"Check the catalog number against the bill","conditions":"On receipt"
+    }));
+    p.save("checked","evidence","Section matches the bill",json!({
+        "test":"section@1","subjects":["bridge@1"],"outcome":"pass","observed":"Section mark Q1","conditions":"On receipt","sources":["design/section.txt"]
+    }));
+    p.revise("job", json!({"evidence":["stamp@1","checked@1"]}));
+    for (id, target) in [("purchase", "rail@1"), ("bill", "list@1")] {
+        p.save(
+            id,
+            "challenge",
+            "Does the section match the order?",
+            json!({
+                "target":target,"answer":"The section mark matches the bill","support":["checked@1"]
+            }),
+        );
+    }
+    let good = p.ok(&["check", "--config", "job"]);
+    assert!(!good["matrix"].to_string().contains("checked@1"));
+    for id in ["purchase@1", "bill@1"] {
+        assert_eq!(objection(&good, id)["status"], "resolved");
+    }
+    p.commit("Check the purchase independently");
+    let saved = p.ok(&["release", "checked", "job@2"]);
+    p.write("design/section.txt", "Wrong mark");
+    let stale = p.fail(&["check", "--config", "job"], 1);
+    assert!(codes(&stale).is_superset(&BTreeSet::from(["stale", "challenge"])));
+    assert_eq!(
+        objection(&stale["data"], "purchase@1")["causes"][0]["code"],
+        "support-uncredited"
+    );
+    p.revise("checked", json!({"outcome":"fail","observed":"Wrong mark"}));
+    p.revise("job", json!({"evidence":["stamp@1","checked@2"]}));
+    p.revise("purchase", json!({"support":["checked@2"]}));
+    let failed = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(
+        objection(&failed["data"], "purchase@2")["status"],
+        "reopened"
+    );
+    assert_eq!(
+        objection(&failed["data"], "bill@1")["causes"][0]["code"],
+        "support-unselected"
+    );
+    assert_eq!(p.ok(&["verify", "checked"]), saved);
+}
+
+#[test]
+fn an_explicitly_checked_assembly_can_answer_a_question_on_its_own_integration() {
+    let p = examples::bench();
+    p.write("checks/display.txt", "0.5 with the lid installed");
+    p.save("installed","test","Inspect the assembled reader",json!({
+        "uses":["sample@1","device@1"],"mode":"calculation","method":"Compute the reading at the installed gain","conditions":"Assembled"
+    }));
+    p.save("assembled","evidence","Installed gain",json!({
+        "test":"installed@1","subjects":["device@1"],"outcome":"pass","observed":"0.5","conditions":"Assembled","sources":["checks/display.txt"]
+    }));
+    p.revise(
+        "kit",
+        json!({"evidence":["fit-run@1","ratio-run@1","assembled@1"]}),
+    );
+    p.save("integration","challenge","Does the assembled reader keep its gain?",json!({
+        "target":"device@1","answer":"Nominal gain is unchanged in the assembly calculation","support":["assembled@1"]
+    }));
+    let check = p.ok(&["check", "--config", "kit"]);
+    assert_eq!(objection(&check, "integration@1")["status"], "resolved");
+}

@@ -83,18 +83,30 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
     matched
 }
 
-/// Only a current result credited in this configuration can support an answer.
-/// Matching a design means that a test exercised it. Matching a requirement
-/// means the matrix credited this exact result for this requirement.
+/// A requirement needs credit on its own row. An exact purchasing check
+/// can answer a question about a part or bill without adding a requirement.
 fn rejecting_reason(
     g: &Graph,
     target: &str,
     support: &str,
     matrix: &[Value],
+    review: &Pins,
 ) -> Option<&'static str> {
     let config = g.spec(g.config.as_ref().unwrap());
     if !names(config, "evidence").any(|p| p == support) {
         return Some("support-unselected");
+    }
+    let claim = g.spec(target);
+    let kind = text(claim, "kind");
+    let result = g.spec(support);
+    let test = text(result, "test");
+    let historical = g.historical_format.is_some_and(|f| f < 13);
+    if !historical && matches!(kind, "part" | "bom") && g.inputs[test].contains(target) {
+        if result["outcome"] != "pass" || g.latest(support) != support || review.contains(support) {
+            return Some("support-uncredited");
+        }
+        let design = walk(&g.inputs, names(config, "roots"));
+        return (!design.contains(target)).then_some("support-unrelated");
     }
     let credit: Pins = matrix
         .iter()
@@ -104,10 +116,6 @@ fn rejecting_reason(
     if credit.is_empty() {
         return Some("support-uncredited");
     }
-    let claim = g.spec(target);
-    let kind = text(claim, "kind");
-    let result = g.spec(support);
-    let test = text(result, "test");
     let relevant = if OBLIGATIONS.contains(&kind)
         || (kind == "interface" && matrix.iter().any(|r| r["requirement"] == target))
     {
@@ -121,8 +129,18 @@ fn rejecting_reason(
     } else {
         let design = walk(&g.inputs, names(config, "roots"));
         let implemented = crate::evidence::source_designs(g, &design);
-        let tested = crate::evidence::tested_designs(g, &design, &implemented, result);
+        let mut tested = crate::evidence::tested_designs(g, &design, &implemented, result);
         let subject = claim["choice"].as_str().unwrap_or(target);
+        if !historical && !g.inputs[test].contains(subject) {
+            // A whole-machine test includes many members. Unless the
+            // procedure pins the claim itself, follow only the designs
+            // implementing the credited requirement.
+            let relevant: std::collections::BTreeSet<_> = credit
+                .iter()
+                .flat_map(|p| crate::evidence::implementations(g, &design, p, |_| false))
+                .collect();
+            tested.retain(|d| relevant.contains(d.as_str()));
+        }
         tested.iter().any(|d| {
             let upstream = g.upstream(d);
             !credit.is_disjoint(&upstream)
@@ -156,7 +174,7 @@ pub(crate) fn evaluate(
             let mut applied = Vec::new();
             let mut rejected = Vec::new();
             for result in names(spec, "support") {
-                if let Some(reason) = rejecting_reason(g, current, result, matrix) {
+                if let Some(reason) = rejecting_reason(g, current, result, matrix, review) {
                     rejected.push(json!({"code":reason,"pin":result}));
                 } else {
                     applied.push(result);

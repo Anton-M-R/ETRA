@@ -1,0 +1,376 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "lamp"
+    },
+    ".engtrace/records/glare/000000001.json": {
+      "digest": "e5569f6916e6d051c2196044e949bc86164b5f3c95588ff1d711b232ea86ab31",
+      "hashes": {},
+      "inputs": {
+        "heard@1": "486291ceb54e33d5603fbdbb5dbc37bdd21d5b7c11f3a4d1857c7306eaefef39",
+        "shade@1": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d"
+      },
+      "pin": "glare@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "answer": "The unit passed inspection",
+        "id": "glare",
+        "kind": "challenge",
+        "support": [
+          "heard@1"
+        ],
+        "target": "shade@1",
+        "title": "Can the operator see the light?"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/heard/000000001.json": {
+      "digest": "486291ceb54e33d5603fbdbb5dbc37bdd21d5b7c11f3a4d1857c7306eaefef39",
+      "hashes": {
+        "design/beep.txt": "1b38c2f9c1e4a59acae4ed98a6e7ca66137b7c3b81cd8ab17c5a6d59556b6922"
+      },
+      "inputs": {
+        "tone@1": "43cc9a59abf6528a4474d8248d3a738f7ebbc966e29c66106f13554a49d5fba7",
+        "unit@1": "c3b73fb56235111e278852c4d24248321fa7e93ca7a599a80c6e8113331382b2"
+      },
+      "pin": "heard@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "heard",
+        "kind": "evidence",
+        "observed": "Beep",
+        "outcome": "pass",
+        "sources": [
+          "design/beep.txt"
+        ],
+        "subjects": [
+          "unit@1"
+        ],
+        "test": "tone@1",
+        "title": "Audible tone"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "5dff56ec8e1eff58751a8bdcf620219962e45bbb68a31a8a8dd8be9b028c2dfc",
+      "hashes": {},
+      "inputs": {
+        "heard@1": "486291ceb54e33d5603fbdbb5dbc37bdd21d5b7c11f3a4d1857c7306eaefef39",
+        "seen@1": "94682039d4be309e376fe0d52a4c8bdd6f42eebe7faec8e95ec68169ff0b1918",
+        "unit@1": "c3b73fb56235111e278852c4d24248321fa7e93ca7a599a80c6e8113331382b2"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "evidence": [
+          "seen@1",
+          "heard@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "unit@1"
+        ],
+        "title": "Indicator"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/led/000000001.json": {
+      "digest": "0c4a4066ce049396f778c972bccb272cd9c35777cfcb751967b9c3d8133a9c53",
+      "hashes": {
+        "design/lamp.c": "e204ecda402152b15398d113f3c1becd2ff8be3e447f4edac95d91298d147fe9"
+      },
+      "inputs": {
+        "shade@1": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d",
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "led@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "led",
+        "kind": "software",
+        "sources": [
+          "design/lamp.c"
+        ],
+        "title": "Run the light",
+        "uses": [
+          "signal@1",
+          "shade@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/listen/000000001.json": {
+      "digest": "47a4379fbad967898f753ff92a4ec880869aae8d3495492f8d99cf39da104110",
+      "hashes": {},
+      "inputs": {},
+      "pin": "listen@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "criterion": "The buzzer sounds",
+        "id": "listen",
+        "kind": "need",
+        "origin": "Operator test",
+        "title": "Hear a beep",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/observe/000000001.json": {
+      "digest": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+      "hashes": {},
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "observe@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "observe",
+        "kind": "test",
+        "method": "Check the color",
+        "mode": "inspection",
+        "title": "Inspect the light",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/seen/000000001.json": {
+      "digest": "94682039d4be309e376fe0d52a4c8bdd6f42eebe7faec8e95ec68169ff0b1918",
+      "hashes": {
+        "design/result.txt": "c8ae9c865221a4e91eb0245c42d48646c5c55473eeb5f63b19faa26208b97fc5"
+      },
+      "inputs": {
+        "observe@1": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+        "unit@1": "c3b73fb56235111e278852c4d24248321fa7e93ca7a599a80c6e8113331382b2"
+      },
+      "pin": "seen@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "seen",
+        "kind": "evidence",
+        "observed": "Blue",
+        "outcome": "pass",
+        "sources": [
+          "design/result.txt"
+        ],
+        "subjects": [
+          "unit@1"
+        ],
+        "test": "observe@1",
+        "title": "Observed light"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/shade/000000001.json": {
+      "digest": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d",
+      "hashes": {},
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "shade@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "shade",
+        "kind": "assumption",
+        "title": "The lamp is in shade",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/signal/000000001.json": {
+      "digest": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885",
+      "hashes": {},
+      "inputs": {},
+      "pin": "signal@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "criterion": "The light is blue",
+        "id": "signal",
+        "kind": "need",
+        "origin": "Operator test",
+        "title": "Show a blue light",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/sound/000000001.json": {
+      "digest": "ddbaa5c802e1691f9e582d62802cb7e2d088ab335a129316efc0b46676120c71",
+      "hashes": {
+        "design/buzzer.c": "e95ae5aba3d35e6501fad81df84809144808aa863e5648bde7b6c0b13cf6c7b6"
+      },
+      "inputs": {
+        "listen@1": "47a4379fbad967898f753ff92a4ec880869aae8d3495492f8d99cf39da104110"
+      },
+      "pin": "sound@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "sound",
+        "kind": "software",
+        "sources": [
+          "design/buzzer.c"
+        ],
+        "title": "Run the buzzer",
+        "uses": [
+          "listen@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/tone/000000001.json": {
+      "digest": "43cc9a59abf6528a4474d8248d3a738f7ebbc966e29c66106f13554a49d5fba7",
+      "hashes": {},
+      "inputs": {
+        "listen@1": "47a4379fbad967898f753ff92a4ec880869aae8d3495492f8d99cf39da104110"
+      },
+      "pin": "tone@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "tone",
+        "kind": "test",
+        "method": "Turn on the buzzer",
+        "mode": "inspection",
+        "title": "Listen for the tone",
+        "uses": [
+          "listen@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/unit/000000001.json": {
+      "digest": "c3b73fb56235111e278852c4d24248321fa7e93ca7a599a80c6e8113331382b2",
+      "hashes": {},
+      "inputs": {
+        "led@1": "0c4a4066ce049396f778c972bccb272cd9c35777cfcb751967b9c3d8133a9c53",
+        "sound@1": "ddbaa5c802e1691f9e582d62802cb7e2d088ab335a129316efc0b46676120c71"
+      },
+      "pin": "unit@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "unit",
+        "kind": "assembly",
+        "title": "Control unit",
+        "uses": [
+          "led@1",
+          "sound@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/beep.txt": "Beep\n",
+    "design/buzzer.c": "On\n",
+    "design/lamp.c": "Indicator\n",
+    "design/result.txt": "Blue\n"
+  },
+  "release": {
+    "assumptions": [
+      {
+        "kind": "assumption",
+        "pin": "shade@1",
+        "state": "reviewed",
+        "title": "The lamp is in shade"
+      }
+    ],
+    "bom": null,
+    "challenges": {
+      "glare@1": {
+        "approvals": null,
+        "digest": "e5569f6916e6d051c2196044e949bc86164b5f3c95588ff1d711b232ea86ab31",
+        "reviewer": "lab",
+        "support": [
+          "heard@1"
+        ],
+        "target": "shade@1"
+      }
+    },
+    "commit": "139c339d3a2eb38c445dc4da30cfa1a921557c03",
+    "configuration": "kit@1",
+    "digest": "c3e4ad8d1c4e835f807698f9ea6a6d4f7fddc22c3ecc8c15a9be5f65476c5368",
+    "format": 12,
+    "matrix": [
+      {
+        "criterion": "The buzzer sounds",
+        "fit_subjects": [],
+        "passes": [
+          "heard@1"
+        ],
+        "requirement": "listen@1",
+        "title": "Hear a beep",
+        "verification": "inspection"
+      },
+      {
+        "criterion": "The light is blue",
+        "fit_subjects": [],
+        "passes": [
+          "seen@1"
+        ],
+        "requirement": "signal@1",
+        "title": "Show a blue light",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/beep.txt": "decf297f58f022aa35f468dffd7ee91f900b85a3",
+      "design/buzzer.c": "0f5ec107542c01c96b3ab26c6e6587a7b5324dcc",
+      "design/lamp.c": "4234d90d4d960baebb36cc9709dcb9a8fb8ba069",
+      "design/result.txt": "040b6daa9ca994829c2468803aa362fd3f07a95c"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "8d4d5df9badeb7752b34edea2c01a122dbbcb3b3",
+    "project_path": ".",
+    "records": {
+      "heard@1": "486291ceb54e33d5603fbdbb5dbc37bdd21d5b7c11f3a4d1857c7306eaefef39",
+      "kit@1": "5dff56ec8e1eff58751a8bdcf620219962e45bbb68a31a8a8dd8be9b028c2dfc",
+      "led@1": "0c4a4066ce049396f778c972bccb272cd9c35777cfcb751967b9c3d8133a9c53",
+      "listen@1": "47a4379fbad967898f753ff92a4ec880869aae8d3495492f8d99cf39da104110",
+      "observe@1": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+      "seen@1": "94682039d4be309e376fe0d52a4c8bdd6f42eebe7faec8e95ec68169ff0b1918",
+      "shade@1": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d",
+      "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885",
+      "sound@1": "ddbaa5c802e1691f9e582d62802cb7e2d088ab335a129316efc0b46676120c71",
+      "tone@1": "43cc9a59abf6528a4474d8248d3a738f7ebbc966e29c66106f13554a49d5fba7",
+      "unit@1": "c3b73fb56235111e278852c4d24248321fa7e93ca7a599a80c6e8113331382b2"
+    },
+    "retests": [],
+    "reviews": {
+      "heard@1": "lab",
+      "kit@1": "lab",
+      "led@1": "lab",
+      "listen@1": "lab",
+      "observe@1": "lab",
+      "seen@1": "lab",
+      "shade@1": "lab",
+      "signal@1": "lab",
+      "sound@1": "lab",
+      "tone@1": "lab",
+      "unit@1": "lab"
+    }
+  }
+}

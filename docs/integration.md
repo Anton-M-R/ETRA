@@ -156,7 +156,7 @@ In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for mater
 
 An earlier version could miss a failed test after a change to the assembly or its part numbers. If the original manifest still reconstructs exactly, `verify` and `bom --release` return the historical data with `conflicting-evidence`, `ok: false` and exit 1. Treat the data as a record of what was released. Resolve the finding with a [reviewed repeat](records.md#record-evidence) before you issue a new release. The CLI withholds data if the reconstruction differs from the original.
 
-The CLI can reconstruct releases in formats 1 through 10 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
+The CLI writes release format 13 and reads formats 1 through 13 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
 
 Format 5 added `retests`. The list pairs each resolved failure and its digest with the reviewed repeat. Earlier formats could omit an inferred repeat from the manifest. The CLI checks the repeat against the original commit before it reproduces the older record list. A missing or changed report outside that list leaves the failure open. You can still recover the original bill with exit 1. The CLI always requires the frozen inputs. Use a trusted Git base to protect the original manifest itself.
 
@@ -172,7 +172,9 @@ Since format 10, a bill shows each coupling from both positions. Earlier bills p
 
 Since format 11, a purchased assembly can use an inspection that pins a selected parent bill containing its exact bill. A failed inspection can follow a renumbered assembly through the same bill. An earlier release can reproduce exactly with a blocking `conflicting-evidence` finding.
 
-New releases use format 12. An objection to a reviewed clarification or equivalent part offer also applies to the earlier pin in a selection. An older release that missed this objection reproduces with a `challenge` finding and exit 1. Check the [support for the answer](reasoning.md#leave-an-objection-for-the-next-reviewer) in each selection.
+Since format 12, an objection to a reviewed clarification or equivalent part offer also applies to the earlier pin in a selection. An older release that missed this objection reproduces with a `challenge` finding and exit 1.
+
+Since format 13, naming the whole assembly does not connect one member's test to a question on another member. A procedure that pins a specific purchase or bill can answer a question about it directly. Check the [support for the answer](reasoning.md#leave-an-objection-for-the-next-reviewer) in each selection. If the earlier writer accepted unrelated support, `verify` returns the original release with a `challenge` finding and exit 1.
 
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 

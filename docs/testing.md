@@ -29,7 +29,8 @@ Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary C
 | `activity` | Concurrent history, lookup after a broken merge, artifact changes, disabled storage, deadlines and private output |
 | `context` | Search, ambiguous selections, configuration history, earlier failures, cross-system constraints, limits, stale results, cost scope and omitted rows |
 | `report` | The exported check, graph, review and bill against CLI results, snapshots with blockers, text escaping, private activity and output file protection |
-| `adoption`, `cli`, `parallel`, `sources` | Existing work, external edits, deleted history, concurrent writers, merge conflicts, authoritative data and generated files |
+| `adoption`, `scan`, `cli`, `parallel`, `sources` | Existing work, discovery limits, batch changes, external edits, deleted history, branch comparisons, concurrent writers, merge conflicts and generated files |
+| `reasoning` | Weak justifications, critical limits, combined evidence, challenged decisions, exact support and reopened questions |
 | `protocol`, `purpose`, `configuration` | Structured errors, graph direction, role groups, reasons, decisions, scope, joint checks, contradictions and limited clarifications |
 | `electronics`, `kicad` | Exported nets, pins, excluded positions, units, tolerances, coupled limits and schematic revisions |
 | `bom`, `release`, `migration` | Variants, stock, price history, build deviations, compatibility, incomplete bills, Git bytes and recovery in another clone |
@@ -53,6 +54,8 @@ The [format 8 fixture](../tests/fixtures/format-8.json) has two devices that sha
 The [format 9 fixture](../tests/fixtures/format-9.json) lists a coupling on only one leg of a divider. Check that the frozen bill stays identical and a new bill reports the link on both legs.
 
 The [format 10 fixture](../tests/fixtures/format-10.json) replaces the ID of a purchased assembly on its bill. Both saved releases reproduce exactly. The release without a linked repeat returns the inspection conflict.
+
+The [format 11 fixture](../tests/fixtures/format-11.json) has a title clarification with an open objection. The [format 12 fixture](../tests/fixtures/format-12.json) cites a buzzer test to answer a question about glare. Both preserve the original release and report a blocking `challenge`. The tests issue and recover new releases with reviewed answers.
 
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
