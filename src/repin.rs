@@ -40,14 +40,8 @@ fn update(value: &mut Value, path: &str, changes: &Changes) {
     }
 }
 
-pub fn repin(
-    mut store: Store,
-    pairs: &[String],
-    targets: &[String],
-    dry_run: bool,
-) -> Result<Value> {
+fn replacements(store: &Store, pairs: &[String]) -> Result<Changes> {
     let mut changes = Changes::new();
-    let mut unused = Pins::new();
     for pair in pairs {
         let (old, new) = pair
             .split_once('=')
@@ -55,7 +49,7 @@ pub fn repin(
         let (id, rev) = split_pin(old)?;
         let (next, n) = split_pin(new)?;
         ensure!(
-            id == next && n > rev && unused.insert(old.into()),
+            id == next && n > rev && !changes.contains_key(old),
             "invalid",
             "Replace each pin once with a later revision of the same ID: {pair}"
         );
@@ -68,6 +62,98 @@ pub fn repin(
         );
         changes.insert(old.into(), new.into());
     }
+    Ok(changes)
+}
+
+fn manual(kind: &str) -> bool {
+    matches!(
+        kind,
+        "decision" | "compatibility" | "evidence" | "build" | "stock"
+    )
+}
+
+/// Suggest explicit pins without modifying the selection or taking over a
+/// later draft. A consumer behind a review step must wait for that decision.
+pub fn preview(store: Store, pairs: &[String], config: &str) -> Result<Value> {
+    let mut changes = replacements(&store, pairs)?;
+    let graph = Graph::new(&store, Some(config))?;
+    let selected = graph.config.as_ref().unwrap().clone();
+    let mut affected: Pins = changes.keys().cloned().collect();
+    for old in &affected {
+        ensure!(
+            graph.active.contains(old),
+            "outside-selection",
+            "{old} is outside {selected}"
+        );
+    }
+    let mut separate = BTreeMap::new();
+    let mut targets = Vec::new();
+    let mut used = Pins::new();
+    for pin in graph.order.iter().filter(|p| graph.active.contains(*p)) {
+        let inputs = &graph.inputs[pin];
+        if changes.contains_key(pin) || inputs.is_disjoint(&affected) {
+            continue;
+        }
+        let spec = graph.spec(pin);
+        let kind = text(spec, "kind");
+        let record = &store.records[pin];
+        let edits: Pins = inputs.intersection(&affected).cloned().collect();
+        let reason = if store.heads[text(spec, "id")] != *pin {
+            "newer-revision"
+        } else if record.get("retirement").is_some() {
+            "retired"
+        } else if manual(kind) || kind == "configuration" {
+            kind
+        } else if edits.iter().any(|p| separate.contains_key(p)) {
+            "manual-input"
+        } else if links(&record["snapshot"], None)
+            .iter()
+            .any(|(_, p)| edits.contains(p))
+        {
+            "source-owned"
+        } else if !edits.is_subset(
+            &links(&record["spec"], None)
+                .into_iter()
+                .map(|(_, p)| p)
+                .collect(),
+        ) {
+            "indirect"
+        } else {
+            affected.insert(pin.clone());
+            used.extend(edits);
+            targets.push(pin.clone());
+            continue;
+        };
+        separate.insert(pin.clone(), reason.to_owned());
+        affected.insert(pin.clone());
+    }
+    changes.retain(|p, _| used.contains(p));
+    let mut args = vec!["repin".to_owned()];
+    for (old, new) in &changes {
+        args.extend(["--replace".into(), format!("{old}={new}")]);
+    }
+    args.extend(targets.iter().cloned());
+    let mut result = draft(store, changes, &targets, true)?;
+    result["configuration"] = json!(selected);
+    result["manual"] = json!(separate);
+    if !targets.is_empty() {
+        result["apply"] = json!(args);
+    }
+    Ok(result)
+}
+
+pub fn repin(store: Store, pairs: &[String], targets: &[String], dry_run: bool) -> Result<Value> {
+    let changes = replacements(&store, pairs)?;
+    draft(store, changes, targets, dry_run)
+}
+
+fn draft(
+    mut store: Store,
+    mut changes: Changes,
+    targets: &[String],
+    dry_run: bool,
+) -> Result<Value> {
+    let mut unused: Pins = changes.keys().cloned().collect();
     let mut requested = Pins::new();
     for base in targets {
         let (id, _) = split_pin(base)?;
@@ -82,14 +168,7 @@ pub fn repin(
             "Retired consumer {base}"
         );
         let kind = text(&store.specs[base], "kind");
-        ensure!(
-            !matches!(
-                kind,
-                "decision" | "compatibility" | "evidence" | "build" | "stock"
-            ),
-            "invalid",
-            "Review {kind} {base} separately"
-        );
+        ensure!(!manual(kind), "invalid", "Review {kind} {base} separately");
     }
     // Stage and validate the entire chain in memory before publishing any file.
     let mut drafts = Vec::new();
@@ -130,7 +209,13 @@ pub fn repin(
             unused.remove(old);
         }
         let pin = text(&draft, "pin").to_owned();
-        drafts.push(json!({"base":base,"pin":pin,"inputs":inputs}));
+        let mut row = json!({"base":base,"pin":pin,"inputs":inputs});
+        for key in ["reason", "replaces"] {
+            if let Some(value) = record["spec"].get(key) {
+                row["copied"][key] = value.clone();
+            }
+        }
+        drafts.push(row);
         changes.insert(base, pin.clone());
         store.stage(draft)?;
     }

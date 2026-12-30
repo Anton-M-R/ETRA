@@ -801,6 +801,20 @@ impl Context {
         if let Some(row) = from_challenge {
             data["from_challenge"] = json!({"pin":row["pin"],"target":row["target"]});
         }
+        if !self.evidence_details
+            && (!results.is_empty()
+                || items(&data["outside"], "revisions")
+                    .iter()
+                    .any(|r| r.get("outcome").is_some()))
+        {
+            data["next"]["evidence_details"] = json!([
+                "context",
+                focus.key,
+                "--config",
+                config,
+                "--evidence-details"
+            ]);
+        }
         if let Some(head) = data["configuration"]["latest"].as_str()
             && head != config
         {

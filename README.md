@@ -68,7 +68,9 @@ engtrace find cover hole
 engtrace context cover --config kit@1
 ```
 
-Check the clearance limit, both sides of the fit and the exact test result. Use `--cost` for the relevant bill lines and order quantities. Run `engtrace schema` to list record kinds and `engtrace schema interface` for the [fields and link targets](docs/records.md).
+Check the clearance limit, both sides of the fit and the exact test result. Add `--evidence-details` to see the observations and commands. These can contain private data. Use `--cost` for the relevant bill lines and order quantities. After editing a shared input, [preview which records need new pins](docs/fit-change.md#limits-of-repin).
+
+Run `engtrace schema` to list record kinds and `engtrace schema interface` for the [fields and link targets](docs/records.md).
 
 Commands normally return JSON with `ok`, `data`, `diagnostics` and `format`. Use `engtrace --compact check` for one line of JSON. Check the exit status even when data is present. Exit 0 means success, 1 means findings and 2 means invalid input or an operation that could not finish.
 

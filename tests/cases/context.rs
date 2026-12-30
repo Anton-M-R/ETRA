@@ -195,6 +195,30 @@ fn a_draft_trial_outside_the_selection_stays_visible_without_claiming_credit() {
     assert_eq!(failure["outcome"], "fail");
     assert_eq!(failure["test"], "fit@1");
     assert_eq!(data["checks"][0]["pin"], "fit-run@1");
+    assert!(failure.get("observed").is_none());
+    let details = &data["next"]["evidence_details"];
+    assert_eq!(
+        *details,
+        json!([
+            "context",
+            "cover@1",
+            "--config",
+            "kit@1",
+            "--evidence-details"
+        ])
+    );
+    let args: Vec<_> = details
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let full = p.ok(&args);
+    assert_eq!(
+        row(&full["outside"]["revisions"], "pin", "fit-run@2")["observed"],
+        "Only 0.07 mm"
+    );
+    assert!(full["next"].get("evidence_details").is_none());
     let planning = row(&data["outside"]["configurations"], "pin", "kit@2");
     assert_eq!(planning["selected"], "cover@1");
     assert_eq!(planning["state"], "draft");

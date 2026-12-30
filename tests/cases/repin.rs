@@ -100,6 +100,76 @@ fn one_dimension_can_feed_a_previewed_set_of_drafts_without_copying_a_pass() {
 }
 
 #[test]
+fn plan_the_chain_in_one_selection_without_taking_over_a_parallel_draft() {
+    let p = bench();
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("mount"),
+            json!({"reason":"Reduce guide clearance"}),
+        )),
+        0,
+    );
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("kit"),
+            json!({"reason":"Unrelated production plan"}),
+        )),
+        0,
+    );
+    let request = ["repin", "--replace", "mount@1=mount@2", "--config", "kit@1"];
+    p.fail(&request, 2);
+    let plan = p.ok(&[&request[..], &["--dry-run"]].concat());
+    assert_eq!(plan["configuration"], "kit@1");
+    assert_eq!(plan["drafts"].as_array().unwrap().len(), 5);
+    assert_eq!(plan["manual"]["fit-run@1"], "evidence");
+    assert_eq!(plan["manual"]["kit@1"], "newer-revision");
+    assert_eq!(p.edit("cover")["base"], "cover@1");
+    let apply: Vec<_> = plan["apply"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(apply[0], "repin");
+    assert!(apply.contains(&"materials@1"));
+    let result = p.ok(&apply);
+    assert_eq!(result["drafts"], plan["drafts"]);
+    assert_eq!(p.edit("materials")["base"], "materials@2");
+    assert_eq!(p.edit("kit")["reason"], "Unrelated production plan");
+    assert_eq!(p.edit("fit-run")["base"], "fit-run@1");
+    p.ok(&["verify", "baseline"]);
+}
+
+#[test]
+fn a_preview_distinguishes_carried_reasoning_from_a_new_change_note() {
+    let p = Project::new();
+    p.init();
+    p.save("align", "need", "Align camera", json!({}));
+    p.save("side", "assembly", "Side", json!({"uses":["align@1"]}));
+    p.save(
+        "frame",
+        "assembly",
+        "Frame",
+        json!({"uses":["align@1"],"reason":"Use two datums","replaces":"side@1"}),
+    );
+    p.revise("align", json!({"title":"Align both cameras"}));
+    let preview = p.ok(&[
+        "repin",
+        "--replace",
+        "align@1=align@2",
+        "frame@1",
+        "--dry-run",
+    ]);
+    let carried = &preview["drafts"][0]["copied"];
+    assert_eq!(
+        *carried,
+        json!({"reason":"Use two datums","replaces":"side@1"})
+    );
+}
+
+#[test]
 fn only_authored_links_move_and_a_native_edit_stops_the_whole_request() {
     let p = bench();
     p.revise("circuit", json!({"title":"Clarify input label"}));
@@ -170,7 +240,26 @@ fn a_link_owned_by_a_generator_requires_a_source_change() {
         "Alignment rail",
         json!({"read":{"path":"design/refs.json"}}),
     );
+    p.save("unit", "assembly", "Camera", json!({"uses":["datum@1"]}));
+    p.save(
+        "job",
+        "configuration",
+        "Camera",
+        json!({"roots":["unit@1"]}),
+    );
     p.revise("align", json!({"title":"Align both cameras"}));
+    let plan = p.ok(&[
+        "repin",
+        "--config",
+        "job@1",
+        "--replace",
+        "align@1=align@2",
+        "--dry-run",
+    ]);
+    assert_eq!(plan["manual"]["datum@1"], "source-owned");
+    assert_eq!(plan["manual"]["unit@1"], "manual-input");
+    assert_eq!(plan["drafts"], json!([]));
+    assert!(plan.get("apply").is_none());
     let report = p.fail(&["repin", "--replace", "align@1=align@2", "datum@1"], 2);
     assert!(
         report["diagnostics"][0]["message"]

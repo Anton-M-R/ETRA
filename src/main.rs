@@ -115,8 +115,16 @@ enum Action {
         #[arg(long, required = true, value_name = "ID@OLD=ID@NEW")]
         replace: Vec<String>,
         /// Current consumer pins. Review decisions, compatibility and evidence separately.
-        #[arg(required = true, value_name = "ID@REV")]
+        #[arg(required_unless_present = "config", value_name = "ID@REV")]
         pins: Vec<String>,
+        /// Preview eligible consumers in this selection. Requires --dry-run. Inspect manual work before applying.
+        #[arg(
+            long,
+            requires = "dry_run",
+            conflicts_with = "pins",
+            value_name = "ID@REV"
+        )]
+        config: Option<String>,
         /// Show every proposed replacement without writing any records.
         #[arg(long)]
         dry_run: bool,
@@ -325,7 +333,11 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             replace,
             pins,
             dry_run,
-        } => engtrace::repin::repin(store, replace, pins, *dry_run)?,
+            config,
+        } => match config {
+            Some(pin) => engtrace::repin::preview(store, replace, pin)?,
+            None => engtrace::repin::repin(store, replace, pins, *dry_run)?,
+        },
         Action::Edit { key } => {
             let pin = store.resolve(key)?;
             let mut spec = store.records[&pin]["spec"].clone();

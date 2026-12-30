@@ -54,9 +54,10 @@ engtrace report kit@1 --output ../reader.html || test "$?" -eq 1
 
 The report command exits with 1 because it found problems. Open or reload `reader.html` in the parent directory. In **Review**, scroll to **Verification** and select **Locate two opposed posts**. The report marks `fit-run@1` for review. The previous pass used the 3.6 mm holes. The electrical result, `ratio-run@1`, still applies.
 
-The warning tells you to repeat the calculation. It does not predict whether the new holes fit. Use `repin` to draft both designs and the test against the new interface. Review the preview before you write.
+The warning tells you to repeat the calculation. It does not predict whether the new holes fit. Preview the affected consumers in the selection. For the first trial, draft only the two designs and the test. Review both previews before you write.
 
 ```sh
+engtrace repin --replace mount@1=mount@2 --config kit@1 --dry-run
 engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run
 engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1
 tool=$(python3 --version)
@@ -100,6 +101,10 @@ engtrace history fit-run
 The matrix now credits `fit-run@3` for `carrier@3` and `cover@3`. It still credits `ratio-run@1` for the divider. Inspect `retests` in the check for the failed trial and the reviewed repeat. This check covers the calculation only. For native outputs, regenerate and inspect the solids, then save the changed designs explicitly before updating consumers.
 
 ## Limits of repin
+
+The `--config` preview follows recorded inputs in dependency order. In the reader it proposes five drafts, including the assembly and bill. Read `manual` for work that needs a separate step. A newer revision, a retired record, a link from a generator or a review decision can stop a branch. Consumers beyond that point can appear as `manual-input`. Update a `source-owned` link at its source. Check an `indirect` link against the selected configuration and board compatibility. Review the configuration and test results separately.
+
+The preview cannot write. Inspect `drafts[].inputs`, `drafts[].copied` and the proposed argument list in `apply`. Use the explicit pins you want. Omit the assembly and bill during the first trial in this example. When a consumer file has changed, review its native edits before trying again. Recheck the selection after writing.
 
 `repin` changes exact links on the named consumers. It follows newly drafted revisions in the same request. It updates all matching placements in a bill, across variants. It preserves text, alternatives, exclusions and the original records. Use `edit` and `save` to change only one occurrence or adopt changed source files. Change imported links at their controlling source.
 
