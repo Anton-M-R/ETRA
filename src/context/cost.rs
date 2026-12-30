@@ -5,23 +5,12 @@ use crate::fields::{items, names, text};
 use crate::graph::{Graph, Pins};
 use crate::{bill_for, bom};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
-
-fn offer(g: &Graph, pin: &str) -> Value {
-    let mut entry = g.node(pin);
-    for k in ["currency", "unit_cost", "pack"] {
-        if let Some(v) = g.spec(pin).get(k) {
-            entry[k] = v.clone()
-        }
-    }
-    entry
-}
 
 fn newer_offer(g: &Graph, row: &mut Value, field: &str) {
     let pin = text(row, field);
     let newer = g.price_basis(pin);
     if newer != pin {
-        row["newer_offer"] = offer(g, newer);
+        row["newer_offer"] = bom::offer(g, newer);
     }
 }
 
@@ -29,12 +18,7 @@ fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<
     if parts.is_empty() {
         return Vec::new();
     }
-    let mut ids = BTreeMap::new();
-    for pin in parts {
-        ids.entry(text(g.spec(pin), "id"))
-            .or_insert_with(Vec::new)
-            .push(pin);
-    }
+    let relevant = bom::stock_filter(g, parts);
     let mut keys = super::current_and_reviewed(g, "stock");
     if let Some(key) = stock {
         keys.insert(key.into());
@@ -44,11 +28,7 @@ fn counts(g: &Graph, parts: &Pins, stock: Option<&str>, installed: bool) -> Vec<
         let used = installed && stock == Some(pin.as_str());
         let matches: Vec<_> = items(g.spec(&pin), "items")
             .iter()
-            .filter(|row| {
-                let item = text(row, "item");
-                ids.get(text(g.spec(item), "id"))
-                    .is_some_and(|group| group.iter().any(|p| g.same_part(p, item)))
-            })
+            .filter(|row| relevant(row))
             .collect();
         if used || !matches.is_empty() {
             let mut row = g.node(&pin);
@@ -139,7 +119,7 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
     let other: Vec<_> = options
         .iter()
         .map(|p| {
-            let mut row = offer(g, p);
+            let mut row = bom::offer(g, p);
             newer_offer(g, &mut row, "pin");
             row
         })
@@ -152,7 +132,7 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
     for row in &mut totals {
         newer_offer(g, row, "item");
     }
-    let mut subtotal = bom::subtotal(g, &lines)?;
+    let mut subtotal = bom::price_lines(g, &lines, None, false)?;
     let status = if !lines.is_empty() {
         "matched"
     } else if !f.alternative_for.is_empty() {

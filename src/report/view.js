@@ -11,6 +11,7 @@ const selected = records.get(configuration);
 const inputs = new Map(), consumers = new Map(), placements = new Map();
 const positions = new Map(Object.entries(report.positions));
 const offers = new Map((bill?.totals || []).map(x => [x.item,x]));
+const alternateFor = new Map(), latestFor = new Map();
 function add(map, key, value) {
   if (!map.has(key)) map.set(key,[]);
   map.get(key).push(value);
@@ -21,9 +22,15 @@ for (const edge of graph.edges) {
 }
 for (const line of bill?.lines || []) {
   add(placements,line.item,line);
+  for(const other of line.alternatives) add(alternateFor,other,line);
   if (line.position) {
     positions.set(line.position,line.details);
     add(placements,line.position,line);
+  }
+}
+for (const row of report.repriced?.totals||[]) {
+  for(const pin of row.design_items||[row.item]) {
+    if(pin!==row.price_basis) latestFor.set(pin,row.price_basis);
   }
 }
 const locations = new Map();
@@ -209,17 +216,31 @@ function detailsFor(n) {
     datum:"Datum",envelope:"Envelope",open:"Open questions",sku:"SKU"};
   const detail=el("dl","",Object.entries(fields).map(([k,title])=>note(title,n[k])));
   if(n.replaces) detail.append(note("Replaces",traceLink(n.replaces)));
+  if(n.kind==="part") {
+    const terms=offers.get(n.pin)||n;
+    if(terms.pack!=null || terms.unit_cost!=null) {
+      if(!offers.has(n.pin)) detail.append(note("Unit price",unitCost(n)));
+      detail.append(note("Pack",terms.pack??1));
+    }
+    const basis=latestFor.get(n.pin)||n.price_basis;
+    if(basis) detail.append(note("Newer offer",traceLink(basis)));
+    const count=records.get(bill?.stock)?.items?.find(i=>i.item===n.pin);
+    if(count) detail.append(note("Counted",div("flex",amount(count.qty),small("in"),traceLink(bill.stock))));
+  }
+  if(n.kind==="stock" && n.items) detail.append(note("Counts for this bill and its options",
+    n.items.length ? chunk(n.items,i=>div("flex",traceLink(i.item),mono("× "+amount(i.qty))),8) : "No matching items"));
   if (n.kind==="challenge") {
-    const row=check.challenges.find(c=>c.pin===n.pin);
-    if (row) {
+    const rows=check.challenges.filter(c=>c.pin===n.pin);
+    for (const row of rows) {
       detail.append(note("Review status",challengeStatus(row)));
-      if(row.selected && row.selected!==n.target) detail.append(note("Current subject",traceLink(row.selected)));
+      if(row.selected && (rows.length>1 || row.selected!==n.target)) detail.append(note("Current subject",traceLink(row.selected)));
+      if(row.applied_support?.length) detail.append(note("Applied here",pinLinks(row.applied_support)));
       if(row.option) detail.append(note("Not selected",traceLink(row.option)),note("Considered in",pinLinks(row.via)));
       if(row.previous_selection) detail.append(note("Earlier configuration",traceLink(row.previous_selection)),
         note("Earlier subject",traceLink(row.previous_target)),note("Review the change","Check whether this question applies to the replacement."),
         note("Earlier context",mono("engtrace "+row.next.join(" "))));
       else if(row.previous_target) detail.append(note("Review the change",
-        "A replacement record or a trial links the two designs. Check whether the question still applies. An earlier answer gives the new design no approval."));
+        "A trial links the two designs. Check whether the question still applies. An earlier answer gives the new design no approval."));
       if(row.possible_replacements?.length) detail.append(note("Possible replacements",pinLinks(row.possible_replacements)));
       for(const cause of row.causes) detail.append(note(cause.code,
         div("item",traceLink(cause.pin),cause.message,mono("engtrace "+cause.next.join(" ")))));
@@ -228,9 +249,9 @@ function detailsFor(n) {
     if(n.answer) {
       detail.append(note(n.state==="draft"?"Proposed answer":"Answer",n.answer));
       if(n.support.length>1) detail.append(note("Evidence required",n.support_mode==="any"?"Any one result":"All listed results"));
-      if(row?.applied_support?.length) {
-        detail.append(note("Applied here",pinLinks(row.applied_support)));
-        const rest=n.support.filter(p=>!row.applied_support.includes(p));
+      const applied=new Set(rows.flatMap(r=>r.applied_support||[]));
+      if(applied.size) {
+        const rest=n.support.filter(p=>!applied.has(p));
         if(rest.length) detail.append(note("Other listed results",pinLinks(rest)));
       } else detail.append(note("Supporting results",pinLinks(n.support)));
     }
@@ -368,7 +389,8 @@ function inspect(key,push=true,open=true) {
       div("flex",badge(kind),close)),
     div("record",title,div("flex",mono(key),n && badge(n.state,n.state==="draft"?"warn":""),
       (r?.critical||n?.critical) && badge("Critical","warn"),n?.joint && badge("Joint check"),
-      n?.kind==="challenge"?badge("Review record"):!active.has(owner) && badge("Outside selection","warn"),
+      n?.kind==="challenge" ? badge("Review record") : key===bill?.stock ? badge("Stock applied")
+        : key===bill?.built?.pin ? badge("Observed build") : !active.has(owner) && badge("Outside selection","warn"),
       pending.has(owner) && badge("Needs review","warn"),
       n?.outcome && badge("Recorded "+n.outcome,n.outcome==="pass"?"":"bad"))));
   const upstream=selectedReasons(key);
@@ -407,6 +429,8 @@ function inspect(key,push=true,open=true) {
     : ["position","interface","mechanical","software","schematic","pcb"].includes(kind) ? [owner] : [];
   const scope=kind==="interface" ? walk(designs,true) : designs.length ? new Set(designs) : null;
   if (rows) section(facts("Placements",chunk(rows,placement,4)));
+  if (alternateFor.has(key)) section(facts("Alternative for",chunk(alternateFor.get(key),line=>
+    div("placement",div("flex",traceLink(line.item),line.position && traceLink(line.position)),line.role,mono(line.path)),4)));
   if (shared) section(div("hint","A role without a design or position inherits the assembly purpose. These results do not establish a test of the part."));
   if (kind!=="configuration" && kind!=="bom") section(links(shared?"Assembly purpose and decisions":"Purpose and decisions",requires));
   if (results.length) section(facts(shared?"Assembly evidence":"Evidence by requirement",chunk(results,row=>
@@ -531,7 +555,7 @@ function assembly() {
     return div("leaf",
       div("item",div("flex",l.position && traceLink(l.position,l.details?.ref),traceLink(l.item,l.sku || l.item)),
         l.role || badge("Missing role","warn"),mono(l.path),
-        l.alternatives.length>0 && small("Alternatives only · "+l.alternatives.join(", "))),
+        l.alternatives.length>0 && div("flex",small("Alternatives only"),l.alternatives.map(p=>traceLink(p)))),
       div("qty",el("b","","× "+amount(l.quantity)),div("flex",unitCost(price),small("each"))));
   }
   function children(path,depth=0) {
@@ -569,19 +593,30 @@ function assembly() {
   return div("",lines.length>10 && div("filter",input),tree,filtered);
 }
 function purchasing() {
-  return div("",div("row flex",bill.stock ? "On hand from "+bill.stock : "No stock applied.",small("Order packs apply to the whole selection.")),
-    chunk(bill.totals,o=>div("buy",
-      div("item",div("flex",traceLink(o.item,o.sku || o.item),mono(o.item)),small(o.origin)),
+  function order(prices) {
+    return chunk(prices.totals,o=>div("buy",
+      div("item",div("flex",traceLink(o.price_basis||o.item,o.sku || o.item),mono(o.price_basis||o.item)),
+        o.price_basis && (o.design_items || o.price_basis!==o.item) &&
+          div("flex",small("For"),pinLinks(o.design_items||[o.item])),small(o.origin)),
       div("counts",note("Installed",amount(o.installed)), note("On hand",o.stock_assumed?"0 assumed":o.on_hand==null?"Unknown":amount(o.on_hand)),note("Pack",o.pack),
-        note("To buy",el("b","",amount(o.to_buy))),note("Per unit",unitCost(o))))));
+        note("To buy",el("b","",amount(o.to_buy))),note("Per unit",unitCost(o)))));
+  }
+  const latest=report.repriced;
+  const result=div("",div("row",el("b","","Pinned offers"),small("Order packs apply to the whole selection.")),order(bill));
+  if(latest?.error) result.append(div("hint","Current prices unavailable. ",latest.error.message));
+  else if(latest) result.append(div("row",div("flex",el("b","","Latest reviewed offers"),
+    latest.estimated && badge("Estimate","warn")),small("Same selection and stock. The pinned order stays unchanged."),
+    div("flex",small("Cost to buy"),el("b","",money(latest.purchase_cost))),
+    latest.unpriced.length>0 && div("flex",badge("Partial","warn"),small("Missing prices"),pinLinks(latest.unpriced))),order(latest));
+  return result;
 }
 function observed() {
   const b=bill.built;
   const diffs=new Map(b.deviations.map(x=>[x.path,x]));
-  return div("",div("row",div("flex",mono(b.pin),small("Serial "+b.serial),
+  return div("",div("row",div("flex",traceLink(b.pin),small("Serial "+b.serial),
     badge(countOf(b.deviations.length,"deviation"),diffs.size?"warn":""),
     b.extra.length>0 && badge(b.extra.length+" extra","warn"),
-    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":""))),
+    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":"")),small(records.get(b.pin)?.origin)),
     chunk(b.items,x=>{
       const dev=diffs.get(x.path);
       return div("row",div("flex",mono(x.path),b.extra.includes(x.path) && badge("Extra","warn")),
@@ -597,9 +632,12 @@ function showBOM() {
     return;
   }
   const price=(title,sums)=>div("total",small(title),el("strong","",Object.keys(sums).length ? Object.entries(sums).map(([k,v])=>div("",k+" "+amount(v))) : "Unknown"));
+  const stock=records.get(bill.stock);
   root.append(div("panel",
     div("bill-head",heading("Bill of materials"),div("flex",traceLink(bill.bom),bill.estimated && badge("Estimate","warn"))),
     div("prices",price("Installed cost",bill.installed_cost),price("Cost to buy",bill.purchase_cost)),
+    div("row",stock ? div("flex",small("On hand from"),traceLink(bill.stock),el("b","",stock.title)) : small("No stock applied."),
+      stock?.origin,report.repriced && small("Totals use pinned prices. See Purchase for the current comparison.")),
     bill.unpriced.length>0 && div("hint",el("b","","Partial costs. Missing prices for "+countOf(bill.unpriced.length,"item")+"."),
       div("flex",bill.unpriced.slice(0,8).map(p=>traceLink(p)),bill.unpriced.length>8 && small("See Purchase for all items.")))));
   const picker=div("switch"),body=div("");

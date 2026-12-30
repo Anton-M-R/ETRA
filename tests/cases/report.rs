@@ -466,6 +466,69 @@ fn report_keeps_ranges_stock_pack_sizes_and_observed_quantities_separate() {
 }
 
 #[test]
+fn an_order_exposes_the_count_alternative_substitution_and_current_offer_without_repricing_the_plan()
+ {
+    let p = super::bom::fasteners();
+    p.save("depot", "part", "Service fastener", json!({"sku":"SHOP-7"}));
+    p.save(
+        "unused",
+        "part",
+        "Unrelated stock",
+        json!({"sku":"INTERNAL"}),
+    );
+    p.save("shelf","stock","Bin A",json!({
+        "origin":"Reserved for service",
+        "items":[{"item":"screw@1","qty":3},{"item":"spare@1","qty":4},{"item":"unused@1","qty":77}]
+    }));
+    p.save(
+        "built",
+        "build",
+        "One field unit",
+        json!({
+            "configuration":"kit@1","origin":"Build log","serial":"L1",
+            "items":[{"path":"panels/edge","item":"depot@1","qty":6}]
+        }),
+    );
+    p.revise(
+        "screw",
+        json!({"unit_cost":"0.08","pack":8,"origin":"June quotation"}),
+    );
+    let out = p.root.join("order.html");
+    let opts = ["--stock", "shelf", "--built", "built"];
+    p.fail(
+        &[
+            &["report", "kit", "--output", out.to_str().unwrap()][..],
+            &opts,
+        ]
+        .concat(),
+        1,
+    );
+    let snap = payload(&out);
+    let related: BTreeMap<_, _> = snap["related"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| (r["pin"].as_str().unwrap(), r))
+        .collect();
+    assert_eq!(related["shelf@1"]["origin"], "Reserved for service");
+    assert_eq!(
+        related["shelf@1"]["items"],
+        json!([{"item":"screw@1","qty":3},{"item":"spare@1","qty":4}])
+    );
+    assert!(!snap.to_string().contains("unused@1"));
+    assert_eq!(related["built@1"]["origin"], "Build log");
+    assert_eq!(related["depot@1"]["sku"], "SHOP-7");
+    assert_eq!(related["spare@1"]["sku"], "S-02");
+    assert_eq!(related["screw@2"]["pack"], 8);
+    assert_eq!(related["screw@2"]["unit_cost"], "0.08");
+    assert_eq!(snap["bill"], p.ok(&[&["bom", "kit"][..], &opts].concat()));
+    assert_eq!(snap["bill"]["purchase_cost"], json!({"EUR":"1.10"}));
+    let latest = p.ok(&[&["bom", "kit", "--reprice"][..], &opts].concat());
+    assert_eq!(snap["repriced"]["totals"], latest["totals"]);
+    assert_eq!(snap["repriced"]["purchase_cost"], json!({"EUR":"0.64"}));
+}
+
+#[test]
 fn the_review_links_pending_questions_and_unselected_support_without_exposing_private_details() {
     let p = bench();
     let path = p.root.join("answer.html");

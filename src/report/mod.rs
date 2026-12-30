@@ -142,8 +142,45 @@ fn write_file(path: &Path, existing: bool, html: &str) -> Result<()> {
     Ok(())
 }
 
-fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -> Vec<Value> {
+fn context(
+    graph: &Graph,
+    check: &Value,
+    diagnostics: &[Value],
+    bill: &Value,
+    details: bool,
+) -> Vec<Value> {
     let mut pins = Pins::new();
+    // Keep purchasing and observation links out of the selected design graph.
+    let built = &bill["built"];
+    let parts: Pins = items(bill, "totals")
+        .iter()
+        .chain(items(built, "items"))
+        .map(|r| text(r, "item"))
+        .chain(
+            items(bill, "lines")
+                .iter()
+                .flat_map(|r| names(r, "alternatives")),
+        )
+        .map(str::to_owned)
+        .collect();
+    pins.extend(built["pin"].as_str().map(str::to_owned));
+    pins.extend(
+        parts
+            .iter()
+            .flat_map(|p| [p.clone(), graph.price_basis(p).to_owned()]),
+    );
+    let mut counted = Vec::new();
+    if let Some(stock) = bill["stock"].as_str() {
+        pins.insert(stock.into());
+        let relevant = bom::stock_filter(graph, &parts);
+        for item in items(graph.spec(stock), "items")
+            .iter()
+            .filter(|r| relevant(r))
+        {
+            pins.insert(text(item, "item").into());
+            counted.push(item);
+        }
+    }
     if let Some(config) = &graph.config {
         let selection = graph.spec(config);
         for pin in names(selection, "decisions") {
@@ -207,13 +244,38 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
     pins.difference(&graph.active)
         .filter(|p| graph.store.records.contains_key(*p))
         .map(|p| {
-            let mut node = graph.node(p);
+            let mut node = if graph.spec(p)["kind"] == "part" {
+                let mut offer = bom::offer(graph, p);
+                let basis = graph.price_basis(p);
+                if basis != p && parts.contains(p) {
+                    offer["price_basis"] = json!(basis);
+                }
+                offer
+            } else {
+                graph.node(p)
+            };
+            if bill["stock"] == *p {
+                node["items"] = json!(counted);
+            }
             if node["kind"] == "evidence" && graph.config.is_some() {
                 node["evidence"] = graph.evidence_review(p, details);
             }
             node
         })
         .collect()
+}
+
+/// Keep the pinned order intact even if a newer offer cannot be priced.
+fn repriced(graph: &Graph, bill: &Value) -> Value {
+    let changed = items(bill, "totals").iter().any(|r| {
+        let part = text(r, "item");
+        graph.price_basis(part) != part
+    });
+    if !changed {
+        return Value::Null;
+    }
+    bom::price_lines(graph, items(bill, "lines"), bill["stock"].as_str(), true)
+        .unwrap_or_else(|e| json!({"error":e.diagnostic()}))
 }
 
 /// Preserve unmapped and omitted components, even when a bill cannot expand.
@@ -285,9 +347,9 @@ impl Report {
         let mut model = json!({
             "version":env!("CARGO_PKG_VERSION"),"project":store.policy.name,
             "configuration":graph.config,"graph":graph.query("graph",None)?,
-            "related":context(&graph,&check,&diagnostics,self.evidence_details),"positions":other_positions(&graph,&bill),
+            "related":context(&graph,&check,&diagnostics,&bill,self.evidence_details),"positions":other_positions(&graph,&bill),
             "check":check,"review":review,"diagnostics":diagnostics,
-            "bill":bill,"branches":branches,"bill_error":bill_error,
+            "bill":bill,"branches":branches,"bill_error":bill_error,"repriced":repriced(&graph,&bill),
             "activity":self.activity.then(||activity::report(store)),
         });
         // The CLI retains the reviewer on each title correction. Omit the

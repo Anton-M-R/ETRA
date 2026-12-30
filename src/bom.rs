@@ -331,8 +331,13 @@ fn rollup<'a>(
     }))
 }
 
-/// Price a subset of expanded paths. Keep stock and order rounding at the root.
-pub(crate) fn subtotal(graph: &Graph, lines: &[Value]) -> Result<Value> {
+/// Price already expanded paths. Apply stock only for a complete order.
+pub(crate) fn price_lines(
+    graph: &Graph,
+    lines: &[Value],
+    stock: Option<&str>,
+    reprice: bool,
+) -> Result<Value> {
     let rows: Vec<_> = lines
         .iter()
         .map(|line| {
@@ -342,7 +347,32 @@ pub(crate) fn subtotal(graph: &Graph, lines: &[Value]) -> Result<Value> {
             ))
         })
         .collect::<Result<_>>()?;
-    rollup(graph, rows, None, false)
+    rollup(graph, rows, stock, reprice)
+}
+
+pub(crate) fn offer(g: &Graph, pin: &str) -> Value {
+    let mut entry = g.node(pin);
+    for k in ["currency", "unit_cost", "pack"] {
+        if let Some(v) = g.spec(pin).get(k) {
+            entry[k] = v.clone()
+        }
+    }
+    entry
+}
+
+/// One stock observation can include items unrelated to the requested work.
+pub(crate) fn stock_filter<'a>(g: &'a Graph, parts: &'a Pins) -> impl Fn(&Value) -> bool + 'a {
+    let mut ids = BTreeMap::new();
+    for pin in parts {
+        ids.entry(text(g.spec(pin), "id"))
+            .or_insert_with(Vec::new)
+            .push(pin);
+    }
+    move |row| {
+        let item = text(row, "item");
+        ids.get(text(g.spec(item), "id"))
+            .is_some_and(|group| group.iter().any(|p| g.same_part(p, item)))
+    }
 }
 
 /// Compare one unit with its plan. Another offer for the planned part is not a deviation.

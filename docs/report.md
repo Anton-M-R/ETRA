@@ -16,13 +16,13 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 [Review challenges](reasoning.md#leave-an-objection-for-the-next-reviewer) show objections and their status. Follow the question to its original target, the current revision, the proposed or reviewed answer and its supporting results. An open or reopened reviewed challenge holds a new release. Draft questions and prompts for engineering judgment can appear even when the trace check passes. Compare the stated test inputs and credited claims with the actual procedure.
 
-**Previous selection** identifies a question from an earlier reviewed configuration. **Previous design** identifies a question linked by a replacement record or a trial without that earlier selection. Follow the links to the earlier subject and the possible replacement. Decide whether the objection still applies.
+An explicit `replaces` link carries the question to the replacement. If the selection includes both designs, check the review status and applied results for each. **Previous selection** identifies a question from an earlier reviewed configuration. **Previous design** identifies a question linked by a trial without that earlier selection. Follow the links to the earlier subject and the possible replacement. Decide whether the objection still applies.
 
 **Tested designs** lists the implementations reached through the subjects, including members of a tested assembly. A linked design can still lack a passing result for a particular requirement.
 
 Follow **Conflicting evidence** from a blocked pass to the result that contradicts it. Use **Tested on** to inspect the original drawing when a revision or part number changed. Inspect the test and any rejected repeats even if the configuration omits them. A draft repeat stays outside the selection until the team selects it or it becomes an applicable reviewed repeat.
 
-Check **Separate roles** beside the verdict. The check treated two designs from one source as independent. Follow the links to the result, earlier part, configuration and any named replacements. Compare the designs before relying on that distinction.
+Check **Separate roles** beside the verdict. The check treated two designs that share a source or a member as independent. Follow the links to the result, earlier part, configuration and any named replacements. Compare the designs before relying on that distinction.
 
 Open **Repeated checks** to compare earlier failures and accepted repeats. From a passing repeat, follow **Earlier failures** to see what failed and which procedure the team used. Follow **Repeated by** to return to the accepted result. A repeat can address a failure without earning credit for a requirement.
 
@@ -36,9 +36,13 @@ Check **Critical omissions** and **Export reminders** even when the trace check 
 
 Select a position to inspect its purpose, nets, limits and evidence. Select a part to see its placements. The detail panel focuses on results for the linked design and the assemblies that contain it. Use **All subjects** or select the requirement to see results for other designs. For a shared role such as a fastener, the inherited evidence applies to the assembly.
 
-Use `--stock PIN` to apply a stock observation. **Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase.
+Use `--stock PIN` to apply a stock observation. Read its origin beside the totals. Confirm that this count applies to this order. A note that reserves stock for service cannot prevent its use in an estimate. Open the count to see the relevant items. Follow each alternative to its offer and the paths where it could be used. An alternative needs separate review before substitution.
 
-Add `--built PIN` to compare an observed build with this exact configuration. The design can pass its trace check even when a unit differs. Select the **As built** warning beside the result to see deviations, extra items and paths with no observation. A missing bill or an incomplete selection can leave some details unavailable.
+**Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase. The totals at the top use the pinned offers. When a newer reviewed offer applies, **Latest reviewed offers** shows a second calculation with the same stock, as in `bom CONFIG --stock PIN --reprice`. Check the currency, pack size and source. The comparison leaves the design and any frozen bill unchanged.
+
+Add `--built PIN` to compare an observed build with this exact configuration. The design can pass its trace check even when a unit differs. Select the **As built** warning beside the result to see deviations, extra items and paths with no observation. Select the build and actual part numbers to inspect the records. A missing bill or an incomplete selection can leave some details unavailable.
+
+Check the file before sharing it. A bill can expose supplier terms, alternative prices and project source names. Stock and build options can include count origins, serial numbers and lots even without `--evidence-details`.
 
 **Activity** is optional. With `--activity` the report includes up to 50 recent check, run, release and verification attempts across this checkout. Issue counts use the retained history. A later comparable check can resolve an issue. Missing history limits the comparison. See [activity](activity.md) for what the CLI records.
 
