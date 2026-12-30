@@ -64,6 +64,8 @@ engtrace context cover --config kit@1
 
 `investigator` is a public label in Git. Choose a role or an alias. The command never copies local activity names. `changes` pins the intended targets. This pair of fields is optional. `uses` links the purpose. Publish the draft through the team's normal Git process. A plan neither reserves a file nor changes a selection. Revise it as the work changes. Remove both fields in a new revision, approve an option after review or retire the abandoned draft to end the announcement. The briefing includes relevant plans under `outside.investigations`.
 
+`target_drafts` shows later draft revisions of the announced targets. Anyone could have made those edits. Check the actual changes before assigning them to an investigation.
+
 `comparisons` pairs local announcements. `overlap` identifies a common logical ID or file. `combined-check` identifies results to repeat on the combined design. `shared-work` marks other common inputs or consumers. An aggregate assembly, bill or configuration appears under `integration`. A shared aggregate alone says little about a collision. Check `unmapped` IDs, even if another link matched. Neither `unknown` nor `no-known-overlap` establishes independence. Always check the integrated inputs.
 
 ### Compare branches or copies
@@ -73,6 +75,7 @@ Give each worker a branch from the same commit. For separate copies, fetch each 
 The command resolves the tips once. It uses the unique common ancestor of `HEAD` and all named tips. To set the starting point explicitly, add `--base COMMIT`. It must precede or equal all tips. `work --base HEAD` compares the working files with the last commit. Keep a complete local history. Each tree needs a register at the same project path. The command reads Git blobs without switching branches or merging. It cannot see another agent's uncommitted changes. Refresh the refs to see later work.
 
 - `base`, `head` and `sides[].commit` give exact commits. The `working` side has a null commit and includes current files on disk. `questions` covers local work. For other branches inspect `sides[].records` for open points, changed parameters and reviews, and `investigations` for new or revised plans.
+- Use a distinct result ID for each independent trial. A result lists its `test`, `subjects` and `same_check_as`. The latter lists results in the base with the exact test pin and the same set of subject IDs. Subject revisions can differ. This comparison maps the scope of a trial. It gives no evidence credit.
 - `files` includes changes to controlled or bound files. Both policies count. Local changes include ignored and untracked files. Check `unowned` paths, `unmapped` IDs and `policy_changed` first. The comparison omits unrelated files and release manifests. It does not check the integrity of prior history. Use `check --base` for that.
 - `comparisons` pairs sides with changes. `divergent_pins` identifies the same pin with different saved content. The impact analysis uses the selection **at the base**. New records can contribute common inputs before their consumers are known. Check `repeat_together` even on an overlap. The command reports leads and exits zero when it can compare the inputs. A clean comparison gives no permission to integrate.
 

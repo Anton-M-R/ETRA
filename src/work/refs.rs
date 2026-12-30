@@ -1,9 +1,9 @@
 //! Read the register from each published commit. Native files stay in Git.
 //! All impact and repeat advice uses the common design, before the edits.
-use super::{Scope, Work, comparisons, graph, id, investigations, questions};
+use super::{Scope, Work, comparisons, graph, id, investigation, investigations, questions};
 use crate::checks::owner_pins;
 use crate::error::{Result, ensure};
-use crate::fields::text;
+use crate::fields::{names, text};
 use crate::graph::{Edges, Graph, Pins};
 use crate::repository::{POLICY, Tree, common_base};
 use crate::sources;
@@ -40,6 +40,31 @@ struct Base<'a> {
 }
 
 impl Base<'_> {
+    // Independent trials can use different result IDs. Only pair the same
+    // procedure on the same set of logical subjects. This grants no credit.
+    fn same_check(&self, result: &Value) -> Pins {
+        let subjects = |s: &Value| {
+            names(s, "subjects")
+                .map(|p| id(p).to_owned())
+                .collect::<Pins>()
+        };
+        let expected = subjects(result);
+        self.graph
+            .consumers
+            .get(text(result, "test"))
+            .into_iter()
+            .flatten()
+            .filter(|p| self.graph.active.contains(*p))
+            .filter(|p| {
+                let old = self.graph.spec(p);
+                old["kind"] == "evidence"
+                    && old["test"] == result["test"]
+                    && subjects(old) == expected
+            })
+            .cloned()
+            .collect()
+    }
+
     fn files(&self, g: &Graph, side: Option<&Tree>, scope: &mut Scope) -> Result<Vec<Value>> {
         let here = &g.store.policy;
         let before = &self.graph.store.policy;
@@ -113,6 +138,7 @@ impl Base<'_> {
             ..Scope::default()
         };
         let mut records = Vec::new();
+        let mut mapped_results = Pins::new();
         for (pin, old) in &before.records {
             if !after.records.contains_key(pin) {
                 scope.ids.insert(id(pin).into());
@@ -138,6 +164,17 @@ impl Base<'_> {
                 .revisions
                 .insert(pin.clone(), text(record, "digest").to_owned());
             let mut row = g.node(pin);
+            let spec = g.spec(pin);
+            if spec["kind"] == "evidence" {
+                row["test"] = spec["test"].clone();
+                row["subjects"] = spec["subjects"].clone();
+                let matches = self.same_check(spec);
+                if !matches.is_empty() && after.heads[key] == *pin {
+                    mapped_results.insert(key.to_owned());
+                    scope.affected.extend(matches.iter().cloned());
+                }
+                row["same_check_as"] = json!(matches);
+            }
             row["change"] = json!(change);
             row["before"] = json!(before.heads.get(key));
             records.push(row);
@@ -149,10 +186,11 @@ impl Base<'_> {
             .collect::<Pins>()
         {
             scope.announce(g, &pin);
-            announced.push(g.node(&pin));
+            announced.push(investigation(g, &pin));
         }
         let files = self.files(g, tree, &mut scope)?;
         scope.trace(self.graph)?;
+        scope.unknown.retain(|key| !mapped_results.contains(key));
         // New announcement IDs are expected to be absent in the common design.
         // Keep any of their intended targets which could not be located.
         for plan in &announced {

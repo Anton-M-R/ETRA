@@ -6,12 +6,15 @@ use crate::model::OBLIGATIONS;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub(crate) fn pending(g: &Graph, selected: &str) -> Option<Value> {
+pub(crate) fn pending_pin<'a>(g: &'a Graph, selected: &str) -> Option<&'a str> {
     let head = &g.store.heads[text(g.spec(selected), "id")];
     let record = &g.store.records[head];
-    if head == selected || record["state"] != "draft" || record.get("retirement").is_some() {
-        return None;
-    }
+    (head != selected && record["state"] == "draft" && record.get("retirement").is_none())
+        .then_some(head)
+}
+
+pub(crate) fn pending(g: &Graph, selected: &str) -> Option<Value> {
+    let head = pending_pin(g, selected)?;
     let spec = g.spec(head);
     let mut row =
         json!({"selected":selected,"pin":head,"title":spec["title"],"reason":spec["reason"]});

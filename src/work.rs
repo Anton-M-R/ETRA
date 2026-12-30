@@ -32,11 +32,20 @@ pub(crate) fn investigations(store: &Store) -> impl Iterator<Item = &String> {
     })
 }
 
+fn investigation(g: &Graph, pin: &str) -> Value {
+    let mut row = g.node(pin);
+    let drafts: BTreeSet<_> = names(g.spec(pin), "changes")
+        .filter_map(|p| crate::reasoning::pending_pin(g, p))
+        .collect();
+    row["target_drafts"] = json!(drafts);
+    row
+}
+
 pub(crate) fn related(g: &Graph, relevant: &Pins) -> Vec<Value> {
     let ids: BTreeSet<_> = relevant.iter().map(|p| id(p)).collect();
     investigations(g.store)
         .filter(|p| names(g.spec(p), "changes").any(|x| ids.contains(id(x))))
-        .map(|p| g.node(p))
+        .map(|p| investigation(g, p))
         .collect()
 }
 
@@ -210,7 +219,7 @@ impl Work {
             };
             scope.announce(&g, pin);
             scope.trace(&g)?;
-            let mut row = g.node(pin);
+            let mut row = investigation(&g, pin);
             row["unmapped"] = json!(scope.unknown);
             plans.push(row);
             scopes.push(scope);

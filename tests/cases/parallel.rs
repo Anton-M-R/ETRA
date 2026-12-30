@@ -430,3 +430,67 @@ fn new_contributors_can_share_a_budget_before_the_common_graph_knows_their_ids()
     assert_eq!(side(&work, "working")["unmapped"], json!(["shade"]));
     assert_eq!(side(&work, "bezel")["unowned"], json!([]));
 }
+
+#[test]
+fn separate_trial_result_ids_keep_the_scope_of_the_original_check() {
+    let p = examples::bench();
+    let base = p.commit("Keep the released selection");
+    p.git(&["switch", "-c", "layout"]);
+    p.write("electrical/layout.txt", "Move the probe");
+    p.commit("Move a trace");
+    p.git(&["switch", "-c", "cover-trial", &base]);
+    p.write("mechanical/cover.txt", "Use a wider hole");
+    p.cli(&["save", "-"], Some(p.edit("cover")), 0);
+    let result = json!({"test":"fit@1","subjects":["cover@2","carrier@1"],
+        "conditions":"Worst limits","outcome":"pass","observed":"Trial fit"});
+    p.draft(
+        "new-fit",
+        "evidence",
+        "New cover with the original carrier",
+        result.clone(),
+    );
+    let compare = || p.ok(&["work", "--config", "kit", "--with", "layout"]);
+    let work = compare();
+    assert_eq!(
+        pair(&work, "working", "layout")["relation"],
+        "no-known-overlap"
+    );
+    let working = side(&work, "working");
+    assert_eq!(working["unmapped"], json!([]));
+    let entry = working["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["pin"] == "new-fit@1")
+        .unwrap();
+    assert_eq!(entry["same_check_as"], json!(["fit-run@1"]));
+    assert_eq!(entry["subjects"], result["subjects"]);
+    assert_eq!(entry["test"], "fit@1");
+    assert!(entry.get("observed").is_none());
+    p.draft(
+        "partial",
+        "evidence",
+        "Only the cover",
+        merge(result, json!({"subjects":["cover@2"]})),
+    );
+    let work = compare();
+    assert_eq!(side(&work, "working")["unmapped"], json!(["partial"]));
+    assert_eq!(pair(&work, "working", "layout")["relation"], "unknown");
+}
+
+#[test]
+fn announced_targets_expose_pending_edits_without_assuming_authorship() {
+    let p = examples::bench();
+    announce(&p, "small", "design", "Reduce the hole", "cover@1");
+    p.write("mechanical/cover.txt", "Move the screw");
+    p.cli(&["save", "-"], Some(p.edit("cover")), 0);
+    let plans = || p.ok(&["work", "--config", "kit@1"])["investigations"].take();
+    assert_eq!(plans()[0]["target_drafts"], json!(["cover@2"]));
+    let refs = p.ok(&["work", "--base", "HEAD"]);
+    assert_eq!(
+        side(&refs, "working")["investigations"][0]["target_drafts"],
+        json!(["cover@2"])
+    );
+    p.ok(&["retire", "cover@2", "--reason", "Use the original drawing"]);
+    assert_eq!(plans()[0]["target_drafts"], json!([]));
+}
