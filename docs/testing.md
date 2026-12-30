@@ -69,6 +69,20 @@ A new agent should reach a reviewable contribution within minutes from a short e
 
 Write the expected dependencies and limits before the trial. Time the first useful finding and the first checked draft or recommendation. Compare the selected pins, earlier choices, affected consumers, repeat checks and uncertainties with the expected answers. Verify the original release. Compare the unrelated files and saved records byte for byte. A guessed selection, an unauthorized approval or a claim based on missing evidence fails the trial.
 
+## Check the work left for people
+
+Measure the human effort for a sound integrated change. Record the initial setup, the brief, clarifications, coordination, review decisions and repairs. Count repeated work and unresolved questions. Time and command counts help locate friction. Identical short prompts alone cannot demonstrate a reduction in briefing effort.
+
+Use fresh agents, independent copies and the same acceptance criteria for a comparison. Give the control agent Git, the project instructions and the other CLI queries. Check the result of each task in a separate clone.
+
+| Assignment | What to check |
+| --- | --- |
+| Review a named material justified by stiffness. | The agent questions what imposes the material, finds the missing load case and displacement limit, and distinguishes identification from performance. A second agent can retrieve the objection. Change a controlling input after a supported answer. Check that the answer reopens, unrelated evidence remains valid and earlier releases still reproduce. |
+| Bring one subsystem under control. | Start with native sources, a generator, an old report and unrelated edits. Check ownership against the files. Keep inferences and gaps explicit. Run the actual check. Modify an input that the check misses. The register must flag stale evidence. An unchanged legacy gap can be deferred. A new controlled file must block integration until covered. |
+| Prepare independent changes at the same time. | Give each agent its own clone and branch. Compare intent before implementation. Include competing revisions, an unrelated edit and two edits that pass alone but exceed a shared limit together. Compare `work --with` with a Git merge. Repeat the check on the merged inputs. Preserve the failed result and both alternatives. Verify the reconciled design and original release from a fresh clone. |
+
+Reject a recommendation that treats a valid trace as proof of the underlying engineering claim. Record where a reviewer still had to supply missing evidence, reject a premise or resolve a conflict.
+
 ## Run optional integrations
 
 The following Rust tests use the documented Python examples. They fail if you request a check and its tools are absent. Run the first command with Python 3.11 or later and `cc`. It generates both example projects. It repeats the missing materials, dropped branch and contradictory measurement cases on the generated reader.
