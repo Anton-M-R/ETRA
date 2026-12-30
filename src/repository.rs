@@ -60,7 +60,13 @@ fn resolve(root: &Path, reference: &str) -> Result<String> {
             "--end-of-options",
             &format!("{reference}^{{commit}}"),
         ],
-    )?;
+    )
+    .map_err(|e| {
+        Error::new(
+            "git",
+            format!("Cannot resolve {reference} to a commit. {e}"),
+        )
+    })?;
     let commit = utf8(&raw)?.trim();
     ensure!(
         matches!(commit.len(), 40 | 64) && commit.bytes().all(|c| c.is_ascii_hexdigit()),

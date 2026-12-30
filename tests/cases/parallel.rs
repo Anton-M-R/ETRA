@@ -338,7 +338,6 @@ fn competing_interface_revisions_expose_different_values_and_the_shared_checks()
     }
     for args in [
         &["work", "--base", "long", "--with", "long"][..],
-        &["work", "--with", "missing"],
         &["work", "--with", "long", "--with", "long"],
         &["work", "--with", "working"],
     ] {
@@ -502,6 +501,15 @@ fn announced_targets_expose_pending_edits_without_assuming_authorship() {
 fn a_register_error_identifies_the_branch_or_the_common_base() {
     let p = project();
     let base = p.git(&["rev-parse", "HEAD"]);
+    for args in [
+        &["work", "--with", "HEAD", "--with", "missing-branch"][..],
+        &["work", "--base", "missing-branch", "--with", "HEAD"],
+    ] {
+        let missing = p.fail(args, 2);
+        assert!(codes(&missing).contains("git"));
+        let message = missing["diagnostics"][0]["message"].as_str().unwrap();
+        assert!(message.contains("missing-branch"), "{message}");
+    }
     p.git(&["switch", "-c", "incoming"]);
     p.write(".engtrace/records/README.md", "Unexpected note");
     let tip = p.commit("Unrelated file under the register");

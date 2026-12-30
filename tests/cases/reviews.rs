@@ -273,6 +273,7 @@ fn an_approval_and_a_withdrawal_of_the_same_requirement_must_be_reconciled() {
     assert!(codes(&blocked).contains("invalid"));
     let message = blocked["diagnostics"][0]["message"].as_str().unwrap();
     assert!(message.contains("read@1"), "{message}");
+    assert!(message.contains("accepted base"), "{message}");
     for event in [approval, withdrawal] {
         let file = format!(
             ".engtrace/reviews/{}.json",

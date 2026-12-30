@@ -478,7 +478,7 @@ impl Store {
                     .and_then(|a| a.keys().next())
                 {
                     return Err(Error::invalid(format!(
-                        "Conflicting reviews of {pin}. Reconcile approval {} and withdrawal {} on the source branches before merging.",
+                        "Conflicting reviews of {pin}. Approval {} conflicts with withdrawal {}. Preserve both branches. Start from the accepted base in Git and reapply the agreed changes.",
                         review_path(approval),
                         review_path(text(retirement, "digest"))
                     )));
