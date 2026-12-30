@@ -65,6 +65,8 @@ The [format 16 fixture](../tests/fixtures/format-16.json) edits the source in a 
 
 The [format 17 fixture](../tests/fixtures/format-17.json) includes the old and new designs in a service assembly. The current reader reproduces the old release with a hold. Separate tests follow a moved drawing, added shop notes and two renumbered parts from one generator.
 
+The [format 18 fixture](../tests/fixtures/format-18.json) adds an unrelated service configuration that includes both drawing numbers. The old release reproduces with a hold. A separate test checks a stock transition within one configuration. A shared generator can still produce independent parts. The check preserves the basis for separating them in the release.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.

@@ -30,7 +30,7 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | `inspection-scope` | One inspection names several obligations. Check what it actually observed for each one. |
 | `conditions-differ` | The condition strings differ. Equivalent wording can differ. Identical wording can hide a missing load case. |
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
-| `separate-roles` | A reviewed configuration used two designs from one source. Check whether the failed trial on the other design matters here. Inspect `together_in`, `other_subject` and `failure`. |
+| `separate-roles` | This configuration first used two designs together from one source. Check whether the failed trial on the other design matters here. Inspect `together_in`, `other_subject` and `failure`. |
 
 When you approve a configuration, `prior-failures` lists earlier trials without a matching reviewed repeat. Run `approve PIN --reviewed-by NAME --dry-run` to preview the questions. Use `check --config PIN` for the full check, including the freshness of repeat reports. A single configuration approval gives that command in `next`.
 

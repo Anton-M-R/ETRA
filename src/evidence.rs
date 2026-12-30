@@ -155,12 +155,7 @@ pub(crate) fn adverse(
                 || store.before_clarifications(p) == store.before_clarifications(pin)
         })
     };
-    let renumbers = crate::renumber::Renumberings::new(
-        store,
-        historical_format,
-        &design,
-        selected["variant"].as_str(),
-    );
+    let renumbers = crate::renumber::Renumberings::new(store, historical_format, &design, config);
     let retained = |old: &str| -> Pins {
         if by_id.contains_key(id(old)) {
             return active(old).into_iter().cloned().collect();
@@ -398,6 +393,12 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         });
         if names(failed, "subjects").any(|p| !subjects.contains(p)) {
             issue["observed_subjects"] = failed["subjects"].clone();
+            if subjects.len() > items(failed, "subjects").len() {
+                issue["message"] = json!(format!(
+                    "{} If one generator makes several parts, check the bill slots or name each prior design with replaces.",
+                    text(&issue, "message")
+                ));
+            }
         }
         out.push(issue);
         disputed.extend(conflicting.into_iter().map(String::from));

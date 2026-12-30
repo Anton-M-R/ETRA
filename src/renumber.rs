@@ -16,8 +16,8 @@ fn binding<'a>(store: &'a Store, pin: &str) -> Option<Binding<'a>> {
     (!hashes.as_object()?.is_empty()).then_some((&spec["kind"], &spec["read"], hashes))
 }
 
-/// Path changes are relevant only within the same bill and slot.
-fn content(binding: Binding<'_>) -> (&Value, Vec<&str>) {
+/// Within one bill slot the source can move or change content.
+fn source_keys(binding: Binding<'_>) -> [(&Value, bool, Vec<&str>); 2] {
     let (_, read, hashes) = binding;
     let mut digests: Vec<_> = hashes
         .as_object()
@@ -26,7 +26,13 @@ fn content(binding: Binding<'_>) -> (&Value, Vec<&str>) {
         .map(|v| v.as_str().unwrap())
         .collect();
     digests.sort_unstable();
-    (read, digests)
+    let paths = hashes
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    [(read, false, digests), (read, true, paths)]
 }
 
 /// Index only when a subject has disappeared. One lookup serves all the
@@ -35,7 +41,7 @@ pub(crate) struct Renumberings<'s> {
     store: &'s Store,
     format: Option<u64>,
     selection: &'s Pins,
-    variant: Option<&'s str>,
+    config: &'s str,
     index: OnceCell<Index<'s>>,
 }
 
@@ -44,12 +50,15 @@ struct Index<'s> {
     pins: HashMap<&'s str, Vec<&'s str>>,
     groups: HashMap<&'s str, HashSet<(&'s str, Option<Binding<'s>>)>>,
     predecessors: HashMap<&'s str, HashSet<&'s str>>,
+    successors: HashMap<&'s str, Vec<&'s str>>,
 }
 
 impl<'s> Index<'s> {
     fn new(lookup: &Renumberings<'s>) -> Self {
         let store = lookup.store;
         let mut index = Self::default();
+        let current = &store.specs[lookup.config];
+        let local = lookup.format.is_none_or(|f| f >= 19);
         for (pin, spec) in &store.specs {
             let kind = text(spec, "kind");
             index.pins.entry(kind).or_default().push(pin);
@@ -60,16 +69,69 @@ impl<'s> Index<'s> {
             }
             let legacy = lookup.format == Some(17);
             if !legacy && kind == "bom" && lookup.selection.contains(pin) {
-                index.record_slots(store, pin, spec, lookup.variant);
+                index.record_slots(store, pin, spec, current["variant"].as_str(), local);
+            }
+            if local
+                && let Some(previous) = spec["replaces"].as_str()
+                && (store.records[pin]["state"] == "reviewed" || lookup.selection.contains(pin))
+            {
+                index.successors.entry(previous).or_default().push(pin);
             }
             if (kind == "configuration"
                 || (legacy && kind == "assembly" && items(spec, "uses").len() >= 2))
+                && (!local
+                    || (spec["id"] == current["id"] && revision(pin) < revision(lookup.config)))
                 && store.records[pin]["state"] == "reviewed"
             {
                 index.record_group(store, pin, spec, legacy);
             }
         }
+        if local {
+            // A service kit or a temporary phase-in is not evidence that
+            // two drawing numbers always referred to separate parts.
+            for uses in index.groups.values_mut() {
+                let first = uses.iter().map(|(p, _)| revision(p)).min().unwrap();
+                uses.retain(|(p, source)| revision(p) == first && source.is_some());
+            }
+            index.record_replacements(store, lookup.selection);
+        }
         index
+    }
+
+    /// An exact predecessor names one output of a shared generator. Follow
+    /// its own earlier names without making them design inputs.
+    fn record_replacements(&mut self, store: &'s Store, selection: &Pins) {
+        if self.successors.is_empty() {
+            return;
+        }
+        for pin in selection {
+            let spec = &store.specs[pin];
+            if !DESIGNS.contains(&text(spec, "kind")) {
+                continue;
+            }
+            let id = text(spec, "id");
+            let mut pending = vec![pin.as_str()];
+            let mut seen = HashSet::new();
+            while let Some(p) = pending.pop() {
+                if !seen.insert(p) {
+                    continue;
+                }
+                let prior = &store.specs[p];
+                if let Some(old) = prior["replaces"].as_str()
+                    && (selection.contains(p) || store.records[p]["state"] == "reviewed")
+                {
+                    self.predecessors
+                        .entry(id)
+                        .or_default()
+                        .insert(text(&store.specs[old], "id"));
+                    pending.push(old);
+                }
+                if revision(p) > 1 {
+                    let previous = format!("{}@{}", text(prior, "id"), revision(p) - 1);
+                    pending.push(store.specs.get_key_value(&previous).unwrap().0.as_str());
+                }
+            }
+        }
     }
 
     /// Keep a link to the earlier occupant of each selected fabrication slot.
@@ -80,6 +142,7 @@ impl<'s> Index<'s> {
         pin: &str,
         bill: &'s Value,
         variant: Option<&str>,
+        keep_renamed: bool,
     ) {
         if revision(pin) == 1 || !crate::bom::offers(bill, variant) {
             return;
@@ -90,20 +153,29 @@ impl<'s> Index<'s> {
                 Some((text(line, "slot"), text(&store.specs[design], "id")))
             })
         };
-        let current: HashMap<_, _> = designs(bill).collect();
+        let current: HashSet<_> = designs(bill).map(|(_, design)| design).collect();
         if current.is_empty() {
             return;
         }
-        for n in 1..revision(pin) {
+        let mut history: HashMap<_, HashSet<_>> = HashMap::new();
+        for n in 1..=revision(pin) {
             let key = format!("{}@{n}", text(bill, "id"));
             let before = &store.specs[&key];
-            if store.records[&key]["state"] != "reviewed" || !crate::bom::offers(before, variant) {
+            if key != pin
+                && (store.records[&key]["state"] != "reviewed"
+                    || !crate::bom::offers(before, variant))
+            {
                 continue;
             }
-            for (slot, old) in designs(before) {
-                if let Some(new) = current.get(slot) {
-                    self.predecessors.entry(new).or_default().insert(old);
+            for (slot, design) in designs(before) {
+                let earlier = history.entry(slot).or_default();
+                if (keep_renamed || key == pin) && current.contains(design) && !earlier.is_empty() {
+                    self.predecessors
+                        .entry(design)
+                        .or_default()
+                        .extend(earlier.iter().copied());
                 }
+                earlier.insert(design);
             }
         }
     }
@@ -177,13 +249,13 @@ impl<'s> Renumberings<'s> {
         store: &'s Store,
         format: Option<u64>,
         selection: &'s Pins,
-        variant: Option<&'s str>,
+        config: &'s str,
     ) -> Self {
         Self {
             store,
             format,
             selection,
-            variant,
+            config,
             index: OnceCell::new(),
         }
     }
@@ -194,16 +266,22 @@ impl<'s> Renumberings<'s> {
         let index = self.index.get()?;
         let id = |pin: &str| text(&self.store.specs[pin], "id");
         let groups = index.groups.get(id(old))?;
-        let key = binding(self.store, old)?;
         self.selection.iter().find_map(|pin| {
             if !index.separate(id(old), id(pin)) {
                 return None;
             }
-            groups
-                .intersection(index.groups.get(id(pin))?)
-                .filter_map(|(config, source)| {
-                    (*source == Some(key)).then_some((pin.as_str(), *config))
-                })
+            std::iter::once(id(pin))
+                .chain(
+                    index
+                        .predecessors
+                        .get(id(pin))
+                        .into_iter()
+                        .flatten()
+                        .copied(),
+                )
+                .filter_map(|role| index.groups.get(role))
+                .flat_map(|other| groups.intersection(other))
+                .map(|(config, _)| (pin.as_str(), *config))
                 .min()
         })
     }
@@ -216,18 +294,22 @@ impl<'s> Renumberings<'s> {
         candidates: impl Iterator<Item = &'a String>,
     ) -> Pins {
         let store = self.store;
-        let Some(first) = binding(store, old) else {
-            return Pins::new();
-        };
         if self.format.is_some_and(|f| f < 16) {
+            let Some(first) = binding(store, old) else {
+                return Pins::new();
+            };
             return candidates
                 .filter(|p| binding(store, p) == Some(first))
                 .cloned()
                 .collect();
         }
+        if self.format.is_some_and(|f| f < 19) && binding(store, old).is_none() {
+            return Pins::new();
+        }
         let id = |pin: &str| text(&store.specs[pin], "id");
+        let kind = &store.specs[old]["kind"];
         let selected: BTreeMap<_, _> = candidates
-            .filter(|p| &store.specs[*p]["kind"] == first.0)
+            .filter(|p| &store.specs[*p]["kind"] == kind)
             .map(|p| (id(p), p))
             .collect();
         if selected.is_empty() {
@@ -288,11 +370,16 @@ impl<'s> Renumberings<'s> {
             {
                 aliases.entry(key).or_insert_with(Vec::new).push(pin);
                 if let Some(before) = index.predecessors.get(id(pin)) {
-                    for &prior in before {
-                        moves
-                            .entry((prior, content(key)))
-                            .or_insert_with(Vec::new)
-                            .push(pin);
+                    for location in source_keys(key) {
+                        if self.format == Some(18) && location.1 {
+                            continue;
+                        }
+                        for &prior in before {
+                            moves
+                                .entry((prior, location.clone()))
+                                .or_insert_with(Vec::new)
+                                .push(pin);
+                        }
                     }
                 }
             }
@@ -310,16 +397,21 @@ impl<'s> Renumberings<'s> {
                 }
                 continue;
             }
+            if let Some(next) = index.successors.get(pin) {
+                pending.extend(next);
+            }
             if eligible(pin)
                 && let Some(key) = binding(store, pin)
             {
                 if let Some(matches) = aliases.remove(&key) {
                     pending.extend(matches.into_iter().filter(|p| id(p) != id(pin)));
                 }
-                if !moves.is_empty()
-                    && let Some(moved) = moves.remove(&(id(pin), content(key)))
-                {
-                    pending.extend(moved);
+                if !moves.is_empty() {
+                    for location in source_keys(key) {
+                        if let Some(moved) = moves.remove(&(id(pin), location)) {
+                            pending.extend(moved);
+                        }
+                    }
                 }
             }
             let next = format!("{}@{}", id(pin), revision(pin) + 1);

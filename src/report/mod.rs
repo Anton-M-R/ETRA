@@ -166,8 +166,24 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
     for row in items(check, "pending_questions") {
         pins.insert(text(row, "pin").into());
     }
-    for row in diagnostics.iter().chain(items(check, "retests")) {
-        for key in ["pin", "current", "failure", "test"] {
+    for pin in &graph.active {
+        if let Some(old) = graph.spec(pin)["replaces"].as_str() {
+            pins.insert(old.into());
+        }
+    }
+    for row in diagnostics
+        .iter()
+        .chain(items(check, "retests"))
+        .chain(&graph.role_questions)
+    {
+        for key in [
+            "pin",
+            "current",
+            "failure",
+            "test",
+            "other_subject",
+            "together_in",
+        ] {
             if let Some(pin) = row[key].as_str() {
                 pins.insert(pin.into());
             }

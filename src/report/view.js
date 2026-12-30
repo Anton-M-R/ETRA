@@ -186,6 +186,7 @@ function pinLinks(pins) {
 }
 function reviewQuestion(row) {
   return div("row",div("flex",traceLink(row.pin),badge(row.code)),row.question,
+    row.failure && div("flex",traceLink(row.failure),traceLink(row.other_subject),traceLink(row.together_in)),
     row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("engtrace "+row.next.join(" ")));
 }
 function challengeStatus(row) {
@@ -206,6 +207,7 @@ function detailsFor(n) {
     origin:"Origin",reason:"Rationale",goal:"Goal",constraints:"Constraints",reopen:"Revisit when",
     datum:"Datum",envelope:"Envelope",open:"Open questions",sku:"SKU"};
   const detail=el("dl","",Object.entries(fields).map(([k,title])=>note(title,n[k])));
+  if(n.replaces) detail.append(note("Replaces",traceLink(n.replaces)));
   if (n.kind==="challenge") {
     const row=check.challenges.find(c=>c.pin===n.pin);
     if (row) {
@@ -483,7 +485,8 @@ function showReview() {
   const path=p=>div("row",mono(p));
   if (blockers.length) root.append(blockerList(blockers));
   list("Review challenges",check.challenges,objection,true);
-  list("Questions for review",check.prompts,reviewQuestion);
+  list("Separate roles",roleQuestions,reviewQuestion,true);
+  list("Questions for review",check.prompts.filter(q=>q.code!=="separate-roles"),reviewQuestion);
   list("Draft questions",check.pending_questions,q=>div("row",div("flex",traceLink(q.pin),small("Draft after"),traceLink(q.selected)),q.open.map(t=>small(t))));
   list("Files without an owner",gaps,d=>path(d.path),!blockers.length);
   list("Affected records",check.needs_review,p=>entry(p));
@@ -704,6 +707,7 @@ $("#refresh-note").textContent=(configuration?"The command keeps the exact revis
 $("#refresh").onclick=()=>$("#help").showModal();
 
 const pass=!diagnostics.length;
+const roleQuestions=check.prompts.filter(q=>q.code==="separate-roles");
 const deferred=check.deferred?.length||0;
 const title=selected?.title || "Working register";
 document.title=title+" · "+report.project+" · Engineering Trace";
@@ -719,6 +723,12 @@ const status=pass?(deferred?"Legacy gaps deferred":configuration?"Trace check pa
 const tone=pass?(deferred?"warn":"good"):"bad";
 $("#verdict").append(div("status "+tone,el("span","mark",pass&&!deferred?"✓":"!"),status),
   small(countOf(diagnostics.length,"finding")+" · "+pending.size+" affected"+(deferred?" · "+deferred+" deferred":"")));
+if(roleQuestions.length) {
+  $("#verdict").append(button("badge warn",()=>{
+    navigate("review");
+    inspect(roleQuestions[0].pin);
+  },countOf(roleQuestions.length,"separate role")+" to review ›"));
+}
 if(bill?.built) {
   const {deviations,extra,unrecorded}=bill.built;
   const gaps=[];

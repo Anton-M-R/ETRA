@@ -103,6 +103,11 @@ fn replacements(
 ) -> Pins {
     let kind = text(old.spec(subject), "kind");
     if DESIGNS.contains(&kind) {
+        // A successor can already be in use while the last batch of
+        // the earlier drawing is still selected.
+        if g.historical_format.is_none_or(|f| f >= 19) {
+            return renumbers.replacements(subject, g.active.iter());
+        }
         return renumbers.replacements(subject, g.active.difference(previous));
     }
     let mut found = Pins::new();
@@ -146,7 +151,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
     let mut transition = true;
     let mut added = Pins::new();
     let renumbers =
-        crate::renumber::Renumberings::new(g.store, g.historical_format, &g.active, g.variant());
+        crate::renumber::Renumberings::new(g.store, g.historical_format, &g.active, config);
     for n in (1..rev).rev() {
         if missing.is_empty() {
             break;

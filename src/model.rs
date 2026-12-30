@@ -217,6 +217,9 @@ fn keys(kind: &str) -> Result<(Vec<&'static str>, Vec<&'static str>)> {
     if kind == "challenge" {
         allowed.retain(|s| matches!(*s, "id" | "kind" | "title" | "reason"));
     }
+    if DESIGNS.contains(&kind) {
+        allowed.push("replaces");
+    }
     allowed.extend_from_slice(extra);
     allowed.extend_from_slice(required);
     let mut needed = vec!["id", "kind", "title"];
@@ -295,6 +298,9 @@ pub fn schema(kind: Option<&str>) -> Result<Value> {
         if let Some(description) = shape {
             nested[key] = description;
         }
+    }
+    if allowed.contains(&"replaces") {
+        references["replaces"] = json!([kind]);
     }
     if allowed.contains(&"uses") {
         relations["uses"] = json!(
@@ -410,6 +416,14 @@ pub fn validate(spec: &Value) -> Result<()> {
     let (allowed, required) = keys(kind)?;
     fields(spec, &allowed, &required, "record")?;
     let id = identifier(string(&spec["id"], "id")?)?;
+    if let Some(value) = spec.get("replaces") {
+        let (old, _) = split_pin(string(value, "replaces")?)?;
+        ensure!(
+            old != id,
+            "invalid",
+            "Use base for another revision of {id}"
+        );
+    }
     for key in ["critical", "joint"] {
         if let Some(v) = spec.get(key) {
             ensure!(v.is_boolean(), "invalid", "{key} must be boolean");
@@ -608,6 +622,9 @@ pub fn validate_links(spec: &Value, specs: &BTreeMap<String, Value>) -> Result<B
     }
     for pin in names(spec, "changes") {
         include(pin, "changes", &[])?;
+    }
+    if let Some(pin) = spec["replaces"].as_str() {
+        include(pin, "replaces", &[text(spec, "kind")])?;
     }
     if spec["kind"] == "challenge" {
         include(text(spec, "target"), "target", crate::challenges::TARGETS)?;

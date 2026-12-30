@@ -1,7 +1,7 @@
 //! Exercise the exported document through the installed command.
 use crate::support::{examples::bench, *};
 
-fn payload(path: &Path) -> Value {
+pub(super) fn payload(path: &Path) -> Value {
     let html = fs::read_to_string(path).unwrap();
     let data = html
         .split_once(r#"<script id="snapshot" type="application/json">"#)

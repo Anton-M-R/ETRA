@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub const FORMAT: u64 = 18;
+pub const FORMAT: u64 = 19;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -114,6 +114,22 @@ fn manifest(
             body["previous_questions"][pin] = json!({"digest":store.records[pin]["digest"],
                 "previous_selection":row["previous_selection"],"previous_target":row["previous_target"],
                 "possible_replacements":row["possible_replacements"]});
+        }
+    }
+    if format >= 19 {
+        let roles: Vec<_> = items(report, "prompts")
+            .iter()
+            .filter(|row| row["code"] == "separate-roles")
+            .map(|row| {
+                let failure = text(row, "failure");
+                let group = text(row, "together_in");
+                json!({"subject":row["pin"],"other_subject":row["other_subject"],
+                    "failure":failure,"failure_digest":store.records[failure]["digest"],
+                    "together_in":group,"configuration_digest":store.records[group]["digest"]})
+            })
+            .collect();
+        if !roles.is_empty() {
+            body["separate_roles"] = json!(roles);
         }
     }
     Ok(seal(body))

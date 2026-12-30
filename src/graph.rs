@@ -416,6 +416,7 @@ impl<'a> Graph<'a> {
             "reopen",
             "previous",
             "replacement",
+            "replaces",
             "board",
             "verification",
             "variant",

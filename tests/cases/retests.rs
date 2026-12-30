@@ -353,8 +353,9 @@ fn two_members_of_one_assembly_are_distinct_even_with_one_generator() {
         conflict(&p.fail(&["check", "--config", "pair"], 1))["subjects"],
         json!(["face@1"])
     );
-    select(&p, "open", json!(["carrier@1"]));
-    let open = p.ok(&["context", "carrier", "--config", "open"]);
+    result(&p, "back", json!(["carrier@1"]), "pass");
+    p.revise("pair", json!({"roots":["carrier@1"],"evidence":["back@1"]}));
+    let open = p.ok(&["context", "carrier", "--config", "pair"]);
     let notice = open["prompts"]
         .as_array()
         .unwrap()
@@ -365,12 +366,52 @@ fn two_members_of_one_assembly_are_distinct_even_with_one_generator() {
     assert_eq!(notice["other_subject"], "face@1");
     assert_eq!(notice["together_in"], "pair@1");
     assert_eq!(notice["next"], json!(["show", "bench@1"]));
+    let path = p.root.join("report.html");
+    p.ok(&["report", "pair", "--output", path.to_str().unwrap()]);
+    let view = super::report::payload(&path);
+    for key in ["bench@1", "face@1", "pair@1"] {
+        assert!(
+            view["related"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|r| r["pin"] == key),
+            "{key}"
+        );
+    }
     p.write("design/carrier.scad", "cube(11);");
     p.revise("carrier", json!({}));
-    select(&p, "large", json!(["carrier@2"]));
+    result(&p, "large", json!(["carrier@2"]), "pass");
+    p.revise(
+        "pair",
+        json!({"roots":["carrier@2"],"evidence":["large@1"]}),
+    );
     p.commit("Use the carrier without the front face");
-    let manifest = p.ok(&["release", "carrier", "large@1"]);
+    let manifest = p.ok(&["release", "carrier", "pair@3"]);
     assert_eq!(manifest["retests"], json!([]));
+    let separate = &manifest["separate_roles"][0];
+    assert_eq!(separate["failure"], "bench@1");
+    assert_eq!(
+        separate["failure_digest"],
+        p.ok(&["show", "bench@1"])["digest"]
+    );
+    assert_eq!(separate["together_in"], "pair@1");
+    assert_eq!(separate["subject"], "carrier@2");
+    assert_eq!(p.ok(&["verify", "carrier"]), manifest);
+
+    p.revise("face", json!({}));
+    result(&p, "trial", json!(["face@2"]), "fail");
+    let updated = p.ok(&["check", "--config", "pair"]);
+    assert!(
+        updated["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|q| q["code"] == "separate-roles"
+                && q["failure"] == "trial@1"
+                && q["other_subject"] == "face@2"
+                && q["together_in"] == "pair@1")
+    );
     assert_eq!(p.ok(&["verify", "carrier"]), manifest);
 }
 
@@ -418,13 +459,22 @@ fn two_fabricated_lines_establish_distinct_roles_only_when_selected_together() {
         "Both pieces",
         json!({"roots":["panels@2"]}),
     );
-    // Reviewing the configuration cannot promote its draft bill.
-    assert_eq!(
-        conflict(&p.fail(&["check", "--config", "trial"], 1))["pin"],
-        "bench@1"
+    p.revise(
+        "both",
+        json!({"roots":["carrier@1"],"evidence":["trial-gap@1"]}),
     );
+    // Reviewing the configuration cannot promote its draft bill.
+    let held = |config| {
+        assert_eq!(
+            conflict(&p.fail(&["check", "--config", config], 1))["pin"],
+            "bench@1"
+        )
+    };
+    held("both");
     p.ok(&["approve", "panels@2", "--reviewed-by", "tester"]);
-    p.ok(&["check", "--config", "trial"]);
+    p.ok(&["check", "--config", "both"]);
+    // That review cannot settle a different product's failure.
+    held("trial");
 }
 
 #[test]
@@ -674,6 +724,14 @@ fn bill_slots_keep_the_right_roles_when_two_parts_from_one_file_get_new_numbers(
     let current = check();
     assert_eq!(current["data"]["retests"][0]["repeat"], "bench@2");
     assert!(!codes(&current).contains("conflicting-evidence"));
+    let mut renamed = cut("f-20@1", "c-10@1");
+    renamed["lines"][0]["slot"] = json!("f-20");
+    renamed["lines"][1]["slot"] = json!("c-10");
+    p.revise("list", renamed);
+    p.revise("job", json!({"roots":["list@3"]}));
+    let renamed = p.fail(&["check", "--config", "job@3"], 1);
+    assert_eq!(renamed["data"]["retests"][0]["repeat"], "bench@2");
+    assert!(!codes(&renamed).contains("conflicting-evidence"));
 }
 
 #[test]
@@ -718,4 +776,159 @@ fn a_moved_drawing_with_the_same_bill_slot_keeps_the_failure() {
     );
     let separate = p.fail(&["check", "--config", "independent"], 1);
     assert!(!codes(&separate).contains("conflicting-evidence"));
+}
+
+#[test]
+fn two_empty_source_lists_do_not_establish_a_shared_generator() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    for (unit, part) in [("front", "cover@1"), ("back", "carrier@1")] {
+        p.save(unit, "assembly", unit, json!({"uses":[part]}));
+    }
+    select(&p, "selection", json!(["front@1", "back@1"]));
+    p.write("design/frame.json", "[5, 6]");
+    for unit in ["front", "back"] {
+        p.revise(
+            unit,
+            json!({"uses":["close@1"],"sources":["design/frame.json"]}),
+        );
+    }
+    result(&p, "bench", json!(["front@2"]), "fail");
+    result(&p, "probe-back", json!(["back@2"]), "pass");
+    p.revise(
+        "selection",
+        json!({"roots":["back@2"],"evidence":["probe-back@1"]}),
+    );
+    let held = p.fail(&["check", "--config", "selection"], 1);
+    assert_eq!(conflict(&held)["subjects"], json!(["back@2"]));
+}
+
+#[test]
+fn temporary_use_of_old_stock_does_not_settle_a_failed_trial() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    result(&p, "bench", json!(["carrier@1"]), "fail");
+    select(&p, "job", json!(["carrier@1"]));
+    p.save(
+        "tray",
+        "mechanical",
+        "New drawing number",
+        json!({
+            "uses":["close@1"],"sources":["design/carrier.scad"]
+        }),
+    );
+    p.revise("job", json!({"roots":["tray@1","carrier@1"]}));
+    result(&p, "seat", json!(["tray@1"]), "pass");
+    p.revise("job", json!({"roots":["tray@1"],"evidence":["seat@1"]}));
+    p.commit("Use up stock under the old number");
+    blocked(&p, "job@3", json!(["tray@1"]));
+    p.save(
+        "question",
+        "challenge",
+        "Does the carrier meet the load case?",
+        json!({"target":"carrier@1"}),
+    );
+    let prior = p.fail(&["context", "tray", "--config", "job"], 1);
+    let lead = &prior["data"]["challenges"][0];
+    assert_eq!(lead["previous_selection"], "job@2");
+    assert_eq!(lead["possible_replacements"], json!(["tray@1"]));
+    p.revise("seat", json!({"retests":["bench@1"]}));
+    p.revise("job", json!({"evidence":["seat@2"]}));
+    p.commit("Confirm the repeat");
+    let new = p.ok(&["release", "tray", "job@4"]);
+    assert_eq!(new["retests"][0]["failure"], "bench@1");
+    assert!(new.get("separate_roles").is_none());
+}
+
+#[test]
+fn two_drawings_from_one_generator_can_name_their_predecessors_without_a_bill() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    let shared = json!({"uses":["close@1"],"sources":["design/carrier.scad"]});
+    p.save("face", "mechanical", "Outer face", shared.clone());
+    result(&p, "bench", json!(["face@1"]), "fail");
+    select(&p, "job", json!(["face@1", "carrier@1"]));
+    for (number, old) in [("c-10", "carrier@1"), ("f-20", "face@1")] {
+        p.save(number, "mechanical", number, shared.clone());
+        let invalid = |v| merge(p.edit(number), json!({"replaces":v}));
+        for bad in ["close@1", number, &format!("{number}@1")] {
+            p.cli(&["save", "-"], Some(invalid(bad)), 2);
+        }
+        let successor = p.revise(
+            number,
+            json!({"replaces":old,"reason":"Assign drawing numbers"}),
+        );
+        assert_eq!(successor["inputs"][old], p.ok(&["show", old])["digest"]);
+    }
+    let pair = json!(["c-10@2", "f-20@2"]);
+    result(&p, "both", pair.clone(), "pass");
+    p.revise("job", json!({"roots":pair,"evidence":["both@1"]}));
+    let check = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(conflict(&check)["subjects"], json!(["f-20@2"]));
+    let graph = p.ok(&["graph", "--config", "job"]);
+    assert!(
+        graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|n| n["pin"] == "f-20@2" && n["replaces"] == "face@1")
+    );
+    p.write("reports/bench.txt", "0.3 mm");
+    p.revise(
+        "bench",
+        json!({"outcome":"pass","observed":"0.3 mm","subjects":["f-20@2"]}),
+    );
+    p.commit("Repeat only the face inspection");
+    let release = p.ok(&["release", "faces", "job@2"]);
+    assert_eq!(release["retests"][0]["repeat"], "bench@2");
+    assert!(release["records"].get("face@1").is_none());
+    assert_eq!(p.ok(&["verify", "faces"]), release);
+    // Both the filename and drawing number change. Never infer a pass.
+    p.write("design/side.scad", "cube(8);");
+    p.save(
+        "side",
+        "mechanical",
+        "Replacement side",
+        json!({"uses":["close@1"],"sources":["design/side.scad"],"replaces":"f-20@2"}),
+    );
+    select(&p, "single", json!(["side@1"]));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "single"], 1))["subjects"],
+        json!(["side@1"])
+    );
+}
+
+#[test]
+fn a_new_number_and_new_bytes_in_the_same_fabrication_slot_keep_the_hold() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    p.save(
+        "sheet",
+        "part",
+        "Door stock",
+        json!({"origin":"Store","sku":"AL"}),
+    );
+    let cut = |part: &str| {
+        json!({"uses":[part],"lines":[
+            {"slot":"frame","item":"sheet@1","design":part,"role":"Hold the panel"}
+        ]})
+    };
+    p.save("list", "bom", "Cut list", cut("carrier@1"));
+    p.save("job", "configuration", "Door", json!({"roots":["list@1"]}));
+    result(&p, "bench", json!(["carrier@1"]), "fail");
+    p.write("design/carrier.scad", "cube(11);");
+    p.save(
+        "tray",
+        "mechanical",
+        "Longer frame",
+        json!({"uses":["close@1"],"sources":["design/carrier.scad"]}),
+    );
+    p.revise("list", cut("tray@1"));
+    p.revise("job", json!({"roots":["list@2"]}));
+    let result = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(conflict(&result)["subjects"], json!(["tray@1"]));
+    p.revise("list", cut("cover@1"));
+    p.revise("job", json!({"roots":["list@3"]}));
+    // A slot alone gives no basis to transfer an observation.
+    assert!(!codes(&p.fail(&["check", "--config", "job"], 1)).contains("conflicting-evidence"));
 }
