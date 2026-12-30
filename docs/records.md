@@ -185,7 +185,9 @@ For `measurement` or `inspection`, use `save` to record `evidence`. Give the tes
 
 A non-passing test of selected work can contradict a pass from another method. For example, a bench failure on the assembly blocks a calculation on the board for the same requirement. Reissuing the assembly leaves the failure open. A trial of a later draft does not disqualify an earlier selection.
 
-Keep the ID when you revise a requirement or interface. If all the targets of an earlier test leave the design but a tested subject remains, look for `removed-target`. Follow `next` to the earlier result. Compare `previous_targets` with the current limits. For example, individual mass checks cannot settle a failed check of a joint limit. Explain why the old limit no longer applies or restore it and repeat the check. The question is advisory. A new ID alone cannot establish that two limits mean the same thing. A release keeps these references in `previous_trials`.
+Keep the ID when you revise a requirement or interface. If an earlier target is absent, look for `removed-target` on the related designs. Check the surviving members if you split a unit. Follow `next` to the earlier result. Compare `previous_targets` with the current limits. If the latest reviewed revision of the result is a pass, `later_pass` identifies it for inspection. Check which targets it actually covers.
+
+For example, individual mass checks cannot settle a failed check of a joint limit. A repeat on another target in the same test can pass while the mass limit still needs review. Explain why the old limit no longer applies or restore it and repeat the check. The question is advisory. A new ID alone cannot establish that two limits mean the same thing. A release keeps the earlier references in `previous_trials`.
 
 If you replace one subject of a joint test, the failure still applies to the remaining subjects and targets. This includes a test on drafts. Read `subjects`, `targets` and `test` in the `conflicting-evidence` finding. Compare `observed_subjects` with the current subjects when a tested pin changed.
 
@@ -203,7 +205,7 @@ Keep `replaces` through the first review. If you remove it between drafts, the c
 
 If a failed prototype became a standard model and then a compact model, a kit that includes both models needs a repeat that covers both. An unrelated pass on the compact model cannot close the earlier failure.
 
-An unchanged reissue can keep the earlier selection separate from a later failed draft. Name the reviewed predecessor with `replaces`. Keep the same source bindings and `uses` pins. Check the other subjects of a joint trial. A prototype member that moved to another assembly can still require a repeat.
+An unchanged reissue can keep the earlier selection separate from a later failed draft. Name the reviewed predecessor with `replaces`. Keep the same source bindings and `uses` pins. The check considers each model in the selection. If a changed model names that predecessor, repeat the relevant failed trial on the changed model. A member of a failed prototype can also require a repeat when supplied as a spare. Check all the subjects of a joint trial.
 
 One generator can produce independent parts. If you renumber only the cover, put `"replaces":"cover@1"` on the new drawing and keep the carrier's number. A repeat on the new cover can then address a failed cover inspection. Check `named_replacements` in the `separate-roles` prompt on the carrier. If you renumber both parts, name both predecessors. The check keeps every claim to the old number, including a conflicting bill slot. A reference to a different predecessor alone cannot clear a failure.
 
@@ -281,6 +283,8 @@ engtrace bom kit@1 --stock count@1 --built unit-a@1
 ```
 
 The plan installs four screws. Two in stock leave two to buy. The assembly log shows three installed. `built.deviations` shows the short quantity. `built.unrecorded` lists the other paths. `built.extra` identifies paths outside the plan. These observations stay separate from the configured design. A build refers to one configuration revision. `bom --release NAME` verifies and reads the frozen bill without applying current stock or prices.
+
+Both observations in this example are drafts. Inspect `stock_state` and `stock_origin` before using the purchase quantities. Check `built.state` and `built.origin` before relying on the observed quantities.
 
 Use `"qty":0` for a bin you found empty or a planned part you confirmed was missing from a unit. Omit the entry if you did not check. Quantities in the design bill must stay positive.
 

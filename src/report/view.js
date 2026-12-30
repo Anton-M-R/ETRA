@@ -196,6 +196,7 @@ function reviewQuestion(row) {
     row.failure && div("flex",traceLink(row.failure),row.test && traceLink(row.test),
       row.other_subject && traceLink(row.other_subject),row.together_in && traceLink(row.together_in)),
     row.previous_targets && note("Earlier targets",pinLinks(row.previous_targets)),
+    row.later_pass && note("Later recorded pass",traceLink(row.later_pass)),
     row.subjects && note("Selected subjects",pinLinks(row.subjects)),
     row.named_replacements && note("Named replacements",pinLinks(row.named_replacements)),
     row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("engtrace "+row.next.join(" ")));
@@ -623,10 +624,10 @@ function observed() {
   const b=bill.built;
   const diffs=new Map(b.deviations.map(x=>[x.path,x]));
   return div("",div("row",div("flex",traceLink(b.pin),
-    records.get(b.pin)?.state==="draft" && badge("Draft","warn"),small("Serial "+b.serial),
+    b.state==="draft" && badge("Draft","warn"),small("Serial "+b.serial),
     badge(countOf(b.deviations.length,"deviation"),diffs.size?"warn":""),
     b.extra.length>0 && badge(b.extra.length+" extra","warn"),
-    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":"")),small(records.get(b.pin)?.origin)),
+    badge(b.unrecorded.length+" unrecorded",b.unrecorded.length?"warn":"")),small(b.origin)),
     chunk(b.items,x=>{
       const dev=diffs.get(x.path);
       return div("row",div("flex",mono(x.path),b.extra.includes(x.path) && badge("Extra","warn")),
@@ -647,8 +648,8 @@ function showBOM() {
     div("bill-head",heading("Bill of materials"),div("flex",traceLink(bill.bom),bill.estimated && badge("Estimate","warn"))),
     div("prices",price("Installed cost",bill.installed_cost),price("Cost to buy",bill.purchase_cost)),
     div("row",stock ? div("flex",small("On hand from"),traceLink(bill.stock),
-      stock.state==="draft" && badge("Draft","warn"),el("b","",stock.title)) : small("No stock applied."),
-      stock?.origin,report.repriced && small("Totals use pinned prices. See Purchase for the current comparison.")),
+      bill.stock_state==="draft" && badge("Draft","warn"),el("b","",stock.title)) : small("No stock applied."),
+      bill.stock_origin,report.repriced && small("Totals use pinned prices. See Purchase for the current comparison.")),
     bill.unpriced.length>0 && div("hint",el("b","","Partial costs. Missing prices for "+countOf(bill.unpriced.length,"item")+"."),
       div("flex",bill.unpriced.slice(0,8).map(p=>traceLink(p)),bill.unpriced.length>8 && small("See Purchase for all items.")))));
   const picker=div("switch"),body=div("");
@@ -782,17 +783,21 @@ for(const [rows,label] of [[earlierTrials,"earlier trial"],[roleQuestions,"separ
     inspect(rows[0].pin);
   },countOf(rows.length,label)+" to review ›"));
 }
+if(bill?.stock_state==="draft") {
+  $("#verdict").append(button("badge warn",()=>navigate("bom"),"Draft stock · "+bill.stock+" ›"));
+}
 if(bill?.built) {
   const {deviations,extra,unrecorded}=bill.built;
-  const gaps=[];
+  const draft=bill.built.state==="draft";
+  const gaps=[draft?"Draft build":"As built"];
   if(deviations.length) gaps.push(countOf(deviations.length,"deviation"));
   if(extra.length) gaps.push(extra.length+" extra");
   if(unrecorded.length) gaps.push(unrecorded.length+" unrecorded");
-  if(gaps.length) $("#verdict").append(button("badge warn",()=>{
+  if(draft || gaps.length>1) $("#verdict").append(button("badge warn",()=>{
     navigate("bom");
     $("#as-built-tab").click();
     $("#as-built-tab").focus();
-  },"As built · "+gaps.join(" · ")+" ›"));
+  },gaps.join(" · ")+" ›"));
 }
 $("#version").textContent="engtrace "+report.version;
 navigate("review");

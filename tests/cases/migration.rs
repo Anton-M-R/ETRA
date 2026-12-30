@@ -697,6 +697,21 @@ fn releases_keep_leads_to_earlier_objections_apart_from_credited_answers() {
 }
 
 #[test]
+fn a_format_26_kit_keeps_its_original_manifest_and_reports_the_failed_spare() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-26.json")).unwrap();
+    let original = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), original["commit"]);
+    p.write(".engtrace/releases/old.json", original.to_string());
+    let verified = p.fail(&["verify", "old"], 1);
+    assert_eq!(verified["data"], *original);
+    assert_eq!(conflict(&verified)["subjects"], json!(["spare@1"]));
+    let held = p.fail(&["release", "again", "kit@1"], 1);
+    assert_eq!(conflict(&held)["pin"], "low@1");
+    assert_eq!(conflict(&held)["subjects"], json!(["spare@1"]));
+}
+
+#[test]
 fn an_old_run_with_a_dot_prefix_still_received_the_whole_file() {
     // The format 22 run checked 90 g. Format 24 accepted it after the mass
     // changed to 110 g because only the limit was bound to the evidence.

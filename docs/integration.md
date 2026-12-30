@@ -48,6 +48,8 @@ Keep a new experiment in a separate branch or outside the controlled paths until
 
 Use `engtrace work --config kit@1` in the reader example to list open points, challenges and investigations. Questions include `open` items on working heads outside the selection. Look for an empty `investigators` list. It means nobody has announced work on that ID here. Check with the team before relying on it.
 
+For a shared source, `work` groups questions about the same failed trial, earlier design and configuration. Check all the pins in `subjects` when present. Use `check --config kit@1` to see each role separately.
+
 To share intent before editing a file, save a draft proposal. Use a distinct ID for each line of work.
 
 ```sh
@@ -166,7 +168,7 @@ In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for mater
 
 An earlier version could miss a failed test after a change to the assembly or its part numbers. If the original manifest still reconstructs exactly, `verify` and `bom --release` return the historical data with `conflicting-evidence`, `ok: false` and exit 1. Treat the data as a record of what was released. Resolve the finding with a [reviewed repeat](records.md#record-evidence) before you issue a new release. The CLI withholds data if the reconstruction differs from the original.
 
-The CLI writes release format 26 and reads formats 1 through 26 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
+The CLI writes release format 27 and reads formats 1 through 27 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
 
 Format 5 added `retests`. The list pairs each resolved failure and its digest with the reviewed repeat. Earlier formats could omit an inferred repeat from the manifest. The CLI checks the repeat against the original commit before it reproduces the older record list. A missing or changed report outside that list leaves the failure open. You can still recover the original bill with exit 1. The CLI always requires the frozen inputs. Use a trusted Git base to protect the original manifest itself.
 
@@ -213,6 +215,8 @@ Format 24 follows an objection across explicit `replaces` links. Previous writer
 Format 25 checks every selected model in a chain of named replacements. A repeat on an intermediate model cannot clear a failure on its successor. It also checks old command arguments that start with `./` for missing file bindings. An affected manifest reproduces with `conflicting-evidence` or `execution-inputs` and exit 1.
 
 Format 26 records `previous_trials` when a tested design remains but a requirement or interface disappears. [Inspect these trials](records.md#record-evidence) before release. It also handles separate results on models in one kit, distinguishes an unchanged reissue from a later prototype and keeps the origin of an unpriced offer in the frozen totals. Earlier manifests keep their original fields. Use `check --config` on the earlier selection to see the new questions.
+
+Format 27 checks each model in a kit, including a failed prototype supplied as a spare beside the original. An affected release reproduces with `conflicting-evidence` and exit 1. The check also follows a missing limit to the surviving members of a disassembled unit. A repeat on the remaining targets can leave an earlier limit to review. Commit the failed observation before release if the check lists its record as `uncommitted`.
 
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 

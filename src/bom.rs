@@ -430,6 +430,8 @@ fn observed(graph: &Graph, lines: &[Line], pin: &str) -> Result<Value> {
         .collect();
     Ok(json!({
         "pin": pin,
+        "state": graph.store.records[pin]["state"],
+        "origin": build["origin"],
         "serial": build["serial"],
         "items": build["items"],
         "unrecorded": unrecorded,
@@ -484,6 +486,10 @@ pub(crate) fn bill(
     result["configuration"] = json!(graph.config);
     result["variant"] = json!(variant);
     result["stock"] = json!(stock);
+    if let Some(pin) = stock {
+        result["stock_state"] = graph.store.records[pin]["state"].clone();
+        result["stock_origin"] = graph.spec(pin)["origin"].clone();
+    }
     result["omissions"] = json!(omissions);
     let inputs = match &graph.config {
         Some(config) => walk(&graph.inputs, names(graph.spec(config), "roots")),

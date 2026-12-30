@@ -24,7 +24,7 @@ Follow **Conflicting evidence** from a blocked pass to the result that contradic
 
 Check **Separate roles** beside the verdict. The check treated two designs that share a source or a member as independent. Follow the links to the result, earlier part, configuration and any named replacements. Compare the designs before relying on that distinction.
 
-An **earlier trial** alert means a test lost its targets while a tested design remains. Open the alert even if the trace check passed. Follow the earlier result and its targets. Decide whether the original limit still applies.
+An **earlier trial** alert means an earlier test covered a target outside this selection. Open the alert even if the trace check passed. Follow the earlier result, its targets and any later recorded pass. Compare the designs, including members of a disassembled unit. Decide whether the original limit still applies.
 
 Open **Repeated checks** to compare earlier failures and accepted repeats. From a passing repeat, follow **Earlier failures** to see what failed and which procedure the team used. Follow **Repeated by** to return to the accepted result. A repeat can address a failure without earning credit for a requirement.
 
@@ -40,7 +40,7 @@ Select a position to inspect its purpose, nets, limits and evidence. Select a pa
 
 Use `--stock PIN` to apply a stock observation. Read its origin beside the totals. Confirm that this count applies to this order. A note that reserves stock for service cannot prevent its use in an estimate. Open the count to see the relevant items. Follow each alternative to its offer and the paths where it could be used. An alternative needs separate review before substitution.
 
-The summary marks a draft stock count or build. **Counted** shows the recorded quantity and links to the counted revision if only the commercial offer differs. Check **Purchase** for the quantity that remains after allocation.
+The summary marks a draft stock count or build. Select the notice beside the trace status to inspect that observation. **Counted** shows the recorded quantity and links to the counted revision if only the commercial offer differs. Check **Purchase** for the quantity that remains after allocation.
 
 **Purchase** applies pack sizes after stock. It marks an unlisted part as `0 assumed`. Without a stock observation, it plans the whole purchase. The totals at the top use the pinned offers. When a newer reviewed offer applies, **Latest reviewed offers** shows a second calculation with the same stock, as in `bom CONFIG --stock PIN --reprice`. Check the currency, pack size and source. The comparison leaves the design and any frozen bill unchanged.
 

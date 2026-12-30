@@ -1,0 +1,261 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "Test"
+    },
+    ".engtrace/records/cap/000000001.json": {
+      "digest": "147415ce5638a89df83da454d05e405774f9ecc609b868cf6f34b97a3a7d0449",
+      "hashes": {
+        "design/main.txt": "d880591752486566ebf74d9ffb8c2cabd0f27ac4f314f2d015b2da60044dd197"
+      },
+      "inputs": {
+        "fit@1": "503ce18b8ff3f03cb39f7847b59579fe5661d4f0d55bcec95e62126dda8961be"
+      },
+      "pin": "cap@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "cap",
+        "kind": "mechanical",
+        "sources": [
+          "design/main.txt"
+        ],
+        "title": "Original cap",
+        "uses": [
+          "fit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/cap/000000002.json": {
+      "digest": "aaebba3323cd4f480918162f4a1ec3109bae7c19330a69570b8dfe58220f273e",
+      "hashes": {
+        "design/spare.txt": "bdfdebe582534e1e231615ab499af355b5083e69881b947c9b33a49005804072"
+      },
+      "inputs": {
+        "fit@1": "503ce18b8ff3f03cb39f7847b59579fe5661d4f0d55bcec95e62126dda8961be"
+      },
+      "pin": "cap@2",
+      "previous": "147415ce5638a89df83da454d05e405774f9ecc609b868cf6f34b97a3a7d0449",
+      "reviewer": null,
+      "spec": {
+        "id": "cap",
+        "kind": "mechanical",
+        "sources": [
+          "design/spare.txt"
+        ],
+        "title": "Prototype",
+        "uses": [
+          "fit@1"
+        ]
+      },
+      "state": "draft"
+    },
+    ".engtrace/records/fit/000000001.json": {
+      "digest": "503ce18b8ff3f03cb39f7847b59579fe5661d4f0d55bcec95e62126dda8961be",
+      "hashes": {},
+      "inputs": {},
+      "pin": "fit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Worst case",
+        "criterion": "At least 0.1 mm clearance",
+        "id": "fit",
+        "kind": "need",
+        "origin": "Fit brief",
+        "title": "Fit over the post",
+        "verification": "measurement"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/gauge/000000001.json": {
+      "digest": "440bb99bf2c9c6bcfb62af2082d7158ac709f6f91c40623f0f8c57e0c03ad6f8",
+      "hashes": {},
+      "inputs": {
+        "fit@1": "503ce18b8ff3f03cb39f7847b59579fe5661d4f0d55bcec95e62126dda8961be"
+      },
+      "pin": "gauge@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Worst case",
+        "id": "gauge",
+        "kind": "test",
+        "method": "Measure the smallest clearance",
+        "mode": "measurement",
+        "title": "Gauge clearance",
+        "uses": [
+          "fit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/high/000000001.json": {
+      "digest": "cfafe68063b7673b443d2eac66960663fa352bd77d5d83e51e5848ae8b9927f6",
+      "hashes": {
+        "high.txt": "1af0be37d28c9c8d1b529046d45b78cc92381c6f26879755f0e1846b9e14cc14"
+      },
+      "inputs": {
+        "cap@1": "147415ce5638a89df83da454d05e405774f9ecc609b868cf6f34b97a3a7d0449",
+        "gauge@1": "440bb99bf2c9c6bcfb62af2082d7158ac709f6f91c40623f0f8c57e0c03ad6f8",
+        "spare@1": "d8f810549c68322bc6664204841d3bb9a682b875a7fb2a4c50820f11ae288b78"
+      },
+      "pin": "high@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Worst case",
+        "id": "high",
+        "kind": "evidence",
+        "observed": "Both reported above 0.1 mm",
+        "outcome": "pass",
+        "sources": [
+          "high.txt"
+        ],
+        "subjects": [
+          "cap@1",
+          "spare@1"
+        ],
+        "test": "gauge@1",
+        "title": "Kit"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "cf5312198a65085d16c35c2fb45b3c8735b4e091cd584308855de96200358294",
+      "hashes": {},
+      "inputs": {
+        "cap@1": "147415ce5638a89df83da454d05e405774f9ecc609b868cf6f34b97a3a7d0449",
+        "high@1": "cfafe68063b7673b443d2eac66960663fa352bd77d5d83e51e5848ae8b9927f6",
+        "spare@1": "d8f810549c68322bc6664204841d3bb9a682b875a7fb2a4c50820f11ae288b78"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "evidence": [
+          "high@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "cap@1",
+          "spare@1"
+        ],
+        "title": "Service kit"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/low/000000001.json": {
+      "digest": "e7901b1eb70c544a1616a0997932f7dfc5942ec3cfe56fb3e917f2d801470cdf",
+      "hashes": {
+        "low.txt": "bdfdebe582534e1e231615ab499af355b5083e69881b947c9b33a49005804072"
+      },
+      "inputs": {
+        "cap@2": "aaebba3323cd4f480918162f4a1ec3109bae7c19330a69570b8dfe58220f273e",
+        "gauge@1": "440bb99bf2c9c6bcfb62af2082d7158ac709f6f91c40623f0f8c57e0c03ad6f8"
+      },
+      "pin": "low@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Worst case",
+        "id": "low",
+        "kind": "evidence",
+        "observed": "0.05 mm",
+        "outcome": "fail",
+        "sources": [
+          "low.txt"
+        ],
+        "subjects": [
+          "cap@2"
+        ],
+        "test": "gauge@1",
+        "title": "Prototype"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/spare/000000001.json": {
+      "digest": "d8f810549c68322bc6664204841d3bb9a682b875a7fb2a4c50820f11ae288b78",
+      "hashes": {
+        "design/spare.txt": "bdfdebe582534e1e231615ab499af355b5083e69881b947c9b33a49005804072"
+      },
+      "inputs": {
+        "cap@1": "147415ce5638a89df83da454d05e405774f9ecc609b868cf6f34b97a3a7d0449",
+        "fit@1": "503ce18b8ff3f03cb39f7847b59579fe5661d4f0d55bcec95e62126dda8961be"
+      },
+      "pin": "spare@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "spare",
+        "kind": "mechanical",
+        "replaces": "cap@1",
+        "sources": [
+          "design/spare.txt"
+        ],
+        "title": "Spare",
+        "uses": [
+          "fit@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/main.txt": "0.15 mm\n",
+    "design/spare.txt": "0.05 mm\n",
+    "high.txt": "Both reported above 0.1 mm\n",
+    "low.txt": "0.05 mm\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "5d9b8eeed6021f01af26dfe4765754a0cfbfb473",
+    "configuration": "kit@1",
+    "digest": "b49376232131421f0cf9c96ea0cb8fb82e65268277c7c38f71f6839999d83df8",
+    "format": 26,
+    "matrix": [
+      {
+        "criterion": "At least 0.1 mm clearance",
+        "fit_subjects": [],
+        "passes": [
+          "high@1"
+        ],
+        "requirement": "fit@1",
+        "title": "Fit over the post",
+        "verification": "measurement"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/main.txt": "53ecd68a2f8a6bda4e73b298e73899d80337dfd5",
+      "design/spare.txt": "63110a1dee337afdf8141f5ec0f79a283e9133fc",
+      "high.txt": "3a04c424d3ef94f93cd740f2c34b0a597545a224"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "a8c113824dacca0a7bca26dc50978ee25dd2baaa",
+    "project_path": ".",
+    "records": {
+      "cap@1": "147415ce5638a89df83da454d05e405774f9ecc609b868cf6f34b97a3a7d0449",
+      "fit@1": "503ce18b8ff3f03cb39f7847b59579fe5661d4f0d55bcec95e62126dda8961be",
+      "gauge@1": "440bb99bf2c9c6bcfb62af2082d7158ac709f6f91c40623f0f8c57e0c03ad6f8",
+      "high@1": "cfafe68063b7673b443d2eac66960663fa352bd77d5d83e51e5848ae8b9927f6",
+      "kit@1": "cf5312198a65085d16c35c2fb45b3c8735b4e091cd584308855de96200358294",
+      "spare@1": "d8f810549c68322bc6664204841d3bb9a682b875a7fb2a4c50820f11ae288b78"
+    },
+    "retests": [],
+    "reviews": {
+      "cap@1": "Example",
+      "fit@1": "Example",
+      "gauge@1": "Example",
+      "high@1": "Example",
+      "kit@1": "Example",
+      "spare@1": "Example"
+    }
+  }
+}

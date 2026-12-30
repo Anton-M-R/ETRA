@@ -75,10 +75,28 @@ fn questions(g: &Graph) -> Result<Vec<Value>> {
         );
         rows.push(row);
     }
+    // Keep every affected pin, but ask once for the same failed trial
+    // and earlier configuration. The check still lists each role.
+    let mut trials = BTreeMap::new();
     for prompt in &g.trial_questions {
+        let group = (
+            text(prompt, "failure"),
+            text(prompt, "other_subject"),
+            text(prompt, "together_in"),
+        );
+        let (_, pins) = trials.entry(group).or_insert_with(|| (prompt, Pins::new()));
+        pins.insert(text(prompt, "pin").to_owned());
+    }
+    for ((failure, other, _), (prompt, pins)) in trials {
         let mut row = prompt.clone();
-        let investigators: BTreeSet<_> = names(prompt, "subjects")
-            .chain([text(prompt, "pin")])
+        if pins.len() > 1 {
+            row["subjects"] = json!(pins);
+            row["question"] = json!(format!(
+                "Does {failure} on {other} apply to any of these designs? Check each role before release."
+            ));
+        }
+        let investigators: BTreeSet<_> = names(&row, "subjects")
+            .chain([text(&row, "pin")])
             .filter_map(|p| actors.get(id(p)))
             .flatten()
             .collect();

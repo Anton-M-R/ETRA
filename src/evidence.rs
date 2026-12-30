@@ -182,6 +182,62 @@ fn pinned_bills<'a>(
     bills
 }
 
+/// Show the affected work without claiming that a new limit is equivalent.
+fn removed_target(
+    store: &Store,
+    inputs: &Edges,
+    pin: &str,
+    previous: &Pins,
+    later: Option<&String>,
+    follow_models: bool,
+    retained: &impl Fn(&str) -> crate::renumber::Successors,
+) -> Option<Value> {
+    if previous.is_empty() {
+        return None;
+    }
+    let result = &store.specs[pin];
+    let test = text(result, "test");
+    let mut subjects = Pins::new();
+    for old in names(result, "subjects") {
+        if follow_models {
+            // A shared fixture can be present without having
+            // implemented the absent limit, even in the old test.
+            let before = walk(inputs, [old]);
+            if !previous.iter().any(|t| matches_target(store, &before, t)) {
+                continue;
+            }
+        }
+        let current = retained(old).matched;
+        if follow_models && current.is_empty() {
+            for member in tested_members(store, inputs, [old].into_iter()) {
+                if member != old {
+                    subjects.extend(retained(&member).matched);
+                }
+            }
+        } else {
+            subjects.extend(current);
+        }
+    }
+    let first = subjects.first()?;
+    let joint = previous.iter().any(|p| store.specs[p]["joint"] == true);
+    let scope = if joint {
+        "a joint limit"
+    } else {
+        "a test target"
+    };
+    let mut row = json!({"code":"removed-target","pin":first,
+        "failure":pin,"test":test,"subjects":subjects,"previous_targets":previous,
+        "next":["show",pin],
+        "question":format!("{pin} tested related work against {scope} outside this selection. Does the earlier limit still apply? Check the scope of any repeat.")});
+    if let Some(later) = later
+        && revision(later) > revision(pin)
+        && store.specs[later]["outcome"] == "pass"
+    {
+        row["later_pass"] = json!(later);
+    }
+    Some(row)
+}
+
 /// A failure follows the affected work forward, including reissued assemblies.
 /// A trial of a later draft does not disqualify an earlier selection.
 pub(crate) fn adverse(
@@ -203,7 +259,11 @@ pub(crate) fn adverse(
     };
     let renumbers = crate::renumber::Renumberings::new(store, historical_format, &design, config);
     let follow_explicit = historical_format.is_none_or(|f| f >= 23);
+    let follow_models = historical_format.is_none_or(|f| f >= 27);
     let retained = |old: &str| {
+        if follow_models && active(old).is_none() {
+            return renumbers.trial_successors(old);
+        }
         if by_id.contains_key(id(old)) {
             // A service kit can contain the original and a named upgrade
             // of a later prototype. Keep each continuing role in the trial.
@@ -268,6 +328,30 @@ pub(crate) fn adverse(
                 }
             })
             .collect();
+        // A repeat may address the surviving targets only. Keep the other
+        // limits visible even after the team dismantles the tested unit.
+        if follow_models || (historical_format == Some(26) && targets.is_empty()) {
+            let previous: Pins = inputs[test]
+                .iter()
+                .filter(|p| {
+                    let kind = text(&store.specs[*p], "kind");
+                    (OBLIGATIONS.contains(&kind) || kind == "interface")
+                        && !by_id.contains_key(id(p))
+                })
+                .cloned()
+                .collect();
+            if let Some(row) = removed_target(
+                store,
+                inputs,
+                pin,
+                &previous,
+                reviewed.get(id(pin)),
+                follow_models,
+                &retained,
+            ) {
+                questions.push(row);
+            }
+        }
         let mut separate_roles = |old: &str, covered: &Pins, matched: Option<&Pins>| {
             if by_id.contains_key(id(old)) {
                 return;
@@ -287,59 +371,42 @@ pub(crate) fn adverse(
                     separate_roles(old, &targets, None);
                 }
             }
-            // A new requirement number cannot establish that the earlier
-            // limit still applies. Keep the trial visible on surviving work.
-            if historical_format.is_none_or(|f| f >= 26) {
-                let previous: Pins = inputs[test]
-                    .iter()
-                    .filter(|p| {
-                        let kind = text(&store.specs[*p], "kind");
-                        (OBLIGATIONS.contains(&kind) || kind == "interface")
-                            && !by_id.contains_key(id(p))
-                    })
-                    .cloned()
-                    .collect();
-                if !previous.is_empty() {
-                    let subjects: Pins = names(result, "subjects").flat_map(follow).collect();
-                    if let Some(first) = subjects.first() {
-                        let joint = previous.iter().any(|p| store.specs[p]["joint"] == true);
-                        let scope = if joint {
-                            "a joint limit"
-                        } else {
-                            "a test target"
-                        };
-                        questions.push(json!({"code":"removed-target","pin":first,
-                            "failure":pin,"test":test,"subjects":subjects,"previous_targets":previous,
-                            "next":["show",pin],
-                            "question":format!("This selection keeps tested work but drops {scope} from {pin}. Did the limit change or only its ID? Check whether the trial still applies.")}));
-                    }
-                }
-            }
             continue;
         }
         let mut subjects = Pins::new();
         let mut shared_assemblies = Vec::new();
+        let mut later_trial = false;
+        let mut unchanged_fixture = true;
         for old in names(result, "subjects") {
             let current = follow(old);
-            if by_id.contains_key(id(old)) && current.is_empty() {
+            if !follow_models && by_id.contains_key(id(old)) && current.is_empty() {
                 // This experiment used a later revision than the selection.
                 continue 'results;
             }
             let assembly = store.specs[old]["kind"] == "assembly";
             let earlier = if current.is_empty() {
-                renumbers.earlier_reissues(old)
+                let mut pins = renumbers.earlier_reissues(old);
+                if follow_models && let Some(prior) = by_id.get(id(old)) {
+                    pins.insert((*prior).clone());
+                }
+                pins
             } else {
                 Pins::new()
             };
-            if !assembly
+            if follow_models {
+                if earlier.is_empty() {
+                    unchanged_fixture &= renumbers.unchanged_role(old, &current);
+                } else {
+                    later_trial = true;
+                }
+            } else if !assembly
                 && !earlier.is_empty()
                 && names(result, "subjects").all(|p| {
                     p == old
                         || (design.contains(p) && renumbers.declared_replacements(p).is_empty())
                 })
             {
-                // The rest of the fixture is unchanged. This failure came
-                // from a later draft, as it would under the original ID.
+                // Format 26 stopped at the first qualifying reissue.
                 continue 'results;
             }
             if assembly && (current.is_empty() || follow_members) {
@@ -373,6 +440,7 @@ pub(crate) fn adverse(
                     {
                         shared_assemblies.push((old, other, group));
                     } else {
+                        unchanged_fixture = false;
                         subjects.insert(other);
                     }
                 }
@@ -391,6 +459,7 @@ pub(crate) fn adverse(
                                 && !inputs[before].iter().any(|p| id(p) == id(next))
                                 && !walk(inputs, [next.as_str()]).is_disjoint(&targets)
                             {
+                                unchanged_fixture = false;
                                 subjects.insert(next.clone());
                             }
                         }
@@ -398,6 +467,11 @@ pub(crate) fn adverse(
                 }
             }
             subjects.extend(current);
+        }
+        // A later prototype can have several changed parts. Exempt the
+        // earlier selection only after accounting for every role and spare.
+        if later_trial && unchanged_fixture {
+            continue;
         }
         let covered = if follow_members
             && (!compared.is_empty() || !siblings.is_empty() || !shared_assemblies.is_empty())

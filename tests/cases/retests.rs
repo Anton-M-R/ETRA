@@ -371,6 +371,8 @@ fn renumbering_the_original_does_not_import_a_later_rejected_draft() {
             "uses":["close@1"],"sources":["design/lid.scad"],"replaces":"lid@1"
         }),
     );
+    select(&p, "reissued", json!(["frame@1", "cap@1"]));
+    p.ok(&["check", "--config", "reissued"]);
     select(&p, "extended", json!(["frame@1", "lid@1", "cap@1"]));
     let extra = p.fail(&["check", "--config", "extended"], 1);
     assert_eq!(conflict(&extra)["subjects"], json!(["cap@1", "lid@1"]));
@@ -414,9 +416,154 @@ fn an_assembly_reissued_with_its_original_members_skips_a_later_prototype() {
     p.ok(&["check", "--config", "job"]);
     // Installing both the original and the failed member still requires review.
     p.ok(&["approve", "cover@1", "--reviewed-by", "tester"]);
-    select(&p, "extra", json!(["pair@1", "cover@1"]));
-    let held = p.fail(&["check", "--config", "extra"], 1);
-    assert!(strings(&conflict(&held)["subjects"]).contains("cover@1"));
+    for (job, unit) in [("extra", "pair@1"), ("field", "unit@1")] {
+        select(&p, job, json!([unit, "cover@1"]));
+        let held = p.fail(&["check", "--config", job], 1);
+        assert_eq!(conflict(&held)["subjects"], json!(["cover@1"]));
+    }
+}
+
+#[test]
+fn rejected_assembly_and_member_drafts_do_not_invalidate_the_unchanged_fixture() {
+    let p = fixture();
+    p.ok(&[
+        "approve",
+        "carrier@1",
+        "cover@1",
+        "lid@1",
+        "--reviewed-by",
+        "tester",
+    ]);
+    p.save(
+        "unit",
+        "assembly",
+        "Current case",
+        json!({"uses":["carrier@1","cover@1"]}),
+    );
+    select(&p, "job", json!(["unit@1", "lid@1"]));
+    for id in ["carrier", "cover"] {
+        p.write(&format!("design/{id}-trial.scad"), "cube(6);");
+        p.cli(
+            &["save", "-"],
+            Some(merge(
+                p.edit(id),
+                json!({
+                    "sources":[format!("design/{id}-trial.scad")]
+                }),
+            )),
+            0,
+        );
+    }
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("unit"),
+            json!({"uses":["carrier@2","cover@2"]}),
+        )),
+        0,
+    );
+    result(
+        &p,
+        "parts",
+        json!(["carrier@2", "cover@2", "lid@1"]),
+        "fail",
+    );
+    result(&p, "bench", json!(["unit@2", "lid@1"]), "fail");
+    p.ok(&["check", "--config", "job"]);
+}
+
+#[test]
+fn an_unchanged_model_cannot_clear_a_trial_on_another_model_in_the_kit() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "lid@1", "--reviewed-by", "tester"]);
+    p.save(
+        "unit",
+        "assembly",
+        "Gauge",
+        json!({"uses":["carrier@1","lid@1"]}),
+    );
+    p.write("design/trial.scad", "cube(6);");
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("carrier"),
+            json!({"sources":["design/trial.scad"]}),
+        )),
+        0,
+    );
+    p.cli(
+        &["save", "-"],
+        Some(merge(p.edit("unit"), json!({"uses":["carrier@2","lid@1"]}))),
+        0,
+    );
+    result(&p, "bench", json!(["unit@2"]), "fail");
+    result(&p, "joint", json!(["carrier@2", "lid@1"]), "fail");
+    p.save(
+        "standard",
+        "mechanical",
+        "Reissued carrier",
+        json!({
+            "uses":["close@1"],"sources":["design/carrier.scad"],"replaces":"carrier@1"
+        }),
+    );
+    p.save(
+        "spare",
+        "assembly",
+        "Reissued gauge",
+        json!({
+            "uses":["carrier@1","lid@1"],"replaces":"unit@1"
+        }),
+    );
+    p.write("design/small.scad", "cube(7);");
+    p.save(
+        "small",
+        "mechanical",
+        "Small carrier",
+        json!({
+            "uses":["close@1"],"sources":["design/small.scad"],"replaces":"carrier@1"
+        }),
+    );
+    p.save(
+        "light",
+        "assembly",
+        "Light gauge",
+        json!({
+            "uses":["small@1","lid@1"],"replaces":"unit@1"
+        }),
+    );
+    for (job, roots, expected) in [
+        (
+            "loose",
+            json!(["standard@1", "small@1", "lid@1"]),
+            json!(["lid@1", "small@1"]),
+        ),
+        (
+            "original",
+            json!(["carrier@1", "small@1", "lid@1"]),
+            json!(["lid@1", "small@1"]),
+        ),
+        ("kit", json!(["spare@1", "light@1"]), json!(["light@1"])),
+        ("both", json!(["unit@1", "light@1"]), json!(["light@1"])),
+    ] {
+        select(&p, job, roots);
+        let held = p.fail(&["check", "--config", job], 1);
+        let failure = if job == "loose" || job == "original" {
+            "joint@1"
+        } else {
+            "bench@1"
+        };
+        assert!(
+            held["diagnostics"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|d| d["code"] == "conflicting-evidence"
+                    && d["pin"] == failure
+                    && d["subjects"] == expected),
+            "{job}: {}",
+            held["diagnostics"]
+        );
+    }
 }
 
 #[test]
@@ -446,6 +593,16 @@ fn a_joint_repeat_keeps_every_possible_separate_role_in_the_review() {
         json!({"roots":["carrier@1","panel@1","cover@1"],"evidence":["stock@1","repeat@2"]}),
     );
     p.commit("Remove the old face");
+    let work = p.ok(&["work", "--config", "job"]);
+    let shared: Vec<_> = work["questions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|q| q["failure"] == "bench@1")
+        .collect();
+    assert_eq!(shared.len(), 1);
+    assert_eq!(shared[0]["subjects"], json!(["carrier@1", "panel@1"]));
+    assert_eq!(shared[0]["together_in"], "job@1");
     let view = p.ok(&["context", "panel", "--config", "job"]);
     assert!(
         view["prompts"]
@@ -618,18 +775,28 @@ fn keeping_the_original_does_not_hide_a_failure_on_a_later_replacement() {
     let trial = merge(p.edit("carrier"), json!({"sources":["design/cover.scad"]}));
     p.cli(&["save", "-"], Some(trial), 0);
     result(&p, "bench", json!(["carrier@2"]), "fail");
-    p.save(
-        "kit",
-        "mechanical",
-        "Upgrade kit",
-        json!({
-            "sources":["design/cover.scad"],"uses":["close@1"],"replaces":"carrier@2"
-        }),
-    );
-    select(&p, "field", json!(["carrier@1", "kit@1"]));
-    p.ok(&["check", "--config", "original"]);
-    let mixed = p.fail(&["check", "--config", "field"], 1);
-    assert_eq!(conflict(&mixed)["subjects"], json!(["kit@1"]));
+    for (id, prior) in [
+        ("kit", json!({"replaces":"carrier@2"})),
+        ("copy", json!({})),
+    ] {
+        p.save(
+            id,
+            "mechanical",
+            "Upgrade kit",
+            merge(
+                json!({
+                    "sources":["design/cover.scad"],"uses":["close@1"]
+                }),
+                prior,
+            ),
+        );
+        let config = if id == "kit" { "field" } else { "mixed" };
+        let pin = format!("{id}@1");
+        select(&p, config, json!(["carrier@1", pin]));
+        p.ok(&["check", "--config", "original"]);
+        let mixed = p.fail(&["check", "--config", config], 1);
+        assert_eq!(conflict(&mixed)["subjects"], json!([pin]));
+    }
     p.revise("field-gap", json!({"retests":["bench@1"]}));
     p.revise("field", json!({"evidence":["field-gap@2"]}));
     p.ok(&["check", "--config", "field"]);
@@ -1040,7 +1207,7 @@ fn removing_a_tested_limit_keeps_its_trial_visible_on_the_surviving_design() {
         "evidence",
         "Gap too large",
         json!({
-            "test":"gauge@1","subjects":["carrier@2"],"outcome":"fail","observed":"1.2 mm",
+            "test":"gauge@1","subjects":["carrier@2","lid@1"],"outcome":"fail","observed":"1.2 mm",
             "conditions":"Full load","sources":["reports/gauge.txt"]
         }),
     );
@@ -1089,6 +1256,39 @@ fn removing_a_tested_limit_keeps_its_trial_visible_on_the_surviving_design() {
         json!(["carrier@3"])
     );
     assert_eq!(p.ok(&["verify", "changed"]), saved);
+    // A late observation affects the release even though it is outside the selection.
+    p.write("reports/late.txt", "1.5 mm");
+    p.draft(
+        "late",
+        "evidence",
+        "Second reading",
+        json!({
+            "test":"gauge@1","subjects":["carrier@2"],"outcome":"fail","observed":"1.5 mm",
+            "conditions":"Full load","sources":["reports/late.txt"]
+        }),
+    );
+    let dirty = p.fail(&["release", "late", "job@2"], 1);
+    assert!(
+        dirty["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "uncommitted" && d["path"].as_str().unwrap().contains("/late/"))
+    );
+    p.write("reports/repaired.txt", "0.9 mm");
+    p.revise(
+        "trial",
+        json!({"outcome":"pass","observed":"0.9 mm","sources":["reports/repaired.txt"]}),
+    );
+    let view = p.ok(&["context", "carrier", "--config", "job"]);
+    assert!(
+        view["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|q| q["failure"] == "trial@1" && q["later_pass"] == "trial@2")
+    );
+    // The lid was part of the fixture. The removed limit only applied to the carrier.
     select(&p, "other", json!(["lid@1"]));
     p.ok(&["approve", "lid@1", "--reviewed-by", "tester"]);
     p.revise("other", json!({"exclude":{"gap@1":"No carrier here"}}));
@@ -1099,6 +1299,83 @@ fn removing_a_tested_limit_keeps_its_trial_visible_on_the_surviving_design() {
             .iter()
             .all(|row| row["code"] != "removed-target")
     );
+}
+
+#[test]
+fn a_removed_joint_limit_stays_visible_after_disassembly_and_a_partial_repeat() {
+    let p = fixture();
+    p.save(
+        "gap",
+        "quality",
+        "Gap across the pair",
+        json!({
+            "uses":["close@1"],"joint":true,"origin":"Fit brief","criterion":"Below 1 mm",
+            "conditions":"Full load","verification":"measurement"
+        }),
+    );
+    for id in ["carrier", "cover"] {
+        p.revise(id, json!({"uses":["close@1","gap@1"]}));
+    }
+    p.save(
+        "frame",
+        "assembly",
+        "Complete frame",
+        json!({"uses":["carrier@2","cover@2"]}),
+    );
+    p.save(
+        "joint",
+        "test",
+        "Gauge the installed pair",
+        json!({
+            "uses":["gap@1"],"mode":"measurement","method":"Gauge","conditions":"Full load"
+        }),
+    );
+    for (id, test) in [("whole", "joint@1"), ("partial", "probe@2")] {
+        if id == "partial" {
+            p.revise("probe", json!({"uses":["close@1","gap@1"]}));
+        }
+        p.write(&format!("reports/{id}.txt"), "1.2 mm");
+        p.save(
+            id,
+            "evidence",
+            "Combined gap too large",
+            json!({
+                "test":test,"subjects":["frame@1"],"outcome":"fail","observed":"1.2 mm",
+                "conditions":"Full load","sources":[format!("reports/{id}.txt")]
+            }),
+        );
+    }
+    for id in ["carrier", "cover"] {
+        p.revise(id, json!({"uses":["close@1"]}));
+    }
+    p.revise("probe", json!({"uses":["close@1"]}));
+    p.write("reports/each.txt", "Both close");
+    p.revise(
+        "partial",
+        json!({
+            "test":"probe@3","subjects":["carrier@3","cover@3"],"outcome":"pass",
+            "observed":"Both close separately","sources":["reports/each.txt"]
+        }),
+    );
+    p.save(
+        "job",
+        "configuration",
+        "Parts",
+        json!({
+            "roots":["carrier@3","cover@3"],"evidence":["partial@2"],
+            "exclude":{"gap@1":"Individual parts only"}
+        }),
+    );
+    p.commit("Check closure without the joint limit");
+    let saved = p.ok(&["release", "parts", "job@1"]);
+    assert_eq!(saved["retests"][0]["repeat"], "partial@2");
+    for id in ["whole@1", "partial@1"] {
+        let prior = &saved["previous_trials"][id];
+        assert_eq!(prior["previous_targets"], json!(["gap@1"]));
+        assert_eq!(prior["subjects"], json!(["carrier@3", "cover@3"]));
+    }
+    assert_eq!(p.ok(&["verify", "parts"]), saved);
+    report_links(&p, "job", 0, &["gap@1", "whole@1", "partial@1"]);
 }
 
 #[test]

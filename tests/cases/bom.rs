@@ -153,6 +153,10 @@ fn lot_and_deviation_do_not_rewrite_the_design() {
         }),
     );
     let view = p.ok(&["bom", "kit", "--stock", "bin", "--built", "serial"]);
+    assert_eq!(view["stock_state"], "reviewed");
+    assert_eq!(view["stock_origin"], "Bin count");
+    assert_eq!(view["built"]["state"], "reviewed");
+    assert_eq!(view["built"]["origin"], "Assembly log");
     assert_eq!(view["totals"][0]["installed"], 10);
     assert_eq!(view["totals"][0]["on_hand"], 6);
     assert_eq!(view["totals"][0]["to_buy"], 5);
@@ -162,6 +166,26 @@ fn lot_and_deviation_do_not_rewrite_the_design() {
     assert_eq!(view["built"]["unrecorded"], json!(["panels/edge"]));
     assert_eq!(view["lines"][0]["item"], "screw@1");
     assert!(nodes(&p.ok(&["impact", "screw"])).contains("serial@1"));
+    for pin in ["bin", "serial"] {
+        p.cli(
+            &["save", "-"],
+            Some(merge(p.edit(pin), json!({"origin":"Unconfirmed"}))),
+            0,
+        );
+    }
+    let preview = p.ok(&[
+        "bom",
+        "kit",
+        "--stock",
+        "bin",
+        "--built",
+        "serial",
+        "--reprice",
+    ]);
+    assert_eq!(preview["stock_state"], "draft");
+    assert_eq!(preview["stock_origin"], "Unconfirmed");
+    assert_eq!(preview["built"]["state"], "draft");
+    assert_eq!(preview["built"]["origin"], "Unconfirmed");
 }
 
 #[test]

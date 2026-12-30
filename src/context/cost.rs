@@ -144,12 +144,12 @@ pub(super) fn read(g: &Graph, config: &str, f: &Focus, stock: Option<&str>) -> R
     };
     let alternative_counts = counts(g, &options, bill["stock"].as_str(), false);
     let counts = counts(g, &parts, bill["stock"].as_str(), true);
-    let stock_state = bill["stock"].as_str().map(|p| &g.store.records[p]["state"]);
     Ok(
         json!({"status":status,"bill":bill["bom"],"variant":bill["variant"],
         "lines":lines,"installed_cost":subtotal["installed_cost"].take(),"estimated":subtotal["estimated"],
         "unpriced":subtotal["unpriced"],"omissions":omissions,"alternatives":other,
-        "configuration_totals":totals,"counts":counts,"stock":bill["stock"].take(),"stock_state":stock_state,"alternative_counts":alternative_counts,
+        "configuration_totals":totals,"counts":counts,"stock":bill["stock"].take(),"stock_state":bill["stock_state"],
+        "stock_origin":bill["stock_origin"],"alternative_counts":alternative_counts,
         "scope":"Installed subtotal for matched paths. Order quantities include all uses of these items in the configuration. A stock count makes no reservation. Alternatives have no effect on totals."}),
     )
 }

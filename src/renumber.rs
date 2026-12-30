@@ -444,6 +444,45 @@ impl<'s> Renumberings<'s> {
             .collect()
     }
 
+    fn same_design(&self, a: &str, b: &str) -> bool {
+        self.store.specs[a]["uses"] == self.store.specs[b]["uses"]
+            && binding(self.store, a, self.format) == binding(self.store, b, self.format)
+    }
+
+    pub(crate) fn unchanged_role(&self, old: &str, current: &Pins) -> bool {
+        current.len() == 1
+            && current.first().is_some_and(|pin| {
+                pin == old
+                    || (self.store.specs[pin]["replaces"] == old && self.same_design(old, pin))
+            })
+    }
+
+    /// A kit can retain the original number, reissue it unchanged and
+    /// include a modified successor. Evaluate each continuation separately.
+    pub(crate) fn trial_successors(&self, old: &str) -> Successors {
+        let store = self.store;
+        let id = &store.specs[old]["id"];
+        let mut current = self.replacements(
+            old,
+            self.selection
+                .iter()
+                .filter(|p| store.specs[*p]["id"] != *id),
+        );
+        if revision(old) > 1 && store.records[old]["state"] == "draft" {
+            let index = self.index.get_or_init(|| Index::new(self));
+            for (&pin, prior) in &index.declared {
+                if prior.iter().any(|p| {
+                    store.specs[*p]["id"] == *id
+                        && revision(p) < revision(old)
+                        && !self.same_design(p, pin)
+                }) {
+                    current.matched.insert(pin.to_owned());
+                }
+            }
+        }
+        current
+    }
+
     /// Only an explicit, unchanged reissue can stand in for the reviewed
     /// revision before a failed prototype. A different file is not enough.
     pub(crate) fn earlier_reissues(&self, trial: &str) -> Pins {
@@ -454,10 +493,6 @@ impl<'s> Renumberings<'s> {
         {
             return Pins::new();
         }
-        let same = |a: &str, b: &str| {
-            store.specs[a]["uses"] == store.specs[b]["uses"]
-                && binding(store, a, self.format) == binding(store, b, self.format)
-        };
         self.selection
             .iter()
             .filter(|pin| {
@@ -467,8 +502,8 @@ impl<'s> Renumberings<'s> {
                 store.specs[prior]["id"] == store.specs[trial]["id"]
                     && revision(prior) < revision(trial)
                     && store.records[prior]["state"] == "reviewed"
-                    && same(prior, pin)
-                    && !same(prior, trial)
+                    && self.same_design(prior, pin)
+                    && !self.same_design(prior, trial)
             })
             .cloned()
             .collect()

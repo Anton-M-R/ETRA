@@ -224,6 +224,7 @@ fn context(
             "pin",
             "current",
             "failure",
+            "later_pass",
             "test",
             "other_subject",
             "together_in",

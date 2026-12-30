@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: u64 = 26;
+pub const FORMAT: u64 = 27;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -288,7 +288,15 @@ pub fn release(
         .iter()
         .filter(|r| r["status"] == "resolved" || r.get("previous_target").is_some())
         .map(|r| text(r, "pin"));
-    for pin in pins.iter().map(String::as_str).chain(questions) {
+    let trials = items(&report, "prompts")
+        .iter()
+        .filter_map(|row| row["failure"].as_str());
+    for pin in pins
+        .iter()
+        .map(String::as_str)
+        .chain(questions)
+        .chain(trials)
+    {
         paths.insert(file_for(pin)?);
         if let Some(events) = store.records[pin]["approvals"].as_object() {
             paths.extend(events.keys().map(|id| review_path(id)));
