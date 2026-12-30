@@ -993,3 +993,115 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     assert_eq!(p.ok(&["review", "job"])["challenges"], json!([]));
     assert_eq!(p.ok(&["verify", "spare"]), manifest);
 }
+
+#[test]
+fn testing_the_frame_does_not_inspect_the_member_or_its_nested_bill() {
+    let p = bridge();
+    p.save("seat","function","Fit the cabinet",json!({
+        "uses":["read@1"],"origin":"Cabinet drawing","criterion":"The frame seats","conditions":"Unloaded",
+        "verification":"inspection"
+    }));
+    p.save(
+        "rig",
+        "assembly",
+        "Complete frame",
+        json!({"uses":["bridge@1","seat@1"]}),
+    );
+    p.save(
+        "outer",
+        "bom",
+        "Frame kit",
+        json!({"uses":["rig@1"],"lines":[{"item":"list@1","slot":"head"}]}),
+    );
+    p.write("design/cabinet.txt", "The frame seats.");
+    p.save("insert","test","Inspect the installed frame",json!({
+        "uses":["seat@1","outer@1"],"mode":"inspection","method":"Insert the frame","conditions":"Unloaded"
+    }));
+    p.save(
+        "inserted",
+        "evidence",
+        "Seats",
+        json!({
+            "test":"insert@1","subjects":["rig@1"],"outcome":"pass","observed":"Frame seats",
+            "conditions":"Unloaded","sources":["design/cabinet.txt"]
+        }),
+    );
+    p.revise(
+        "job",
+        json!({"roots":["outer@1"],"evidence":["stamp@1","inserted@1"]}),
+    );
+    p.ok(&["check", "--config", "job"]);
+    for (id, target) in [
+        ("choice", "choose@1"),
+        ("proposal", "face@1"),
+        ("purchase", "rail@1"),
+        ("bill", "list@1"),
+        ("unit", "rig@1"),
+    ] {
+        p.save(
+            id,
+            "challenge",
+            "Does the inspection cover this claim?",
+            json!({
+                "target":target,"answer":"The frame seats","support":["inserted@1"]
+            }),
+        );
+    }
+    let gate = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(codes(&gate), BTreeSet::from(["challenge"]));
+    for pin in ["choice@1", "proposal@1", "purchase@1", "bill@1"] {
+        assert_eq!(
+            objection(&gate["data"], pin)["causes"],
+            json!([{"code":"support-unrelated","pin":"inserted@1"}])
+        );
+    }
+    assert_eq!(objection(&gate["data"], "unit@1")["status"], "resolved");
+}
+
+#[test]
+fn a_directly_tested_design_can_implement_a_requirement_through_a_derived_limit() {
+    let p = bridge();
+    p.save("focus","test","Inspect the camera",json!({
+        "uses":["read@1"],"mode":"inspection","method":"Look at the marks","conditions":"During exposure"
+    }));
+    p.write("design/focus.txt", "Marks legible.");
+    p.save(
+        "marks",
+        "evidence",
+        "Inspected the bridge",
+        json!({
+            "test":"focus@1","subjects":["bridge@1"],"outcome":"pass","observed":"Marks legible",
+            "conditions":"During exposure","sources":["design/focus.txt"]
+        }),
+    );
+    p.revise("job", json!({"evidence":["stamp@1","marks@1"]}));
+    p.review(merge(
+        question("bridge@1"),
+        json!({"answer":"Marks were legible on this setup","support":["marks@1"]}),
+    ));
+    let checked = p.ok(&["check", "--config", "job"]);
+    assert_eq!(
+        objection(&checked, "load-case@1")["applied_support"],
+        json!(["marks@1"])
+    );
+    // The same top-level need can have several derived branches. Naming
+    // only the assembly does not establish which member the test checked.
+    p.save(
+        "rig",
+        "assembly",
+        "Complete camera",
+        json!({"uses":["bridge@1"]}),
+    );
+    p.revise("marks", json!({"subjects":["rig@1"]}));
+    p.revise(
+        "job",
+        json!({"roots":["list@1","rig@1"],"evidence":["stamp@1","marks@2"]}),
+    );
+    p.revise("load-case", json!({"support":["marks@2"]}));
+    let gate = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(codes(&gate), BTreeSet::from(["challenge"]));
+    assert_eq!(
+        objection(&gate["data"], "load-case@2")["causes"][0]["code"],
+        "support-unrelated"
+    );
+}

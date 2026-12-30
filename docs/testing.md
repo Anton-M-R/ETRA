@@ -55,7 +55,7 @@ The [format 9 fixture](../tests/fixtures/format-9.json) lists a coupling on only
 
 The [format 10 fixture](../tests/fixtures/format-10.json) replaces the ID of a purchased assembly on its bill. Both saved releases reproduce exactly. The release without a linked repeat returns the inspection conflict.
 
-The [format 11 fixture](../tests/fixtures/format-11.json) has a title clarification with an open objection. The [format 12 fixture](../tests/fixtures/format-12.json) cites a buzzer test to answer a question about glare. Both preserve the original release and report a blocking `challenge`. The tests issue and recover new releases with reviewed answers.
+The [format 11 fixture](../tests/fixtures/format-11.json) has a title clarification with an open objection. The [format 12 fixture](../tests/fixtures/format-12.json) cites a buzzer test to answer a question about glare. The [format 13 fixture](../tests/fixtures/format-13.json) cites the fit of the complete panel for the same question. Each case preserves the original release and reports a blocking `challenge`. The tests issue and recover new releases with reviewed answers.
 
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 

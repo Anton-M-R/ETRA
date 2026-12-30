@@ -1,0 +1,348 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "lamp"
+    },
+    ".engtrace/records/glare/000000001.json": {
+      "digest": "c2d604000f28709d69f866e2ee267661e248321121f9c122cc0ac302fed070aa",
+      "hashes": {},
+      "inputs": {
+        "seated@1": "9b12d550dbdd288bac3c9e1a556ecf71ae76e97b21a648d3bf8fafa964206e83",
+        "shade@1": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d"
+      },
+      "pin": "glare@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "answer": "The unit passed inspection",
+        "id": "glare",
+        "kind": "challenge",
+        "support": [
+          "seated@1"
+        ],
+        "target": "shade@1",
+        "title": "Can the operator see the light?"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/insert/000000001.json": {
+      "digest": "aeec61a1e8d4f460de0d542f897b08a6545f591c412e3580842edbc958f7cc85",
+      "hashes": {},
+      "inputs": {
+        "seat@1": "980d4b1c18d906541b5bafd0738114aab3402c441de0e4046e8dc8555e422c4e"
+      },
+      "pin": "insert@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "insert",
+        "kind": "test",
+        "method": "Insert the unit",
+        "mode": "inspection",
+        "title": "Inspect the seating",
+        "uses": [
+          "seat@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "85c6ca1cccb9df090266640a427f251d2641266258a3c79bbce7cefdd28ed7ff",
+      "hashes": {},
+      "inputs": {
+        "seated@1": "9b12d550dbdd288bac3c9e1a556ecf71ae76e97b21a648d3bf8fafa964206e83",
+        "seen@1": "96a8dbd86813b64d15cfd6571eafb5356978a9fa37f960f0c5d67db5549b0274",
+        "unit@1": "89fa36967b5cfae8ff01e73b95e02e9dd17537e3fbacdaa8eaf15cfc330e94f4"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "evidence": [
+          "seen@1",
+          "seated@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "unit@1"
+        ],
+        "title": "Indicator"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/led/000000001.json": {
+      "digest": "0c4a4066ce049396f778c972bccb272cd9c35777cfcb751967b9c3d8133a9c53",
+      "hashes": {
+        "design/lamp.c": "e204ecda402152b15398d113f3c1becd2ff8be3e447f4edac95d91298d147fe9"
+      },
+      "inputs": {
+        "shade@1": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d",
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "led@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "led",
+        "kind": "software",
+        "sources": [
+          "design/lamp.c"
+        ],
+        "title": "Run the light",
+        "uses": [
+          "signal@1",
+          "shade@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/observe/000000001.json": {
+      "digest": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+      "hashes": {},
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "observe@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "observe",
+        "kind": "test",
+        "method": "Check the color",
+        "mode": "inspection",
+        "title": "Inspect the light",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/seat/000000001.json": {
+      "digest": "980d4b1c18d906541b5bafd0738114aab3402c441de0e4046e8dc8555e422c4e",
+      "hashes": {},
+      "inputs": {},
+      "pin": "seat@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "criterion": "The unit fits the bay",
+        "id": "seat",
+        "kind": "need",
+        "origin": "Operator test",
+        "title": "Seat the complete unit",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/seated/000000001.json": {
+      "digest": "9b12d550dbdd288bac3c9e1a556ecf71ae76e97b21a648d3bf8fafa964206e83",
+      "hashes": {
+        "design/fit.txt": "05f605d58d34be9975efef6521c73a14b1a65f507b72700accc17ff1bf8b7cc5"
+      },
+      "inputs": {
+        "insert@1": "aeec61a1e8d4f460de0d542f897b08a6545f591c412e3580842edbc958f7cc85",
+        "unit@1": "89fa36967b5cfae8ff01e73b95e02e9dd17537e3fbacdaa8eaf15cfc330e94f4"
+      },
+      "pin": "seated@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "seated",
+        "kind": "evidence",
+        "observed": "Seated",
+        "outcome": "pass",
+        "sources": [
+          "design/fit.txt"
+        ],
+        "subjects": [
+          "unit@1"
+        ],
+        "test": "insert@1",
+        "title": "Unit fits"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/seen/000000001.json": {
+      "digest": "96a8dbd86813b64d15cfd6571eafb5356978a9fa37f960f0c5d67db5549b0274",
+      "hashes": {
+        "design/result.txt": "c8ae9c865221a4e91eb0245c42d48646c5c55473eeb5f63b19faa26208b97fc5"
+      },
+      "inputs": {
+        "observe@1": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+        "unit@1": "89fa36967b5cfae8ff01e73b95e02e9dd17537e3fbacdaa8eaf15cfc330e94f4"
+      },
+      "pin": "seen@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "id": "seen",
+        "kind": "evidence",
+        "observed": "Blue",
+        "outcome": "pass",
+        "sources": [
+          "design/result.txt"
+        ],
+        "subjects": [
+          "unit@1"
+        ],
+        "test": "observe@1",
+        "title": "Observed light"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/shade/000000001.json": {
+      "digest": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d",
+      "hashes": {},
+      "inputs": {
+        "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885"
+      },
+      "pin": "shade@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "shade",
+        "kind": "assumption",
+        "title": "The lamp is in shade",
+        "uses": [
+          "signal@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/signal/000000001.json": {
+      "digest": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885",
+      "hashes": {},
+      "inputs": {},
+      "pin": "signal@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "conditions": "On",
+        "criterion": "The light is blue",
+        "id": "signal",
+        "kind": "need",
+        "origin": "Operator test",
+        "title": "Show a blue light",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/unit/000000001.json": {
+      "digest": "89fa36967b5cfae8ff01e73b95e02e9dd17537e3fbacdaa8eaf15cfc330e94f4",
+      "hashes": {},
+      "inputs": {
+        "led@1": "0c4a4066ce049396f778c972bccb272cd9c35777cfcb751967b9c3d8133a9c53",
+        "seat@1": "980d4b1c18d906541b5bafd0738114aab3402c441de0e4046e8dc8555e422c4e"
+      },
+      "pin": "unit@1",
+      "previous": null,
+      "reviewer": "lab",
+      "spec": {
+        "id": "unit",
+        "kind": "assembly",
+        "title": "Control unit",
+        "uses": [
+          "led@1",
+          "seat@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/fit.txt": "Seated\n",
+    "design/lamp.c": "Indicator\n",
+    "design/result.txt": "Blue\n"
+  },
+  "release": {
+    "assumptions": [
+      {
+        "kind": "assumption",
+        "pin": "shade@1",
+        "state": "reviewed",
+        "title": "The lamp is in shade"
+      }
+    ],
+    "bom": null,
+    "challenges": {
+      "glare@1": {
+        "approvals": null,
+        "digest": "c2d604000f28709d69f866e2ee267661e248321121f9c122cc0ac302fed070aa",
+        "reviewer": "lab",
+        "support": [
+          "seated@1"
+        ],
+        "target": "shade@1"
+      }
+    },
+    "commit": "85fecaf5486cac3e4efe81affd068fc323e3194f",
+    "configuration": "kit@1",
+    "digest": "96a5c49d85e975299efe22ca7ad7d4e3f24f2074a0d5a5c2610bc37307f3f5a9",
+    "format": 13,
+    "matrix": [
+      {
+        "criterion": "The unit fits the bay",
+        "fit_subjects": [],
+        "passes": [
+          "seated@1"
+        ],
+        "requirement": "seat@1",
+        "title": "Seat the complete unit",
+        "verification": "inspection"
+      },
+      {
+        "criterion": "The light is blue",
+        "fit_subjects": [],
+        "passes": [
+          "seen@1"
+        ],
+        "requirement": "signal@1",
+        "title": "Show a blue light",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/fit.txt": "75322bfa0e1e56d44a5f48e800fa429519bb0b3b",
+      "design/lamp.c": "4234d90d4d960baebb36cc9709dcb9a8fb8ba069",
+      "design/result.txt": "040b6daa9ca994829c2468803aa362fd3f07a95c"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "8d4d5df9badeb7752b34edea2c01a122dbbcb3b3",
+    "project_path": ".",
+    "records": {
+      "insert@1": "aeec61a1e8d4f460de0d542f897b08a6545f591c412e3580842edbc958f7cc85",
+      "kit@1": "85c6ca1cccb9df090266640a427f251d2641266258a3c79bbce7cefdd28ed7ff",
+      "led@1": "0c4a4066ce049396f778c972bccb272cd9c35777cfcb751967b9c3d8133a9c53",
+      "observe@1": "a94f30ad99e677304cd30ea715bd3c4f9720034658d0c46ead5a0d6524939cc2",
+      "seat@1": "980d4b1c18d906541b5bafd0738114aab3402c441de0e4046e8dc8555e422c4e",
+      "seated@1": "9b12d550dbdd288bac3c9e1a556ecf71ae76e97b21a648d3bf8fafa964206e83",
+      "seen@1": "96a8dbd86813b64d15cfd6571eafb5356978a9fa37f960f0c5d67db5549b0274",
+      "shade@1": "4390174060d6b8b68971d33dab8ae95d1c8f3916c4c14625c489b27eadca8f5d",
+      "signal@1": "ec56fac14fb3eecdd47137fc5b7b8239579d921b18c9ecfad594570df8fde885",
+      "unit@1": "89fa36967b5cfae8ff01e73b95e02e9dd17537e3fbacdaa8eaf15cfc330e94f4"
+    },
+    "retests": [],
+    "reviews": {
+      "insert@1": "lab",
+      "kit@1": "lab",
+      "led@1": "lab",
+      "observe@1": "lab",
+      "seat@1": "lab",
+      "seated@1": "lab",
+      "seen@1": "lab",
+      "shade@1": "lab",
+      "signal@1": "lab",
+      "unit@1": "lab"
+    }
+  }
+}

@@ -13,12 +13,20 @@ pub type Pins = BTreeSet<String>;
 pub type Edges = BTreeMap<String, Pins>;
 
 pub fn walk<'a>(edges: &Edges, seeds: impl IntoIterator<Item = &'a str>) -> Pins {
+    walk_where(edges, seeds, |_| true)
+}
+
+pub(crate) fn walk_where<'a>(
+    edges: &Edges,
+    seeds: impl IntoIterator<Item = &'a str>,
+    include: impl Fn(&str) -> bool,
+) -> Pins {
     let mut visited = Pins::new();
     let mut pending: Vec<String> = seeds.into_iter().map(String::from).collect();
     while let Some(pin) = pending.pop() {
         if !visited.contains(&pin) {
             if let Some(targets) = edges.get(&pin) {
-                pending.extend(targets.iter().cloned());
+                pending.extend(targets.iter().filter(|p| include(p)).cloned());
             }
             visited.insert(pin);
         }

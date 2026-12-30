@@ -2,7 +2,8 @@
 //! It does not become an input of the design or invalidate a recorded run.
 use crate::error::{Result, ensure};
 use crate::fields::{names, text};
-use crate::graph::{Graph, Pins, walk};
+use crate::graph::{Graph, Pins, walk, walk_where};
+use crate::materials;
 use crate::model::{DESIGNS, OBLIGATIONS, split_pin};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -119,6 +120,50 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, (String, S
     prior
 }
 
+/// Follow the implementation's own rationale, including derived limits.
+/// A member design and a bill each start a separate scope. Testing a
+/// cabinet's fit does not test the assumptions of every device inside.
+fn supports_claim(g: &Graph, tested: &Pins, credit: &Pins, test: &str, target: &str) -> bool {
+    let claim = g.spec(target);
+    let kind = text(claim, "kind");
+    let subject = claim["choice"].as_str().unwrap_or(target);
+    let procedure = &g.inputs[test];
+    let mut placements = Pins::new();
+    if kind == "part" {
+        // A bill pin can identify a purchase through a line that names
+        // the tested design. Do not descend into other bills or positions.
+        let variant = g.spec(g.config.as_ref().unwrap())["variant"].as_str();
+        for pin in procedure.iter().filter(|p| g.spec(p)["kind"] == "bom") {
+            for line in materials::active(g.spec(pin), variant) {
+                if line["item"] == target
+                    && let Some(d) = line["design"].as_str()
+                {
+                    placements.insert(d.to_owned());
+                }
+            }
+        }
+    }
+    tested.iter().any(|d| {
+        if kind == "part" && !placements.contains(d) {
+            return false;
+        }
+        if DESIGNS.contains(&kind) {
+            if d != subject {
+                return false;
+            }
+            if procedure.contains(subject) {
+                // The procedure explicitly checks integration of this design.
+                return !credit.is_disjoint(&g.upstream(d));
+            }
+        }
+        let local = walk_where(&g.inputs, [d.as_str()], |p| {
+            let k = text(g.spec(p), "kind");
+            k != "bom" && !DESIGNS.contains(&k)
+        });
+        (kind == "part" || local.contains(subject)) && !credit.is_disjoint(&local)
+    })
+}
+
 /// A requirement needs credit on its own row. An exact purchasing check
 /// can answer a question about a part or bill without adding a requirement.
 fn rejecting_reason(
@@ -158,25 +203,34 @@ fn rejecting_reason(
         credit.contains(target)
     } else if kind == "test" {
         test == target
-    } else if matches!(kind, "part" | "bom") {
-        // The result must depend on the exact purchase or bill, not just
-        // a drawing of something that happens to use it.
+    } else if matches!(kind, "part" | "bom") && g.historical_format.is_some_and(|f| f < 14) {
         g.upstream(support).contains(target)
     } else {
         let design = walk(&g.inputs, names(config, "roots"));
         let implemented = crate::evidence::source_designs(g, &design);
         let mut tested = crate::evidence::tested_designs(g, &design, &implemented, result);
+        let scoped = g.historical_format.is_none_or(|f| f >= 14);
         let subject = claim["choice"].as_str().unwrap_or(target);
         if !historical && !g.inputs[test].contains(subject) {
             // A whole-machine test includes many members. Unless the
             // procedure pins the claim itself, follow only the designs
             // implementing the credited requirement.
-            let relevant: std::collections::BTreeSet<_> = credit
+            let mut relevant: std::collections::BTreeSet<_> = credit
                 .iter()
                 .flat_map(|p| crate::evidence::implementations(g, &design, p, |_| false))
                 .collect();
+            if scoped {
+                // Only a named subject can claim credit through a derived
+                // requirement that has its own acceptance check.
+                relevant.extend(names(result, "subjects"));
+            }
             tested.retain(|d| relevant.contains(d.as_str()));
         }
+        if scoped {
+            return (!supports_claim(g, &tested, &credit, test, target))
+                .then_some("support-unrelated");
+        }
+        // Reconstruct answers that the earlier writers accepted.
         tested.iter().any(|d| {
             let upstream = g.upstream(d);
             !credit.is_disjoint(&upstream)
