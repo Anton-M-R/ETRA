@@ -15,6 +15,7 @@ jobs:
       - run: cargo test --locked
 
   installed:
+    timeout-minutes: 30
     strategy:
       matrix:
         include:
