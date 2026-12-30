@@ -155,9 +155,15 @@ fn unbound_arguments(graph: &Graph, record: &Value, out: &mut Vec<Value>) {
         }
         if names(exec, "argv").enumerate().any(|(i, arg)| {
             let file = std::path::Path::new(arg);
+            let relative = file.strip_prefix(&graph.store.root).unwrap_or(file);
+            // Path comparison preserves a leading "./" on relative arguments.
+            let relative = if graph.historical_format.is_none_or(|f| f >= 25) {
+                relative.strip_prefix(".").unwrap_or(relative)
+            } else {
+                relative
+            };
             (i > 0 || arg.contains(std::path::is_separator))
-                && file.strip_prefix(&graph.store.root).unwrap_or(file)
-                    == std::path::Path::new(path)
+                && relative == std::path::Path::new(path)
         }) {
             out.push(json!({"code":"execution-inputs","pin":record["pin"],"path":path,
                 "message":"Repeat the run. The command received this file, but the result only pins a selected object."}));

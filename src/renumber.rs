@@ -593,13 +593,16 @@ impl<'s> Renumberings<'s> {
                 pending.push(next);
             }
         }
+        // The source walk stops at a selected model. A kit can also include
+        // a later model that explicitly continues the same failed design.
+        let declared = self.declared_replacements(old);
+        if self.format.is_none_or(|f| f >= 25) {
+            found.extend(declared.iter().cloned());
+        }
         // A named successor distinguishes one output of a shared generator.
         // Keep every claim on the old number, including conflicting bill slots.
         let mut siblings = Pins::new();
-        if found.len() > 1
-            && !index.declared.is_empty()
-            && !found.is_disjoint(&self.declared_replacements(old))
-        {
+        if found.len() > 1 && !found.is_disjoint(&declared) {
             found.retain(|p| {
                 if index
                     .predecessors

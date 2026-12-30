@@ -574,6 +574,28 @@ fn keeping_the_original_does_not_hide_a_failure_on_a_later_replacement() {
 }
 
 #[test]
+fn a_repeat_on_an_intermediate_model_cannot_clear_its_successor_in_the_same_kit() {
+    let p = fixture();
+    result(&p, "bench", json!(["cover@1"]), "fail");
+    p.revise("carrier", json!({"replaces":"cover@1"}));
+    p.revise("lid", json!({"replaces":"carrier@2"}));
+    select(&p, "single", json!(["carrier@2"]));
+    p.revise("single-gap", json!({"retests":["bench@1"]}));
+    p.revise("single", json!({"evidence":["single-gap@2"]}));
+    p.ok(&["check", "--config", "single"]);
+    select(&p, "pair", json!(["carrier@2", "lid@2"]));
+    p.revise("pair", json!({"evidence":["single-gap@2","pair-gap@1"]}));
+    p.commit("Include the compact model without retesting it");
+    blocked(&p, "pair@2", json!(["carrier@2", "lid@2"]));
+    p.revise("pair-gap", json!({"retests":["bench@1"]}));
+    p.revise("pair", json!({"evidence":["pair-gap@2"]}));
+    p.commit("Repeat the check on both models");
+    let release = p.ok(&["release", "both", "pair@3"]);
+    assert_eq!(release["retests"][0]["repeat"], "pair-gap@2");
+    assert_eq!(p.ok(&["verify", "both"]), release);
+}
+
+#[test]
 fn effective_json_selections_keep_a_failure_and_distinguish_another_object() {
     let p = fixture();
     let write = |v| {

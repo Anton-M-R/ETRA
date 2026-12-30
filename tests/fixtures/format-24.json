@@ -1,0 +1,192 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "gauge"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "8b8bcd8e180f8458e264fbf846241eeaf6d0bf16008ea5b18d5682d279d1bdb4",
+      "hashes": {},
+      "inputs": {
+        "shoe@1": "dc36e0f8cec3331b7f9c132cf46aa078e9b19309a55f137571a1831902b7197d",
+        "trial@1": "f068f7fb46c1b7afa9c657e2c119ed5d0a6bb370c8304d362314b25bbb3cbdbb"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "evidence": [
+          "trial@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "shoe@1"
+        ],
+        "title": "Rail"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/rail/000000001.json": {
+      "digest": "9121a1ea877e7868bf9fd0474b54fcdc1e8d36dbdcb6581ea7be777608e55aed",
+      "hashes": {},
+      "inputs": {},
+      "pin": "rail@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Full load",
+        "criterion": "Mass below 100 g",
+        "id": "rail",
+        "kind": "need",
+        "origin": "Fit brief",
+        "title": "Carry the assembly",
+        "verification": "calculation"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/shoe/000000001.json": {
+      "digest": "dc36e0f8cec3331b7f9c132cf46aa078e9b19309a55f137571a1831902b7197d",
+      "hashes": {
+        "design/guide.json": "e0816b24e8b322db5fe39d7aed0e630bf5cc14d3c4302daa786d0b07163eb717"
+      },
+      "inputs": {
+        "rail@1": "9121a1ea877e7868bf9fd0474b54fcdc1e8d36dbdcb6581ea7be777608e55aed"
+      },
+      "pin": "shoe@1",
+      "previous": null,
+      "reviewer": "Example",
+      "snapshot": {
+        "conditions": "Full load"
+      },
+      "spec": {
+        "id": "shoe",
+        "kind": "mechanical",
+        "read": {
+          "path": "design/guide.json",
+          "pointer": "/limit"
+        },
+        "title": "Rail shoe",
+        "uses": [
+          "rail@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/trial/000000001.json": {
+      "digest": "f068f7fb46c1b7afa9c657e2c119ed5d0a6bb370c8304d362314b25bbb3cbdbb",
+      "execution": {
+        "argv": [
+          "grep",
+          "-q",
+          "90",
+          "./design/guide.json"
+        ],
+        "exit": 0,
+        "inputs": {
+          "rail@1": "9121a1ea877e7868bf9fd0474b54fcdc1e8d36dbdcb6581ea7be777608e55aed",
+          "shoe@1": "dc36e0f8cec3331b7f9c132cf46aa078e9b19309a55f137571a1831902b7197d",
+          "weigh@1": "f6098ea5a6dca838129629f5688a75f0d301b8d18344921a7d36da06377f0f92"
+        },
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "tool": "grep"
+      },
+      "hashes": {},
+      "inputs": {
+        "shoe@1": "dc36e0f8cec3331b7f9c132cf46aa078e9b19309a55f137571a1831902b7197d",
+        "weigh@1": "f6098ea5a6dca838129629f5688a75f0d301b8d18344921a7d36da06377f0f92"
+      },
+      "pin": "trial@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Full load",
+        "id": "trial",
+        "kind": "evidence",
+        "observed": "Process exit 0",
+        "outcome": "pass",
+        "subjects": [
+          "shoe@1"
+        ],
+        "test": "weigh@1",
+        "title": "Check mass"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/weigh/000000001.json": {
+      "digest": "f6098ea5a6dca838129629f5688a75f0d301b8d18344921a7d36da06377f0f92",
+      "hashes": {},
+      "inputs": {
+        "rail@1": "9121a1ea877e7868bf9fd0474b54fcdc1e8d36dbdcb6581ea7be777608e55aed"
+      },
+      "pin": "weigh@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "Full load",
+        "id": "weigh",
+        "kind": "test",
+        "method": "Check the load limit",
+        "mode": "calculation",
+        "title": "Check mass",
+        "uses": [
+          "rail@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/guide.json": {
+      "limit": {
+        "conditions": "Full load"
+      },
+      "mass": 110
+    }
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "commit": "1bfbb0265c0dc58da530659d6895897aee63bfb1",
+    "configuration": "kit@1",
+    "digest": "74fe722a107ca42601361d5ee6f52996646af4f1688f06449aad8f6a0e648462",
+    "format": 24,
+    "matrix": [
+      {
+        "criterion": "Mass below 100 g",
+        "fit_subjects": [],
+        "passes": [
+          "trial@1"
+        ],
+        "requirement": "rail@1",
+        "title": "Carry the assembly",
+        "verification": "calculation"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/guide.json": "d9dabf1329f7a3a5227a53efcdff78d5321a8143"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "8df40cfc608d33f77f6a50d6cbf98c27eaab6226",
+    "project_path": ".",
+    "records": {
+      "kit@1": "8b8bcd8e180f8458e264fbf846241eeaf6d0bf16008ea5b18d5682d279d1bdb4",
+      "rail@1": "9121a1ea877e7868bf9fd0474b54fcdc1e8d36dbdcb6581ea7be777608e55aed",
+      "shoe@1": "dc36e0f8cec3331b7f9c132cf46aa078e9b19309a55f137571a1831902b7197d",
+      "trial@1": "f068f7fb46c1b7afa9c657e2c119ed5d0a6bb370c8304d362314b25bbb3cbdbb",
+      "weigh@1": "f6098ea5a6dca838129629f5688a75f0d301b8d18344921a7d36da06377f0f92"
+    },
+    "retests": [],
+    "reviews": {
+      "kit@1": "Example",
+      "rail@1": "Example",
+      "shoe@1": "Example",
+      "trial@1": "Example",
+      "weigh@1": "Example"
+    }
+  }
+}

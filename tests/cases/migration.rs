@@ -697,6 +697,44 @@ fn releases_keep_leads_to_earlier_objections_apart_from_credited_answers() {
 }
 
 #[test]
+fn an_old_run_with_a_dot_prefix_still_received_the_whole_file() {
+    // The format 22 run checked 90 g. Format 24 accepted it after the mass
+    // changed to 110 g because only the limit was bound to the evidence.
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-24.json")).unwrap();
+    let original = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), original["commit"]);
+    p.write(".engtrace/releases/old.json", original.to_string());
+    let saved = p.fail(&["verify", "old"], 1);
+    assert_eq!(saved["data"], *original);
+    assert_eq!(codes(&saved), BTreeSet::from(["execution-inputs"]));
+    let held = p.fail(&["check", "--config", "kit"], 1);
+    assert!(codes(&held).contains("execution-inputs"));
+    assert_eq!(held["data"]["matrix"][0]["passes"], json!([]));
+    let run = p.fail(
+        &[
+            "run",
+            "--id",
+            "repeat",
+            "--test",
+            "weigh@1",
+            "--subject",
+            "shoe@1",
+            "--tool",
+            "grep",
+            "--",
+            "grep",
+            "-q",
+            "90",
+            "./design/guide.json",
+        ],
+        1,
+    );
+    assert!(run["data"]["hashes"]["design/guide.json"].is_string());
+    assert_eq!(run["data"]["execution"]["exit"], 1);
+}
+
+#[test]
 fn a_title_correction_cannot_split_a_joint_limit_across_matrix_rows() {
     let old: Value = serde_json::from_str(include_str!("../fixtures/format-22.json")).unwrap();
     let original = &old["release"];
