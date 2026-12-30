@@ -450,6 +450,10 @@ fn an_answer_follows_the_exact_target_and_evidence_without_rewriting_a_release()
     assert_eq!(reopened["status"], "reopened");
     assert_eq!(reopened["causes"][0]["code"], "support-uncredited");
     assert_eq!(reopened["causes"][0]["pin"], "stamp@1");
+    assert_eq!(
+        reopened["causes"][0]["next"],
+        json!(["context", "stamp@1", "--config", "job@1"])
+    );
     p.git(&["restore", "design/received.txt"]);
     p.revise("choose", json!({"reason":"Use the bridge with a clamp"}));
     p.revise("job", json!({"decisions":["choose@2"]}));
@@ -457,6 +461,10 @@ fn an_answer_follows_the_exact_target_and_evidence_without_rewriting_a_release()
     assert_eq!(codes(&later), BTreeSet::from(["challenge"]));
     let row = objection(&later["data"], "load-case@2");
     assert_eq!(row["causes"][0]["code"], "target-changed");
+    assert_eq!(
+        row["causes"][0]["next"],
+        json!(["diff", "choose@1", "choose@2"])
+    );
     assert_eq!(row["selected"], "choose@2");
     assert_eq!(p.ok(&["verify", "trial"]), released);
     let mut reopen = p.edit("load-case");
@@ -514,6 +522,10 @@ fn a_review_cannot_substitute_an_unrelated_pass_or_change_the_question() {
     assert_eq!(
         objection(&gate["data"], "load-case@2")["causes"][0]["code"],
         "support-unselected"
+    );
+    assert_eq!(
+        objection(&gate["data"], "load-case@2")["causes"][0]["next"],
+        json!(["show", "job@1"])
     );
     p.revise("job", json!({"evidence":["stamp@1","unrelated@1"]}));
     let gate = p.fail(&["check", "--config", "job"], 1);
@@ -854,6 +866,45 @@ fn a_current_inspection_of_the_exact_purchase_can_answer_without_a_matrix_row() 
 }
 
 #[test]
+fn a_schematic_calculation_needs_an_explicit_board_check_to_answer_for_the_layout() {
+    let p = examples::bench();
+    p.draft("routing","challenge","Does routing preserve the gain?",json!({
+        "target":"board@1","answer":"The divider limits include track resistance","support":["ratio-run@1"]
+    }));
+    let args = ["approve", "routing@1", "--reviewed-by", "Lab"];
+    let preview = p.ok(&[&args[..], &["--dry-run"]].concat());
+    assert!(has_prompt(&preview, "answer-scope", "routing@1"));
+    let next = &preview["prompts"][0]["next"];
+    assert_eq!(next, &json!(["find", "routing@1"]));
+    assert_eq!(
+        p.ok(&["find", "routing@1"])["matches"][0]["challenge_in"],
+        json!(["kit@1"])
+    );
+    let check = p.ok(&["check", "--config", "kit"]);
+    let draft = objection(&check, "routing@1");
+    assert_eq!(draft["status"], "proposed");
+    let cause = &draft["causes"][0];
+    assert_eq!(cause["code"], "support-unrelated");
+    assert_eq!(cause["next"], json!(["show", "ratio@1"]));
+    assert!(cause["message"].as_str().unwrap().contains("board@1"));
+    assert_eq!(p.ok(&args), preview);
+    let gate = p.fail(&["check", "--config", "kit"], 1);
+    assert_eq!(gate["diagnostics"][0]["causes"][0], *cause);
+    p.revise(
+        "ratio",
+        json!({"uses":["sample@1","board@1"],"method":"Include trace resistance from the layout"}),
+    );
+    p.revise(
+        "ratio-run",
+        json!({"test":"ratio@2","observed":"Within limits including trace resistance"}),
+    );
+    p.revise("kit", json!({"evidence":["fit-run@1","ratio-run@2"]}));
+    p.revise("routing", json!({"support":["ratio-run@2"]}));
+    let gate = p.ok(&["check", "--config", "kit"]);
+    assert_eq!(objection(&gate, "routing@2")["status"], "resolved");
+}
+
+#[test]
 fn an_explicitly_checked_assembly_can_answer_a_question_on_its_own_integration() {
     let p = examples::bench();
     p.write("checks/display.txt", "0.5 with the lid installed");
@@ -1108,10 +1159,11 @@ fn testing_the_frame_does_not_inspect_the_member_or_its_nested_bill() {
     let gate = p.fail(&["check", "--config", "job"], 1);
     assert_eq!(codes(&gate), BTreeSet::from(["challenge"]));
     for pin in ["choice@1", "proposal@1", "purchase@1", "bill@1"] {
-        assert_eq!(
-            objection(&gate["data"], pin)["causes"],
-            json!([{"code":"support-unrelated","pin":"inserted@1"}])
-        );
+        let causes = &objection(&gate["data"], pin)["causes"];
+        assert_eq!(causes.as_array().unwrap().len(), 1);
+        assert_eq!(causes[0]["code"], "support-unrelated");
+        assert_eq!(causes[0]["pin"], "inserted@1");
+        assert_eq!(causes[0]["next"], json!(["show", "insert@1"]));
     }
     assert_eq!(objection(&gate["data"], "unit@1")["status"], "resolved");
 }

@@ -290,6 +290,33 @@ fn rejecting_reason(
     (!relevant).then_some("support-unrelated")
 }
 
+fn rejection(g: &Graph, config: &str, target: &str, result: &str, code: &str) -> Value {
+    let test = text(g.spec(result), "test");
+    let (message, next) = match code {
+        "support-unselected" => (
+            "This result is outside the selection. Check the evidence pins.".into(),
+            json!(["show", config]),
+        ),
+        "support-uncredited" => (
+            "This result has no current credit. Check the outcome, inputs and coverage.".into(),
+            json!(["context", result, "--config", config]),
+        ),
+        _ => {
+            let message = if matches!(text(g.spec(target), "kind"), "pcb" | "assembly")
+                && !g.inputs[test].contains(target)
+            {
+                format!(
+                    "This result does not cover the claim. To check integration, pin {target} in the test's uses and repeat the check on that design."
+                )
+            } else {
+                "This result does not cover the claim. Compare the test inputs and subjects with the credited requirement.".into()
+            };
+            (message, json!(["show", test]))
+        }
+    };
+    json!({"code":code,"pin":result,"message":message,"next":next})
+}
+
 pub(crate) fn evaluate(
     g: &Graph,
     active: &Pins,
@@ -303,15 +330,19 @@ pub(crate) fn evaluate(
         let spec = g.spec(pin);
         let target = text(spec, "target");
         let mut causes = Vec::new();
-        if g.config.is_some() {
+        if let Some(config) = &g.config {
             if !equivalent(g, current, target) {
-                causes.push(json!({"code":"target-changed","pin":current,"previous":target}));
+                causes.push(
+                    json!({"code":"target-changed","pin":current,"previous":target,
+                    "message":"The subject changed. Review the question against the new revision.",
+                    "next":["diff",target,current]}),
+                );
             }
             let mut applied = Vec::new();
             let mut rejected = Vec::new();
             for result in names(spec, "support") {
-                if let Some(reason) = rejecting_reason(g, current, result, matrix, review) {
-                    rejected.push(json!({"code":reason,"pin":result}));
+                if let Some(code) = rejecting_reason(g, current, result, matrix, review) {
+                    rejected.push(rejection(g, config, current, result, code));
                 } else {
                     applied.push(result);
                 }

@@ -216,10 +216,8 @@ function detailsFor(n) {
         note("Earlier subject",traceLink(row.previous_target)),note("Review the change","Check whether this question applies to the replacement."),
         note("Earlier context",mono("engtrace "+row.next.join(" "))));
       if(row.possible_replacements?.length) detail.append(note("Possible replacements",pinLinks(row.possible_replacements)));
-      const explanations={"target-changed":"The subject changed","support-unselected":"This result is outside the selection",
-        "support-uncredited":"This result has no current credit","support-unrelated":"This result does not cover the claim"};
-      for(const cause of row.causes) detail.append(note(explanations[cause.code] || cause.code,
-        div("flex",traceLink(cause.pin),small(cause.code))));
+      for(const cause of row.causes) detail.append(note(cause.code,
+        div("item",traceLink(cause.pin),cause.message,mono("engtrace "+cause.next.join(" ")))));
     }
     detail.append(note("Question about",traceLink(n.target)));
     if(n.answer) {

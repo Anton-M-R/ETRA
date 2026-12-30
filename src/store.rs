@@ -533,11 +533,16 @@ impl Store {
         let prompts = if matches!(action, Review::Approve(_)) {
             let graph = Graph::new(self, None)?;
             crate::checks::require_current(&graph, &inputs)?;
-            Some(crate::reasoning::prompts(
-                &graph,
-                &pins.iter().cloned().collect(),
-                &[],
-            ))
+            let mut prompts =
+                crate::reasoning::prompts(&graph, &pins.iter().cloned().collect(), &[]);
+            for pin in pins {
+                let spec = &self.specs[pin];
+                if spec["kind"] == "challenge" && spec.get("answer").is_some() {
+                    prompts.push(json!({"code":"answer-scope","pin":pin,"next":["find",pin],
+                        "question":"This approval does not check the answer against a selection. Check the causes and applied support in each configuration listed in challenge_in."}));
+                }
+            }
+            Some(prompts)
         } else {
             None
         };

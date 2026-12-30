@@ -687,10 +687,10 @@ fn neither_a_buzzer_nor_an_enclosure_check_on_the_unit_can_answer_for_the_lamp()
         let held = p.fail(&["check", "--config", "kit"], 1);
         assert_eq!(codes(&held), BTreeSet::from(["challenge"]));
         let row = &held["data"]["challenges"][0];
-        assert_eq!(
-            row["causes"],
-            json!([{"code":"support-unrelated","pin":rejected}])
-        );
+        let causes = row["causes"].as_array().unwrap();
+        assert_eq!(causes.len(), 1);
+        assert_eq!(causes[0]["code"], "support-unrelated");
+        assert_eq!(causes[0]["pin"], rejected);
         assert_eq!(row["applied_support"], json!([]));
         p.revise("glare",json!({"answer":"Only claim visibility in shade as observed with the lamp on.","support":["seen@1"]}));
         p.commit("Cite the lamp observation");
