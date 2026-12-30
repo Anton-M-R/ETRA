@@ -202,11 +202,20 @@ pub(crate) fn run_with_timeout(command: &mut Command, spec: Option<Value>, secon
 }
 
 pub fn reply(command: &mut Command, spec: Option<Value>, code: i32) -> Value {
+    reply_with_timeout(command, spec, code, 30)
+}
+
+fn reply_with_timeout(
+    command: &mut Command,
+    spec: Option<Value>,
+    code: i32,
+    seconds: u64,
+) -> Value {
     let Output {
         status,
         stdout: out,
         stderr: err,
-    } = run_with_timeout(command, spec, 30);
+    } = run_with_timeout(command, spec, seconds);
     assert_eq!(
         status.code(),
         Some(code),

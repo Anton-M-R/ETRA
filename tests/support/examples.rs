@@ -49,7 +49,8 @@ cc -std=c17 -Wall -Wextra -Werror -Ifirmware firmware/levels.c checks/host.c -o 
     );
     p.save("host","test","Exercise every code",json!({"uses":["display@1"],"mode":"native",
         "conditions":"Host","method":"Compare with integer division","sources":["checks/host.c","checks/run.sh"]}));
-    p.ok(&[
+    let mut run = p.command();
+    run.args([
         "run",
         "--id",
         "host-run",
@@ -66,6 +67,9 @@ cc -std=c17 -Wall -Wextra -Werror -Ifirmware firmware/levels.c checks/host.c -o 
         "sh",
         "checks/run.sh",
     ]);
+    // The host compile and run exceeded 30 seconds on an Intel Mac runner.
+    // Give this step the same allowance as the generated firmware example.
+    reply_with_timeout(&mut run, None, 0, 90);
     p.save(
         "kit",
         "configuration",
