@@ -128,6 +128,43 @@ pub fn execution_inputs(graph: &Graph, test: &str, subjects: &[&str]) -> Value {
     inputs
 }
 
+/// A read can keep its credit when an unrelated object in the file changes.
+/// A process that receives the file directly can use all of its bytes.
+pub(crate) fn full_file_input(
+    store: &Store,
+    pins: &serde_json::Map<String, Value>,
+    name: &str,
+) -> bool {
+    pins.keys().any(|p| {
+        store.records[p]["hashes"].get(name).is_some() && store.specs[p]["read"]["path"] != name
+    })
+}
+
+/// Older runs could omit the direct binding. The file hash at design time
+/// cannot establish which bytes the command received later.
+fn unbound_arguments(graph: &Graph, record: &Value, out: &mut Vec<Value>) {
+    let exec = &record["execution"];
+    let pins = exec["inputs"].as_object().unwrap();
+    let reads: BTreeSet<_> = pins
+        .keys()
+        .filter_map(|p| graph.spec(p)["read"]["path"].as_str())
+        .collect();
+    for path in reads {
+        if record["hashes"].get(path).is_some() || full_file_input(graph.store, pins, path) {
+            continue;
+        }
+        if names(exec, "argv").enumerate().any(|(i, arg)| {
+            let file = std::path::Path::new(arg);
+            (i > 0 || arg.contains(std::path::is_separator))
+                && file.strip_prefix(&graph.store.root).unwrap_or(file)
+                    == std::path::Path::new(path)
+        }) {
+            out.push(json!({"code":"execution-inputs","pin":record["pin"],"path":path,
+                "message":"Repeat the run. The command received this file, but the result only pins a selected object."}));
+        }
+    }
+}
+
 fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
     let spec = graph.spec(pin);
     let kind = text(spec, "kind");
@@ -182,6 +219,8 @@ fn inspect(graph: &Graph, pin: &str, out: &mut Vec<Value>) {
                     pin,
                     "The recorded run used different inputs",
                 ));
+            } else if graph.historical_format.is_none_or(|f| f >= 23) {
+                unbound_arguments(graph, record, out);
             }
         }
     }

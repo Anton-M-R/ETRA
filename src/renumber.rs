@@ -7,7 +7,22 @@ use serde_json::Value;
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-type Binding<'a> = (&'a Value, &'a Value, &'a Value);
+#[derive(Clone, Copy, Hash, Eq, PartialEq)]
+enum Reader<'a> {
+    Original(&'a Value),
+    Json(&'a str, &'a str),
+}
+
+fn reader(spec: &Value, format: Option<u64>) -> Reader<'_> {
+    let read = &spec["read"];
+    if format.is_none_or(|f| f >= 23) && read.is_object() && read["format"] != "kicad" {
+        Reader::Json(text(read, "path"), text(read, "pointer"))
+    } else {
+        Reader::Original(read)
+    }
+}
+
+type Binding<'a> = (&'a Value, Reader<'a>, Vec<(&'a str, &'a Value)>);
 
 #[derive(Default)]
 pub(crate) struct Successors {
@@ -17,15 +32,36 @@ pub(crate) struct Successors {
 }
 
 /// Objects in a shared parameter file can have different source selections.
-fn binding<'a>(store: &'a Store, pin: &str) -> Option<Binding<'a>> {
-    let hashes = &store.records[pin]["hashes"];
+fn binding<'a>(store: &'a Store, pin: &str, format: Option<u64>) -> Option<Binding<'a>> {
+    let record = &store.records[pin];
+    let hashes = record["hashes"].as_object()?;
+    if hashes.is_empty() {
+        return None;
+    }
     let spec = &store.specs[pin];
-    (!hashes.as_object()?.is_empty()).then_some((&spec["kind"], &spec["read"], hashes))
+    let read = reader(spec, format);
+    // Compare the selected JSON object just as the source check does.
+    // Keep the pointer as part of the identity even for identical values.
+    let files = hashes
+        .iter()
+        .map(|(name, hash)| {
+            let value = match read {
+                Reader::Json(path, _) if path == name => &record["snapshot"],
+                _ => hash,
+            };
+            (name.as_str(), value)
+        })
+        .collect();
+    Some((&spec["kind"], read, files))
 }
 
 /// Within one bill slot the source can move or change content.
-fn source_keys(binding: Binding<'_>) -> [(&Value, bool, Vec<&str>); 2] {
-    let (_, read, hashes) = binding;
+fn source_keys<'a>(
+    store: &'a Store,
+    pin: &str,
+    read: Reader<'a>,
+) -> [(Reader<'a>, bool, Vec<&'a str>); 2] {
+    let hashes = &store.records[pin]["hashes"];
     let mut digests: Vec<_> = hashes
         .as_object()
         .unwrap()
@@ -57,7 +93,8 @@ struct Index<'s> {
     pins: HashMap<&'s str, Vec<&'s str>>,
     groups: HashMap<&'s str, HashSet<(&'s str, Option<Binding<'s>>)>>,
     roles: Option<HashSet<(&'s str, &'s str)>>,
-    predecessors: HashMap<&'s str, HashSet<&'s str>>,
+    assemblies: HashMap<&'s str, HashSet<&'s str>>,
+    predecessors: HashMap<&'s str, HashMap<&'s str, &'s str>>,
     declared: HashMap<&'s str, HashSet<&'s str>>,
     successors: HashMap<&'s str, Vec<&'s str>>,
 }
@@ -107,7 +144,7 @@ impl<'s> Index<'s> {
                     || (spec["id"] == current["id"] && revision(pin) < revision(lookup.config)))
                 && store.records[pin]["state"] == "reviewed"
             {
-                index.record_group(store, pin, spec, legacy);
+                index.record_group(store, pin, spec, lookup.format);
             }
         }
         if lookup.format == Some(19) {
@@ -152,10 +189,7 @@ impl<'s> Index<'s> {
                     && linked.contains(p)
                 {
                     self.declared.entry(pin).or_default().insert(old);
-                    self.predecessors
-                        .entry(id)
-                        .or_default()
-                        .insert(text(&store.specs[old], "id"));
+                    self.record_predecessor(store, id, old);
                     pending.push(old);
                 }
                 if revision(p) > 1 {
@@ -163,6 +197,18 @@ impl<'s> Index<'s> {
                     pending.push(store.specs.get_key_value(&previous).unwrap().0.as_str());
                 }
             }
+        }
+    }
+
+    fn record_predecessor(&mut self, store: &'s Store, id: &'s str, prior: &'s str) {
+        let last = self
+            .predecessors
+            .entry(id)
+            .or_default()
+            .entry(text(&store.specs[prior], "id"))
+            .or_insert(prior);
+        if revision(prior) > revision(last) {
+            *last = prior;
         }
     }
 
@@ -182,10 +228,11 @@ impl<'s> Index<'s> {
         let designs = |spec: &'s Value| {
             crate::materials::active(spec, variant).filter_map(|line| {
                 let design = line["design"].as_str()?;
-                Some((text(line, "slot"), text(&store.specs[design], "id")))
+                Some((text(line, "slot"), design))
             })
         };
-        let current: HashSet<_> = designs(bill).map(|(_, design)| design).collect();
+        let id = |design: &str| text(&store.specs[design], "id");
+        let current: HashSet<_> = designs(bill).map(|(_, design)| id(design)).collect();
         if current.is_empty() {
             return;
         }
@@ -201,11 +248,10 @@ impl<'s> Index<'s> {
             }
             for (slot, design) in designs(before) {
                 let earlier = history.entry(slot).or_default();
-                if (keep_renamed || key == pin) && current.contains(design) && !earlier.is_empty() {
-                    self.predecessors
-                        .entry(design)
-                        .or_default()
-                        .extend(earlier.iter().copied());
+                if (keep_renamed || key == pin) && current.contains(id(design)) {
+                    for &prior in earlier.iter() {
+                        self.record_predecessor(store, id(design), prior);
+                    }
                 }
                 earlier.insert(design);
             }
@@ -214,7 +260,13 @@ impl<'s> Index<'s> {
 
     /// Separate parts can share a generator. Only follow members of a
     /// reviewed unit or selection, never background inputs of a test.
-    fn record_group(&mut self, store: &'s Store, pin: &'s str, spec: &'s Value, legacy: bool) {
+    fn record_group(
+        &mut self,
+        store: &'s Store,
+        pin: &'s str,
+        spec: &'s Value,
+        format: Option<u64>,
+    ) {
         let config = spec["kind"] == "configuration";
         let variant = spec["variant"].as_str();
         let mut pending: Vec<_> = names(spec, if config { "roots" } else { "uses" }).collect();
@@ -233,13 +285,20 @@ impl<'s> Index<'s> {
             let member = &store.specs[p];
             let kind = text(member, "kind");
             if DESIGNS.contains(&kind) {
-                self.groups
-                    .entry(text(member, "id"))
-                    .or_default()
-                    .insert((pin, if legacy { None } else { binding(store, p) }));
+                self.groups.entry(text(member, "id")).or_default().insert((
+                    pin,
+                    if format == Some(17) {
+                        None
+                    } else {
+                        binding(store, p, format)
+                    },
+                ));
             }
             let start = pending.len();
             if kind == "assembly" {
+                if format.is_none_or(|f| f >= 23) {
+                    self.assemblies.entry(p).or_default().insert(pin);
+                }
                 pending.extend(names(member, "uses"));
             }
             if config && kind == "bom" && crate::bom::offers(member, variant) {
@@ -291,11 +350,11 @@ impl<'s> Index<'s> {
 
     fn separate(&self, a: &str, b: &str) -> Option<&'s str> {
         let earlier = self.predecessors.get(b);
-        if earlier.is_some_and(|ids| ids.contains(a)) {
+        if earlier.is_some_and(|ids| ids.contains_key(a)) {
             return None;
         }
         std::iter::once(b)
-            .chain(earlier.into_iter().flatten().copied())
+            .chain(earlier.into_iter().flat_map(|ids| ids.keys().copied()))
             .filter_map(|other| self.together(a, other))
             .min()
     }
@@ -317,6 +376,21 @@ impl<'s> Renumberings<'s> {
         }
     }
 
+    /// Only an unchanged assembly already used alongside this exact unit can
+    /// explain the shared member. Adding one during a repair is not enough.
+    pub(crate) fn existing_assembly(&self, unit: &str, other: &str) -> Option<&'s str> {
+        let index = self.index.get_or_init(|| Index::new(self));
+        let &first = index
+            .assemblies
+            .get(unit)?
+            .iter()
+            .min_by_key(|pin| revision(pin))?;
+        let other_id = text(&self.store.specs[other], "id");
+        (index.assemblies.get(other)?.contains(first)
+            && index.roles.as_ref()?.contains(&(first, other_id)))
+        .then_some(first)
+    }
+
     /// Name each output set aside by earlier joint use. Older manifests
     /// recorded only the first example, in selection order.
     pub(crate) fn separate_roles(&self, old: &str, matched: Option<&Pins>) -> Vec<(&str, &str)> {
@@ -331,7 +405,7 @@ impl<'s> Renumberings<'s> {
                 index
                     .predecessors
                     .get(id(p))
-                    .is_some_and(|prior| prior.contains(id(old)))
+                    .is_some_and(|prior| prior.contains_key(id(old)))
             })
         });
         let limit = if self.format.is_some_and(|f| f < 22) {
@@ -379,11 +453,11 @@ impl<'s> Renumberings<'s> {
     ) -> Successors {
         let store = self.store;
         if self.format.is_some_and(|f| f < 16) {
-            let Some(first) = binding(store, old) else {
+            let Some(first) = binding(store, old, self.format) else {
                 return Successors::default();
             };
             let matched = candidates
-                .filter(|p| binding(store, p) == Some(first))
+                .filter(|p| binding(store, p, self.format).as_ref() == Some(&first))
                 .cloned()
                 .collect();
             return Successors {
@@ -391,7 +465,7 @@ impl<'s> Renumberings<'s> {
                 ..Default::default()
             };
         }
-        if self.format.is_some_and(|f| f < 19) && binding(store, old).is_none() {
+        if self.format.is_some_and(|f| f < 19) && binding(store, old, self.format).is_none() {
             return Successors::default();
         }
         let id = |pin: &str| text(&store.specs[pin], "id");
@@ -413,7 +487,7 @@ impl<'s> Renumberings<'s> {
         // Let an edit in a draft connect identical copies on either side of
         // a renumber. Borrowing another file in an abandoned experiment does
         // not turn it into the source of the accepted part.
-        let source = |p: &str| (id(p), &store.specs[p]["read"]);
+        let source = |p: &str| (id(p), reader(&store.specs[p], self.format));
         let paths = |p: &str| store.records[p]["hashes"].as_object().unwrap();
         let pins: Vec<_> = index.pins[text(&store.specs[old], "kind")]
             .iter()
@@ -454,15 +528,27 @@ impl<'s> Renumberings<'s> {
         for pin in pins {
             if id(pin) != id(old)
                 && eligible(pin)
-                && let Some(key) = binding(store, pin)
+                && let Some(key) = binding(store, pin, self.format)
             {
+                let read = key.1;
                 aliases.entry(key).or_insert_with(Vec::new).push(pin);
                 if let Some(before) = index.predecessors.get(id(pin)) {
-                    for location in source_keys(key) {
+                    for location in source_keys(store, pin, read) {
                         if self.format == Some(18) && location.1 {
                             continue;
                         }
-                        for &prior in before {
+                        for (&prior, &last) in before {
+                            // Reissuing the earlier drawing unchanged does not
+                            // import a later experiment on the same path. An
+                            // exact copy of the experiment still matches above.
+                            if self.format.is_none_or(|f| f >= 23)
+                                && prior == id(old)
+                                && revision(last) < revision(old)
+                                && binding(store, last, self.format)
+                                    == binding(store, pin, self.format)
+                            {
+                                continue;
+                            }
                             moves
                                 .entry((prior, location.clone()))
                                 .or_insert_with(Vec::new)
@@ -489,13 +575,13 @@ impl<'s> Renumberings<'s> {
                 pending.extend(next);
             }
             if eligible(pin)
-                && let Some(key) = binding(store, pin)
+                && let Some(key) = binding(store, pin, self.format)
             {
                 if let Some(matches) = aliases.remove(&key) {
                     pending.extend(matches.into_iter().filter(|p| id(p) != id(pin)));
                 }
                 if !moves.is_empty() {
-                    for location in source_keys(key) {
+                    for location in source_keys(store, pin, key.1) {
                         if let Some(moved) = moves.remove(&(id(pin), location)) {
                             pending.extend(moved);
                         }
@@ -518,7 +604,7 @@ impl<'s> Renumberings<'s> {
                 if index
                     .predecessors
                     .get(id(p))
-                    .is_some_and(|ids| ids.contains(id(old)))
+                    .is_some_and(|ids| ids.contains_key(id(old)))
                 {
                     return true;
                 }

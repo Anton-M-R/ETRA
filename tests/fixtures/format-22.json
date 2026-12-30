@@ -1,0 +1,280 @@
+{
+  "files": {
+    ".engtrace/project.json": {
+      "control": [
+        "design/**"
+      ],
+      "format": 1,
+      "name": "gauge"
+    },
+    ".engtrace/records/arm-read/000000001.json": {
+      "digest": "7ffbf003f579133aa5e1f13b5a591b3b7fc93d6bc7bddfc25e37746dcda00a5e",
+      "hashes": {
+        "design/arm.txt": "a828d47de414e04814e986f4158576a22db50ff13b17ebe9a627ecb7040d523c"
+      },
+      "inputs": {
+        "arm@1": "66c97d1a5aa2471a5054261db96516653f2b1596f6206f1a19908bd75d8b9e9d",
+        "weigh@1": "1a14a0edff00b373c9a26a25a44005eab0e4ae9840523e0b0cf5c0c432ada576"
+      },
+      "pin": "arm-read@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "All parts installed",
+        "id": "arm-read",
+        "kind": "evidence",
+        "observed": "52 g",
+        "outcome": "pass",
+        "sources": [
+          "design/arm.txt"
+        ],
+        "subjects": [
+          "arm@1"
+        ],
+        "test": "weigh@1",
+        "title": "Arm inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/arm/000000001.json": {
+      "digest": "66c97d1a5aa2471a5054261db96516653f2b1596f6206f1a19908bd75d8b9e9d",
+      "hashes": {
+        "design/arm.txt": "a828d47de414e04814e986f4158576a22db50ff13b17ebe9a627ecb7040d523c"
+      },
+      "inputs": {
+        "rail@1": "f811be050af5fc6b41534f579f2fc860d72eb693cb97da170eb564305ae3bdac"
+      },
+      "pin": "arm@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "arm",
+        "kind": "mechanical",
+        "sources": [
+          "design/arm.txt"
+        ],
+        "title": "Upper arm",
+        "uses": [
+          "rail@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/kit/000000001.json": {
+      "digest": "2f4634de46f2c1ee2e6332236ce2d895b0829adaca6a0f972a9f5a12927cb4a3",
+      "hashes": {},
+      "inputs": {
+        "arm-read@1": "7ffbf003f579133aa5e1f13b5a591b3b7fc93d6bc7bddfc25e37746dcda00a5e",
+        "arm@1": "66c97d1a5aa2471a5054261db96516653f2b1596f6206f1a19908bd75d8b9e9d",
+        "shoe-read@1": "685d14c9357856125e222036cf044ff7a9419b00677f72492914a177f6b6390f",
+        "shoe@1": "08476806ee9cf3af4b5f05279abfb17c562f70eaebd188c9d72cfec89c7d8bb9"
+      },
+      "pin": "kit@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "evidence": [
+          "arm-read@1",
+          "shoe-read@1"
+        ],
+        "id": "kit",
+        "kind": "configuration",
+        "roots": [
+          "arm@1",
+          "shoe@1"
+        ],
+        "title": "Both parts"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/rail/000000001.json": {
+      "digest": "f811be050af5fc6b41534f579f2fc860d72eb693cb97da170eb564305ae3bdac",
+      "hashes": {},
+      "inputs": {},
+      "pin": "rail@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "All parts installed",
+        "criterion": "Total mass at most 100 g",
+        "id": "rail",
+        "joint": true,
+        "kind": "need",
+        "origin": "Fit brief",
+        "title": "Carry the assembli",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/rail/000000002.json": {
+      "clarification": {
+        "base": "rail@1",
+        "reason": "Correct the spelling of assembly."
+      },
+      "digest": "da7d58897d0c3596e1ba8f303dd56d9fb130dcf6ba1ef76a7abccf20f53a823d",
+      "hashes": {},
+      "inputs": {},
+      "pin": "rail@2",
+      "previous": "f811be050af5fc6b41534f579f2fc860d72eb693cb97da170eb564305ae3bdac",
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "All parts installed",
+        "criterion": "Total mass at most 100 g",
+        "id": "rail",
+        "joint": true,
+        "kind": "need",
+        "origin": "Fit brief",
+        "title": "Carry the assembly",
+        "verification": "inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/shoe-read/000000001.json": {
+      "digest": "685d14c9357856125e222036cf044ff7a9419b00677f72492914a177f6b6390f",
+      "hashes": {
+        "design/shoe.txt": "63eabb8c162587590baa360639ef6dafe3ccb0554a5c26cd95d0e122bc536ff9"
+      },
+      "inputs": {
+        "shoe@1": "08476806ee9cf3af4b5f05279abfb17c562f70eaebd188c9d72cfec89c7d8bb9",
+        "weigh@1": "1a14a0edff00b373c9a26a25a44005eab0e4ae9840523e0b0cf5c0c432ada576"
+      },
+      "pin": "shoe-read@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "All parts installed",
+        "id": "shoe-read",
+        "kind": "evidence",
+        "observed": "55 g",
+        "outcome": "pass",
+        "sources": [
+          "design/shoe.txt"
+        ],
+        "subjects": [
+          "shoe@1"
+        ],
+        "test": "weigh@1",
+        "title": "Shoe inspection"
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/shoe/000000001.json": {
+      "digest": "08476806ee9cf3af4b5f05279abfb17c562f70eaebd188c9d72cfec89c7d8bb9",
+      "hashes": {
+        "design/shoe.txt": "63eabb8c162587590baa360639ef6dafe3ccb0554a5c26cd95d0e122bc536ff9"
+      },
+      "inputs": {
+        "rail@2": "da7d58897d0c3596e1ba8f303dd56d9fb130dcf6ba1ef76a7abccf20f53a823d"
+      },
+      "pin": "shoe@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "id": "shoe",
+        "kind": "mechanical",
+        "sources": [
+          "design/shoe.txt"
+        ],
+        "title": "Rail shoe",
+        "uses": [
+          "rail@2"
+        ]
+      },
+      "state": "reviewed"
+    },
+    ".engtrace/records/weigh/000000001.json": {
+      "digest": "1a14a0edff00b373c9a26a25a44005eab0e4ae9840523e0b0cf5c0c432ada576",
+      "hashes": {},
+      "inputs": {
+        "rail@1": "f811be050af5fc6b41534f579f2fc860d72eb693cb97da170eb564305ae3bdac"
+      },
+      "pin": "weigh@1",
+      "previous": null,
+      "reviewer": "Example",
+      "spec": {
+        "conditions": "All parts installed",
+        "id": "weigh",
+        "kind": "test",
+        "method": "Read the scale",
+        "mode": "inspection",
+        "title": "Weigh installed parts",
+        "uses": [
+          "rail@1"
+        ]
+      },
+      "state": "reviewed"
+    },
+    "design/arm.txt": "Mass 52 g\n",
+    "design/shoe.txt": "Mass 55 g\n"
+  },
+  "release": {
+    "assumptions": [],
+    "bom": null,
+    "clarifications": [
+      {
+        "base": "rail@1",
+        "digest": "da7d58897d0c3596e1ba8f303dd56d9fb130dcf6ba1ef76a7abccf20f53a823d",
+        "pin": "rail@2",
+        "reason": "Correct the spelling of assembly.",
+        "reviewer": "Example",
+        "title": "Carry the assembly"
+      }
+    ],
+    "commit": "3029d24937a3ad7e187bb2271c7a3beb9f116018",
+    "configuration": "kit@1",
+    "digest": "640e264d16220020a6fed71d30908d1ff4063b29b78dcf1f01d065fbbe4182a0",
+    "format": 22,
+    "matrix": [
+      {
+        "criterion": "Total mass at most 100 g",
+        "fit_subjects": [],
+        "passes": [
+          "arm-read@1"
+        ],
+        "requirement": "rail@1",
+        "title": "Carry the assembli",
+        "verification": "inspection"
+      },
+      {
+        "criterion": "Total mass at most 100 g",
+        "fit_subjects": [],
+        "passes": [
+          "shoe-read@1"
+        ],
+        "requirement": "rail@2",
+        "title": "Carry the assembly",
+        "verification": "inspection"
+      }
+    ],
+    "name": "old",
+    "native": {
+      "design/arm.txt": "f60aaf9380b5b0f94a24187a3350e90707e9b075",
+      "design/shoe.txt": "784fdca112e9fa0cfd114312b014f54810e85276"
+    },
+    "necessity_verified": false,
+    "physical_verification": false,
+    "policy": "8df40cfc608d33f77f6a50d6cbf98c27eaab6226",
+    "project_path": ".",
+    "records": {
+      "arm-read@1": "7ffbf003f579133aa5e1f13b5a591b3b7fc93d6bc7bddfc25e37746dcda00a5e",
+      "arm@1": "66c97d1a5aa2471a5054261db96516653f2b1596f6206f1a19908bd75d8b9e9d",
+      "kit@1": "2f4634de46f2c1ee2e6332236ce2d895b0829adaca6a0f972a9f5a12927cb4a3",
+      "rail@1": "f811be050af5fc6b41534f579f2fc860d72eb693cb97da170eb564305ae3bdac",
+      "rail@2": "da7d58897d0c3596e1ba8f303dd56d9fb130dcf6ba1ef76a7abccf20f53a823d",
+      "shoe-read@1": "685d14c9357856125e222036cf044ff7a9419b00677f72492914a177f6b6390f",
+      "shoe@1": "08476806ee9cf3af4b5f05279abfb17c562f70eaebd188c9d72cfec89c7d8bb9",
+      "weigh@1": "1a14a0edff00b373c9a26a25a44005eab0e4ae9840523e0b0cf5c0c432ada576"
+    },
+    "retests": [],
+    "reviews": {
+      "arm-read@1": "Example",
+      "arm@1": "Example",
+      "kit@1": "Example",
+      "rail@1": "Example",
+      "rail@2": "Example",
+      "shoe-read@1": "Example",
+      "shoe@1": "Example",
+      "weigh@1": "Example"
+    }
+  }
+}

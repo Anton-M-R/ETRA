@@ -93,6 +93,8 @@ Use `sources` for native files and generators. Use `outputs` for controlled prod
 
 The [interface source](../examples/reader/mechanical/interface.json) supplies the datum, envelope and a `parameters` map. Each entry has a numeric `value`, a `unit` and an optional absolute `tolerance`. A JSON pointer such as `"pointer":"/interfaces/mount"` can select a nonempty object inside a shared file. A change elsewhere in the file appears in `other_edits` and leaves the selected object current. A change to a regular `sources` or `outputs` file affects all records bound to its bytes.
 
+For JSON, omitting `format` selects `json`. Omitting `pointer` selects the root, as does `"pointer":""`. A renumbered design keeps the same binding when the file path, pointer and selected object stay the same. Different pointers can represent different roles even if the values match.
+
 The `mechanical` records for the carrier and cover pin the same interface. Record the shared limits there once. Add a local `goal` or `constraints` only when a part has a separate objective or restriction. The assembly uses both designs. An ordinary radius that has no separate requirement can stay in the model. Pin firmware and headers in `software`. Pin their test driver in `test`. See the [C workflow](first-project.md).
 
 Check all sides of a shared interface together. This rule also applies to a pin map shared by a schematic and firmware. Pin the interface in the test's `uses`. Include each implementation in the same result's `subjects`. Inspect `fit_subjects` in the matrix for the required revisions.
@@ -169,9 +171,11 @@ For a shared interface, check the requirement on at least one implementation. Ch
 
 Each derived requirement has its own acceptance check. For example, a wiring inspection on the assembly and a voltage calculation on its board can cover different obligations. If the assembly also implements the voltage requirement, pin that requirement on the assembly. It will need its own coverage. A shared fit still requires a joint check across derived limits.
 
+A title clarification keeps one joint limit. If some contributors still use the original pin, the matrix keeps both rows. Each row lists all contributors in `fit_subjects`. Check them together.
+
 A pass can be current but unusable for release. A draft or an open limit anywhere in its inputs prevents credit in a configuration. The working check permits drafts and open questions. Keep an unresolved design limit on the record that owns it. Put a pending commercial decision on the part or bill if it has no effect on a fit test. Approve an unchanged draft without repeating its test. Repeat the test if its inputs change.
 
-The runner treats existing project files named as separate command arguments as inputs. It records any missing bindings on the evidence. It recognizes an absolute path through an alias for the project directory. Prefer project-relative arguments so the recorded command works in another clone and contains no local directory names.
+The runner treats existing project files named as separate command arguments as inputs. It records any missing bindings on the evidence. A program that receives a JSON file can read all of it. Any change to that file makes the run stale even when the object selected by the design stays current. The runner recognizes an absolute path through an alias for the project directory. Prefer project-relative arguments so the recorded command works in another clone and contains no local directory names.
 
 Use fresh output paths. List imported modules, files opened inside the program, configuration files and other indirect inputs on the test or subjects. The runner cannot discover them from shell text, flags such as `--input=file`, the environment or an external tool installation.
 
@@ -185,11 +189,15 @@ If you replace one subject of a joint test, the failure still applies to the rem
 
 If you split an assembly, the check follows its members that implement the tested requirement. For example, a closure test fails on a case. You move the cover out of a subassembly but keep it in the product. Repeat the test on the revised case and the cover together. An assembly can also own a requirement directly. A new assembly that retains its members and that requirement needs a repeat.
 
+Two assemblies can share a screw. If you repair the case without that screw, an unchanged frame can keep its own result. The check looks for the same frame in use when this case revision first appeared in a reviewed revision of this configuration. Inspect `separate-roles`. If the screw caused the failure, check each affected assembly.
+
 Keep IDs stable across revisions. If you renumber a design of the same kind with identical file paths, hashes and source selection, the gate still detects the failure. The failure follows the new ID through subsequent edits. This applies to test subjects and to designs that a test names directly. For example, a test of `carrier@1` fails. You save the same drawing as `tray@1` and edit it as `tray@2`. A different passing inspection on `tray@2` cannot clear the failure.
 
 The check can follow several renumberings. An edit can come before or after a number change. A draft can connect identical copies if it keeps the `read` settings and all source paths from a reviewed revision of that ID, the failed or questioned pin, or the selected pin. It can add files. For example, reducing the span and adding shop notes in a draft before renumbering a beam leaves the test failure open. Trying another drawing in a draft and returning to the original file does not link the two products.
 
 If you change a design ID, you can name its predecessor. For example, put `"replaces":"cover@1"` on `p-200` and `"replaces":"carrier@1"` on `p-100`. Use an exact pin of the same kind under a different ID. This records which part continued even if the files moved and changed together. The check follows a chain of these links through a draft or a retired number. It does not select the old part or transfer its approval. Use `base` for a new revision of the same ID.
+
+Keep `replaces` through the first review. If you remove it between drafts, the check can lose the connection. A kit can retain the original part alongside a replacement for a later trial. A failure of that trial follows the replacement. Reissuing only the unchanged original under a new number leaves the later trial separate.
 
 One generator can produce independent parts. If you renumber only the cover, put `"replaces":"cover@1"` on the new drawing and keep the carrier's number. A repeat on the new cover can then address a failed cover inspection. Check `named_replacements` in the `separate-roles` prompt on the carrier. If you renumber both parts, name both predecessors. The check keeps every claim to the old number, including a conflicting bill slot. A reference to a different predecessor alone cannot clear a failure.
 

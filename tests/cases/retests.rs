@@ -272,6 +272,101 @@ fn a_part_moved_out_of_a_failed_assembly_still_needs_the_repeat() {
 }
 
 #[test]
+fn removing_a_shared_member_keeps_the_unchanged_unit_separate() {
+    let p = fixture();
+    p.ok(&[
+        "approve",
+        "carrier@1",
+        "cover@1",
+        "lid@1",
+        "--reviewed-by",
+        "tester",
+    ]);
+    p.save(
+        "case",
+        "assembly",
+        "Case",
+        json!({"uses":["cover@1","carrier@1"]}),
+    );
+    p.save(
+        "frame",
+        "assembly",
+        "Frame",
+        json!({"uses":["lid@1","carrier@1"]}),
+    );
+    p.save(
+        "box",
+        "assembly",
+        "Complete unit",
+        json!({"uses":["case@1","frame@1"]}),
+    );
+    p.save(
+        "job",
+        "configuration",
+        "Load test",
+        json!({"roots":["box@1"]}),
+    );
+    result(&p, "bench", json!(["case@1"]), "fail");
+    result(&p, "back", json!(["frame@1"]), "pass");
+    p.revise("case", json!({"uses":["cover@1"]}));
+    p.revise("box", json!({"uses":["case@2","frame@1"]}));
+    p.write("reports/repeat.txt", "0.3 mm");
+    p.revise(
+        "bench",
+        json!({"subjects":["case@2"],"outcome":"pass","observed":"0.3 mm",
+        "sources":["reports/repeat.txt"]}),
+    );
+    let selection = json!({"roots":["box@2"],"evidence":["bench@2","back@1"]});
+    p.revise("job", selection.clone());
+    // A project with no earlier use cannot assume that the member stayed put.
+    p.save("other", "configuration", "Second build", selection);
+    let held = p.fail(&["check", "--config", "other"], 1);
+    assert_eq!(conflict(&held)["subjects"], json!(["case@2", "frame@1"]));
+    p.commit("Remove the carrier from the case only");
+    let release = p.ok(&["release", "repaired", "job@2"]);
+    let notice = &release["separate_roles"][0];
+    assert_eq!(notice["subject"], "frame@1");
+    assert_eq!(notice["other_subject"], "case@1");
+    assert_eq!(notice["failure"], "bench@1");
+    assert_eq!(notice["together_in"], "job@1");
+    assert_eq!(p.ok(&["verify", "repaired"]), release);
+}
+
+#[test]
+fn renumbering_the_original_does_not_import_a_later_rejected_draft() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    let path = "design/carrier.scad";
+    let original = fs::read(p.root.join(path)).unwrap();
+    p.write(path, "cube(6);");
+    p.cli(
+        &["save", "-"],
+        Some(merge(p.edit("carrier"), json!({"title":"Thin trial"}))),
+        0,
+    );
+    result(&p, "bench", json!(["carrier@2"]), "fail");
+    p.write(path, original);
+    p.save(
+        "frame",
+        "mechanical",
+        "Frame",
+        json!({
+            "uses":["close@1"],"sources":[path],"replaces":"carrier@1"
+        }),
+    );
+    select(&p, "job", json!(["frame@1"]));
+    p.ok(&["check", "--config", "job"]);
+    // Selecting the failed bytes still carries the observation.
+    p.write(path, "cube(6);");
+    p.revise("frame", json!({}));
+    select(&p, "copy", json!(["frame@2"]));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "copy"], 1))["subjects"],
+        json!(["frame@2"])
+    );
+}
+
+#[test]
 fn a_joint_repeat_keeps_every_possible_separate_role_in_the_review() {
     let p = fixture();
     p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
@@ -378,6 +473,77 @@ fn a_split_assembly_keeps_the_other_output_and_questions_on_the_member() {
         );
     }
     assert_eq!(p.ok(&["verify", "split"]), release);
+}
+
+#[test]
+fn keeping_the_original_does_not_hide_a_failure_on_a_later_replacement() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    select(&p, "original", json!(["carrier@1"]));
+    let trial = merge(p.edit("carrier"), json!({"sources":["design/cover.scad"]}));
+    p.cli(&["save", "-"], Some(trial), 0);
+    result(&p, "bench", json!(["carrier@2"]), "fail");
+    p.save(
+        "kit",
+        "mechanical",
+        "Upgrade kit",
+        json!({
+            "sources":["design/cover.scad"],"uses":["close@1"],"replaces":"carrier@2"
+        }),
+    );
+    select(&p, "field", json!(["carrier@1", "kit@1"]));
+    p.ok(&["check", "--config", "original"]);
+    let mixed = p.fail(&["check", "--config", "field"], 1);
+    assert_eq!(conflict(&mixed)["subjects"], json!(["kit@1"]));
+    p.revise("field-gap", json!({"retests":["bench@1"]}));
+    p.revise("field", json!({"evidence":["field-gap@2"]}));
+    p.ok(&["check", "--config", "field"]);
+}
+
+#[test]
+fn effective_json_selections_keep_a_failure_and_distinguish_another_object() {
+    let p = fixture();
+    let write = |v| {
+        p.write(
+            "design/a.json",
+            json!({
+                "door":{"conditions":"Dry"},"support":{"conditions":"Dry"},"batch":v
+            })
+            .to_string(),
+        )
+    };
+    write(1);
+    let design = |pointer: &str| json!({"uses":["close@1"],"read":{"path":"design/a.json","pointer":pointer}});
+    p.save("outer", "mechanical", "Outside panel", design("/door"));
+    result(&p, "bench", json!(["outer@1"]), "fail");
+    p.save(
+        "question",
+        "challenge",
+        "Does it bend?",
+        json!({"target":"outer@1"}),
+    );
+    select(&p, "job", json!(["outer@1"]));
+    let mut same = design("/door");
+    same["read"]["format"] = json!("json");
+    p.save("trim", "mechanical", "New drawing number", same);
+    result(&p, "inspect", json!(["trim@1"]), "pass");
+    p.revise("job", json!({"roots":["trim@1"],"evidence":["inspect@1"]}));
+    let held = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(conflict(&held)["subjects"], json!(["trim@1"]));
+    assert_eq!(
+        held["data"]["challenges"][0]["possible_replacements"],
+        json!(["trim@1"])
+    );
+    write(2);
+    p.save("skin", "mechanical", "Another number", design("/door"));
+    select(&p, "later", json!(["skin@1"]));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "later"], 1))["subjects"],
+        json!(["skin@1"])
+    );
+    p.save("back", "mechanical", "Backing", design("/support"));
+    select(&p, "other", json!(["back@1"]));
+    p.ok(&["check", "--config", "other"]);
 }
 
 #[test]

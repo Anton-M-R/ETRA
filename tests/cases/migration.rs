@@ -278,6 +278,7 @@ fn separate_checks_of_derived_limits_do_not_establish_a_joint_fit() {
     ] {
         let reply = p.fail(cmd, 1);
         assert_eq!(codes(&reply), BTreeSet::from(["fit"]));
+        assert_eq!(reply["diagnostics"].as_array().unwrap().len(), 1);
         assert_eq!(reply["diagnostics"][0]["pin"], "joint@1");
         assert_eq!(reply["diagnostics"][0]["subjects"], sides);
         if cmd[0] == "verify" {
@@ -693,6 +694,49 @@ fn releases_keep_leads_to_earlier_objections_apart_from_credited_answers() {
     assert_eq!(p.ok(&["verify", "old"]), *release);
     assert_eq!(p.ok(&["verify", "replacement"]), current);
     assert_eq!(p.ok(&["verify", "later"]), later);
+}
+
+#[test]
+fn a_title_correction_cannot_split_a_joint_limit_across_matrix_rows() {
+    let old: Value = serde_json::from_str(include_str!("../fixtures/format-22.json")).unwrap();
+    let original = &old["release"];
+    let p = Project::new();
+    assert_eq!(restore(&p, &old["files"]), original["commit"]);
+    p.write(".engtrace/releases/old.json", original.to_string());
+    let args = ["check", "--config", "kit"];
+    let held = p.fail(&args, 1);
+    assert!(codes(&held).contains("fit"));
+    let rows = held["data"]["matrix"].as_array().unwrap();
+    assert_eq!(rows.len(), 2);
+    for row in rows {
+        assert_eq!(row["fit_subjects"], json!(["arm@1", "shoe@1"]));
+        assert_eq!(row["rejected"][0]["reason"], "missing-side");
+    }
+    let saved = p.fail(&["verify", "old"], 1);
+    assert_eq!(saved["data"], *original);
+    assert!(codes(&saved).contains("fit"));
+    p.write("design/arm.txt", "Mass 42 g");
+    p.revise("arm", json!({}));
+    p.write("design/combined.txt", "Installed mass 97 g");
+    p.save(
+        "combined",
+        "evidence",
+        "Combined mass",
+        json!({
+            "subjects":["arm@2","shoe@1"],"test":"weigh@1","outcome":"pass",
+            "observed":"97 g","conditions":"All parts installed","sources":["design/combined.txt"]
+        }),
+    );
+    p.revise(
+        "kit",
+        json!({"roots":["arm@2","shoe@1"],"evidence":["combined@1"]}),
+    );
+    p.commit("Check both parts together");
+    let new = p.ok(&["release", "fixed", "kit@2"]);
+    for row in new["matrix"].as_array().unwrap() {
+        assert_eq!(row["passes"], json!(["combined@1"]));
+    }
+    assert_eq!(p.ok(&["verify", "fixed"]), new);
 }
 
 #[test]

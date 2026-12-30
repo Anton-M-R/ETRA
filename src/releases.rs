@@ -11,7 +11,7 @@ use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 
-pub const FORMAT: u64 = 22;
+pub const FORMAT: u64 = 23;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -183,11 +183,13 @@ fn rebuild(
     if let Some(old) = &mut original {
         // A newly inferred repeat may itself be stale. Keep the conflict,
         // then evaluate coverage on the frozen inputs without that repeat.
-        new_findings.extend(
-            findings
-                .into_iter()
-                .filter(|d| d["code"] == "conflicting-evidence" || d["code"] == "challenge"),
-        );
+        new_findings.extend(findings.into_iter().filter(|d| {
+            match text(d, "code") {
+                "conflicting-evidence" | "challenge" | "execution-inputs" => true,
+                "fit" => format >= 6, // Earlier matrices are checked on their frozen inputs below.
+                _ => false,
+            }
+        }));
         old.adverse
             .retain(|a| a.retest.as_ref().is_some_and(|p| old.active.contains(p)));
         if format < 9 {

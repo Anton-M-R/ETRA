@@ -107,6 +107,42 @@ fn explicit_local_script_is_an_input_even_outside_discovery_patterns() {
 }
 
 #[test]
+fn a_file_passed_directly_to_the_command_needs_more_than_a_selected_json_object() {
+    let p = line();
+    let path = "design/limits.json";
+    let write = |n| {
+        p.write(
+            path,
+            json!({"device":{"conditions":"Dry"},"payload":n}).to_string(),
+        )
+    };
+    write(40);
+    p.revise("app", json!({"read":{"path":path,"pointer":"/device"}}));
+    let run = [RUN, &["--", "sh", "-c", "grep -q 40 \"$1\"", "check", path]].concat();
+    let run: Vec<_> = run
+        .iter()
+        .map(|arg| if *arg == "app@1" { "app@2" } else { *arg })
+        .collect();
+    let saved = p.ok(&run);
+    p.save(
+        "target",
+        "configuration",
+        "Host",
+        json!({"roots":["app@2"],"evidence":["observed@1"]}),
+    );
+    p.ok(CHECK);
+    write(60);
+    let held = p.fail(CHECK, 1);
+    assert!(saved["hashes"][path].is_string());
+    assert_eq!(
+        held["data"]["other_edits"],
+        json!([{"pin":"app@2","path":path}])
+    );
+    assert!(codes(&held).contains("stale"));
+    assert_eq!(held["data"]["matrix"][0]["passes"], json!([]));
+}
+
+#[test]
 fn an_absolute_path_via_a_project_alias_still_binds_the_script() {
     let p = line();
     let alias = p.root.with_file_name("project alias");

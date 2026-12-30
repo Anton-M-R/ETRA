@@ -73,6 +73,8 @@ The [format 20 fixture](../tests/fixtures/format-20.json) repeats a failed inspe
 
 The [format 21 fixture](../tests/fixtures/format-21.json) replaces a failed cover through an intermediate draft. The old release reproduces exactly with a hold. The replacement needs a reviewed repeat. Separate tests move a cover out of a nested assembly and check questions on several parts from the same source.
 
+The [format 22 fixture](../tests/fixtures/format-22.json) divides one mass limit across two titles. The old writer credited separate readings of 52 g and 55 g against a 100 g limit. The current check requires a combined result. The test reproduces the old release with a hold and verifies the repaired 97 g assembly.
+
 The standard reader fixture uses the example KiCad export, the shared interface and supplied calculation reports. It tests trace behavior. The firmware cases compile and run the C code on the host.
 
 The Rust tests check data in the HTML. Check [the report](report.md) in a browser after changes to its controls. Search for `circuit:R1`, follow R2, open the selected evidence and compare the affected records with `impact` after a pitch edit. Check the BOM filter with a slash in a long path. Check both the side panel and a narrow window.

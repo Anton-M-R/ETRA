@@ -202,10 +202,17 @@ pub(crate) fn adverse(
         })
     };
     let renumbers = crate::renumber::Renumberings::new(store, historical_format, &design, config);
+    let follow_explicit = historical_format.is_none_or(|f| f >= 23);
     let retained = |old: &str| {
         if by_id.contains_key(id(old)) {
+            // A service kit can contain the original and a named upgrade
+            // of a later prototype. Keep each continuing role in the trial.
+            let mut matched: Pins = active(old).into_iter().cloned().collect();
+            if follow_explicit {
+                matched.extend(renumbers.declared_replacements(old));
+            }
             return crate::renumber::Successors {
-                matched: active(old).into_iter().cloned().collect(),
+                matched,
                 ..Default::default()
             };
         }
@@ -282,12 +289,13 @@ pub(crate) fn adverse(
             continue;
         }
         let mut subjects = Pins::new();
+        let mut shared_assemblies = Vec::new();
         for old in names(result, "subjects") {
-            if by_id.contains_key(id(old)) && active(old).is_none() {
+            let current = follow(old);
+            if by_id.contains_key(id(old)) && current.is_empty() {
                 // This experiment used a later revision than the selection.
                 continue 'results;
             }
-            let current = follow(old);
             if store.specs[old]["kind"] == "assembly" && (current.is_empty() || follow_members) {
                 let mut member = |p: &str| {
                     if follow_members {
@@ -296,7 +304,7 @@ pub(crate) fn adverse(
                         retained(p).matched
                     }
                 };
-                subjects.extend(assembly_subjects(
+                let outside = assembly_subjects(
                     store,
                     inputs,
                     old,
@@ -304,7 +312,18 @@ pub(crate) fn adverse(
                     &targets,
                     &mut member,
                     follow_members.then_some(&current),
-                ));
+                );
+                for other in outside {
+                    if follow_explicit
+                        && !current.is_empty()
+                        && let Some(group) = renumbers.existing_assembly(old, &other)
+                        && !walk(inputs, [old]).contains(&other)
+                    {
+                        shared_assemblies.push((old, other, group));
+                    } else {
+                        subjects.insert(other);
+                    }
+                }
                 // A bought unit may have neither drawings nor design members.
                 // Its pinned bill supplies the continuity across a renumber.
                 // Do not match other units by a common requirement or SKU.
@@ -328,7 +347,9 @@ pub(crate) fn adverse(
             }
             subjects.extend(current);
         }
-        let covered = if follow_members && (!compared.is_empty() || !siblings.is_empty()) {
+        let covered = if follow_members
+            && (!compared.is_empty() || !siblings.is_empty() || !shared_assemblies.is_empty())
+        {
             tested_members(store, inputs, subjects.iter().map(String::as_str))
         } else {
             subjects.clone()
@@ -344,6 +365,13 @@ pub(crate) fn adverse(
         }
         if subjects.is_empty() {
             continue;
+        }
+        for (old, other, group) in shared_assemblies {
+            if !covered.contains(&other) {
+                questions.push(json!({"code":"separate-roles","pin":other,"other_subject":old,
+                    "failure":pin,"together_in":group,"next":["show",pin],
+                    "question":format!("{group} already used {other} alongside {old}. Does the failure {pin} concern a shared member that still needs a check on {other}?")}));
+            }
         }
         // A joint trial can name a sibling directly. Ask only about parts
         // that would otherwise escape review of this particular failure.
@@ -526,7 +554,7 @@ pub(crate) fn implementations<'a>(
     graph: &'a Graph,
     design: &'a Pins,
     pin: &'a str,
-    checked_joint: impl Fn(&str) -> bool,
+    checked_joint: impl Fn(&'a str) -> bool,
 ) -> BTreeSet<&'a str> {
     let mut subjects = BTreeSet::new();
     let interface = graph.spec(pin)["kind"] == "interface";
@@ -609,26 +637,34 @@ pub(crate) fn tested_designs(
     tested
 }
 
-fn verification_matrix(
-    graph: &Graph,
-    design: &Pins,
+fn verification_matrix<'a>(
+    graph: &'a Graph,
+    design: &'a Pins,
     implemented: &Pins,
     evidence: &[&str],
     review: &Pins,
 ) -> (Vec<Value>, Pins) {
     let mut rows = Vec::new();
     let mut covered = Pins::new();
-    let mut joints = BTreeMap::new();
+    // Keep both exact rows, but a spelling correction cannot divide the
+    // contributors to a single combined limit into two independent groups.
+    let joint_key = |p: &'a str| {
+        if graph.historical_format.is_none_or(|f| f >= 23) {
+            graph.store.before_clarifications(p)
+        } else {
+            p
+        }
+    };
+    let mut joints = BTreeMap::<_, BTreeSet<_>>::new();
     let legacy = graph.historical_format.is_some_and(|f| f < 8);
     for pin in design
         .iter()
         .filter(|p| graph.spec(p)["kind"] == "interface" || graph.spec(p)["joint"] == true)
     {
         let sides = implementations(graph, design, pin, |_| false);
-        if sides.len() > 1 {
-            joints.insert(pin.as_str(), sides);
-        }
+        joints.entry(joint_key(pin)).or_default().extend(sides);
     }
+    joints.retain(|_, sides| sides.len() > 1);
     let tested: BTreeMap<_, _> = evidence
         .iter()
         .map(|&result| {
@@ -642,7 +678,7 @@ fn verification_matrix(
     for pin in design {
         let spec = graph.spec(pin);
         let obligation = OBLIGATIONS.contains(&text(spec, "kind"));
-        let fit = joints.get(pin.as_str()).unwrap_or(&empty);
+        let fit = joints.get(joint_key(pin)).unwrap_or(&empty);
         if !obligation && spec.get("verification").is_none() && fit.is_empty() {
             continue;
         }
@@ -704,7 +740,7 @@ fn verification_matrix(
             // if this obligation was checked on an actual implementation.
             let required = implementations(graph, design, pin, |p| {
                 joints
-                    .get(p)
+                    .get(joint_key(p))
                     .is_some_and(|sides| sides.iter().any(|side| verified.contains(*side)))
             });
             let missing: Vec<_> = required

@@ -148,10 +148,7 @@ impl Run {
             let name = relative
                 .to_string_lossy()
                 .replace(std::path::MAIN_SEPARATOR, "/");
-            if !pins
-                .keys()
-                .any(|p| store.records[p]["hashes"].get(&name).is_some())
-            {
+            if !crate::checks::full_file_input(store, pins, &name) {
                 files.insert(name);
             }
         }
