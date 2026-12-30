@@ -9,9 +9,9 @@ use crate::model::{identifier, split_pin};
 use crate::repository::{POLICY, Tree, history};
 use crate::store::{Store, file_for, review_path};
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-pub const FORMAT: u64 = 23;
+pub const FORMAT: u64 = 24;
 
 fn files(store: &Store, tree: &Tree, pins: &Pins) -> BTreeSet<String> {
     let mut files: BTreeSet<_> = tree
@@ -96,14 +96,34 @@ fn manifest(
     }
     // Keep review answers separate from the design inputs. Older releases
     // have no such records and reproduce without an empty new field.
+    let mut resolved = BTreeMap::<_, Vec<_>>::new();
     for row in items(report, "challenges")
         .iter()
         .filter(|r| r["status"] == "resolved")
     {
-        let pin = text(row, "pin");
+        resolved.entry(text(row, "pin")).or_default().push(row);
+    }
+    for (pin, rows) in resolved {
+        let row = rows[0];
         let record = &store.records[pin];
-        body["challenges"][pin] = json!({"digest":record["digest"],"reviewer":record["reviewer"],
+        let mut answer = json!({"digest":record["digest"],"reviewer":record["reviewer"],
             "approvals":record["approvals"],"target":row["target"],"support":row["applied_support"]});
+        // A kit can retain the original alongside a numbered replacement.
+        // Preserve each association as well as the full list of results.
+        if format >= 24
+            && rows.iter().any(|r| {
+                store.specs[text(r, "selected")]["id"] != store.specs[text(r, "target")]["id"]
+            })
+        {
+            let mut support = BTreeSet::new();
+            for entry in rows {
+                answer["support_by_subject"][text(entry, "selected")] =
+                    entry["applied_support"].clone();
+                support.extend(names(entry, "applied_support"));
+            }
+            answer["support"] = json!(support);
+        }
+        body["challenges"][pin] = answer;
     }
     if format >= 15 {
         for row in items(report, "challenges")

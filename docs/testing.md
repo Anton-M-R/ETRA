@@ -67,7 +67,7 @@ The [format 17 fixture](../tests/fixtures/format-17.json) includes the old and n
 
 The [format 18 fixture](../tests/fixtures/format-18.json) adds an unrelated service configuration that includes both drawing numbers. The old release reproduces with a hold. A separate test checks a stock transition within one configuration. A shared generator can still produce independent parts. The check preserves the basis for separating them in the release.
 
-The [format 19 fixture](../tests/fixtures/format-19.json) changes a part number before the first reviewed selection. The old release reproduces exactly. A new release keeps the question on the named predecessor without approving the earlier draft. Separate tests distinguish two spare numbers from two parts in use.
+The [format 19 fixture](../tests/fixtures/format-19.json) changes a part number before the first reviewed selection. The old release reproduces exactly with an unanswered objection. The new release needs a daylight check on the numbered indicator. A separate kit test checks the evidence for the original and a named replacement independently.
 
 The [format 20 fixture](../tests/fixtures/format-20.json) repeats a failed inspection under a new drawing number. A new release also shows the earlier question about load. The old release still reproduces without that question.
 

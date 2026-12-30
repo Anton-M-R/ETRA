@@ -792,43 +792,63 @@ fn a_trial_that_follows_a_new_number_also_points_to_the_earlier_question() {
 }
 
 #[test]
-fn an_explicit_predecessor_carries_a_question_without_a_reviewed_configuration() {
+fn an_explicit_predecessor_keeps_the_objection_open_in_the_first_selection() {
     let old: Value = serde_json::from_str(include_str!("../fixtures/format-19.json")).unwrap();
     let original = &old["release"];
     let p = Project::new();
     assert_eq!(restore(&p, &old["files"]), original["commit"]);
     p.write(".engtrace/releases/old.json", original.to_string());
-    assert_eq!(p.ok(&["verify", "old"]), *original);
-    let context = p.ok(&["context", "beacon", "--config", "kit"]);
-    let lead = &context["challenges"][0];
-    assert_eq!(lead["status"], "previous-design");
-    assert_eq!(lead["blocking"], false);
+    let verification = p.fail(&["verify", "old"], 1);
+    assert_eq!(verification["data"], *original);
+    assert_eq!(codes(&verification), BTreeSet::from(["challenge"]));
+    let context = p.fail(&["context", "beacon", "--config", "kit"], 1);
+    let lead = &context["data"]["challenges"][0];
+    assert_eq!(lead["status"], "open");
+    assert_eq!(lead["blocking"], true);
     assert_eq!(lead["next"], json!(["history", "glare@1"]));
-    assert!(lead.get("previous_selection").is_none());
-    assert_eq!(lead["previous_target"], "led@1");
-    assert_eq!(lead["possible_replacements"], json!(["beacon@1"]));
+    assert_eq!(lead["target"], "led@1");
+    assert_eq!(lead["selected"], "beacon@1");
     let found = p.ok(&["find", "glare", "--config", "kit"]);
     let row = &found["matches"][0];
     assert_eq!(row["key"], "glare@1");
-    assert_eq!(row["predecessor_in"], json!(["kit@3"]));
-    assert!(row.get("previous_selection").is_none());
+    assert_eq!(row["challenge_in"], json!(["kit@3"]));
     p.save(
         "line",
         "configuration",
         "First numbered run",
         json!({"roots":["beacon@1"],"evidence":["seen@1"]}),
     );
-    p.commit("Keep the question without promoting the old draft");
-    let current = p.ok(&["release", "first", "line@1"]);
+    p.commit("Assign a number to the indicator");
+    assert!(codes(&p.fail(&["release", "first", "line@1"], 1)).contains("challenge"));
+    p.write(
+        "design/daylight.txt",
+        "Blue indication visible at 100 klx from the operator seat",
+    );
+    p.save(
+        "day",
+        "test",
+        "Inspect in daylight",
+        json!({
+            "uses":["signal@1"],"mode":"inspection","method":"Read the indication from the seat",
+            "conditions":"Direct sun at 100 klx"
+        }),
+    );
+    p.save("sun","evidence","Daylight reading",json!({
+        "test":"day@1","subjects":["beacon@1"],"outcome":"pass","observed":"Blue indication visible",
+        "conditions":"Direct sun at 100 klx","sources":["design/daylight.txt"]
+    }));
+    p.revise("line", json!({"evidence":["sun@1"]}));
+    p.revise("glare",json!({"answer":"The operator read the blue indication in direct sun.","support":["sun@1"]}));
+    p.commit("Check visibility on the numbered unit");
+    let current = p.ok(&["release", "first", "line@2"]);
     assert_eq!(current["format"], RELEASE_FORMAT);
-    let prior = &current["previous_questions"]["glare@1"];
-    assert_eq!(prior["previous_target"], "led@1");
-    assert_eq!(prior["possible_replacements"], json!(["beacon@1"]));
-    assert!(prior["previous_selection"].is_null());
-    assert!(current.get("challenges").is_none());
+    let answer = &current["challenges"]["glare@2"];
+    assert_eq!(answer["target"], "led@1");
+    assert_eq!(answer["support_by_subject"]["beacon@1"], json!(["sun@1"]));
+    assert!(current.get("previous_questions").is_none());
     assert!(current["records"].get("led@1").is_none());
     assert_eq!(p.ok(&["verify", "first"]), current);
-    assert_eq!(p.ok(&["verify", "old"]), *original);
+    assert_eq!(p.fail(&["verify", "old"], 1)["data"], *original);
 }
 
 #[test]

@@ -476,6 +476,79 @@ fn a_split_assembly_keeps_the_other_output_and_questions_on_the_member() {
 }
 
 #[test]
+fn a_named_replacement_needs_its_own_answer_even_when_the_kit_keeps_the_original() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    result(&p, "first", json!(["carrier@1"]), "pass");
+    p.save("flex","challenge","Does it close under load?",json!({
+        "target":"carrier@1","answer":"The measured gap is 0.3 mm at full load.","support":["first@1"]
+    }));
+    p.save(
+        "job",
+        "configuration",
+        "Original unit",
+        json!({
+            "roots":["carrier@1"],"evidence":["first@1"]
+        }),
+    );
+    p.save(
+        "sample",
+        "mechanical",
+        "Trial number",
+        json!({
+            "uses":["close@1"],"sources":["design/carrier.scad"],"replaces":"carrier@1"
+        }),
+    );
+    p.save(
+        "frame",
+        "mechanical",
+        "Final number",
+        json!({
+            "uses":["close@1"],"sources":["design/carrier.scad"],"replaces":"sample@1"
+        }),
+    );
+    p.revise("job", json!({"roots":["carrier@1","frame@1"]}));
+    result(&p, "last", json!(["frame@1"]), "pass");
+    p.cli(
+        &["save", "-"],
+        Some(merge(
+            p.edit("job"),
+            json!({"evidence":["first@1","last@1"]}),
+        )),
+        0,
+    );
+    let preview = p.ok(&["approve", "job@3", "--reviewed-by", "tester"]);
+    assert!(
+        preview["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| r["code"] == "prior-questions" && r["challenges"] == json!(["flex@1"]))
+    );
+    let held = p.fail(&["check", "--config", "job"], 1);
+    assert_eq!(codes(&held), BTreeSet::from(["challenge"]));
+    let rows = &held["data"]["challenges"];
+    assert_eq!(rows[0]["selected"], "frame@1");
+    assert_eq!(rows[0]["status"], "reopened");
+    assert_eq!(rows[1]["selected"], "carrier@1");
+    assert_eq!(rows[1]["status"], "resolved");
+    p.revise(
+        "flex",
+        json!({"support":["first@1","last@1"],"support_mode":"any",
+        "answer":"Each unit closed to a 0.3 mm gap at full load."}),
+    );
+    p.commit("Check both units in the kit");
+    let current = p.ok(&["release", "pair", "job@3"]);
+    let credit = &current["challenges"]["flex@2"];
+    assert_eq!(credit["support"], json!(["first@1", "last@1"]));
+    assert_eq!(
+        credit["support_by_subject"],
+        json!({"carrier@1":["first@1"],"frame@1":["last@1"]})
+    );
+    assert_eq!(p.ok(&["verify", "pair"]), current);
+}
+
+#[test]
 fn keeping_the_original_does_not_hide_a_failure_on_a_later_replacement() {
     let p = fixture();
     p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);

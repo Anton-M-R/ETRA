@@ -59,6 +59,13 @@ fn equivalent(g: &Graph, current: &str, target: &str) -> bool {
 
 pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'a str)> {
     let mut matched = Vec::new();
+    let renumbers = g
+        .config
+        .as_ref()
+        .filter(|_| g.historical_format.is_none_or(|f| f >= 24))
+        .map(|config| {
+            crate::renumber::Renumberings::new(g.store, g.historical_format, active, config)
+        });
     for (id, head) in &g.store.heads {
         if g.spec(head)["kind"] != "challenge" {
             continue;
@@ -66,6 +73,13 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
         let first = &g.store.specs[&format!("{id}@1")];
         let original = text(first, "target");
         let (key, start) = split_pin(original).unwrap();
+        // A declared continuation carries the question, even when the kit
+        // also contains the original. A shared file or slot is only a lead.
+        let continued = renumbers
+            .as_ref()
+            .filter(|_| DESIGNS.contains(&text(g.spec(original), "kind")))
+            .map(|index| index.declared_replacements(original))
+            .unwrap_or_default();
         for p in g.reviewed.get(id).into_iter().chain(Some(head).filter(|p| {
             g.store.records[*p]["state"] == "draft"
                 && g.store.records[*p].get("retirement").is_none()
@@ -75,14 +89,22 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
                 matched.push((p.as_str(), target));
                 continue;
             }
-            for current in active.iter().filter(|v| g.spec(v)["id"] == key) {
-                if crate::graph::revision(current) >= start || equivalent(g, current, original) {
+            for current in active {
+                if (g.spec(current)["id"] == key
+                    && (crate::graph::revision(current) >= start
+                        || equivalent(g, current, original)))
+                    || continued.contains(current)
+                {
                     matched.push((p.as_str(), current.as_str()));
                 }
             }
         }
     }
     matched
+}
+
+fn names_subject(g: &Graph, result: &str, current: &str) -> bool {
+    names(g.spec(result), "subjects").any(|p| p == current)
 }
 
 pub(crate) struct Previous {
@@ -269,14 +291,25 @@ pub(crate) fn approval_prompts(g: &Graph, pin: &str) -> Vec<Value> {
             };
             let mut out = Vec::new();
             let options: Pins = selected.other_options(pin).into_keys().collect();
-            let visible = applicable(&selected, &(&selected.active | &options))
-                .into_iter()
-                .map(|(p, _)| p.to_owned())
-                .collect();
-            let prior: Vec<_> = previous(&selected, &visible)
-                .into_iter()
-                .filter_map(|(pin, lead)| lead.prompt.then_some(pin))
-                .collect();
+            let mut visible = Pins::new();
+            let mut prior = Pins::new();
+            for (p, current) in applicable(&selected, &(&selected.active | &options)) {
+                visible.insert(p.to_owned());
+                let question = g.spec(p);
+                if selected.active.contains(current)
+                    && g.store.records[p]["state"] == "reviewed"
+                    && g.spec(text(question, "target"))["id"] != g.spec(current)["id"]
+                    && !names(question, "support")
+                        .any(|s| selected.active.contains(s) && names_subject(g, s, current))
+                {
+                    prior.insert(p.to_owned());
+                }
+            }
+            prior.extend(
+                previous(&selected, &visible)
+                    .into_iter()
+                    .filter_map(|(pin, lead)| lead.prompt.then_some(pin)),
+            );
             if !prior.is_empty() {
                 out.push(json!({
                     "code":"prior-questions","pin":pin,"challenges":prior,
@@ -474,7 +507,8 @@ pub(crate) fn evaluate(
         let target = text(spec, "target");
         let mut causes = Vec::new();
         if let Some(config) = &g.config {
-            if !equivalent(g, current, target) {
+            let replacement = g.spec(current)["id"] != g.spec(target)["id"];
+            if !replacement && !equivalent(g, current, target) {
                 causes.push(
                     json!({"code":"target-changed","pin":current,"previous":target,
                     "message":"The subject changed. Review the question against the new revision.",
@@ -494,6 +528,15 @@ pub(crate) fn evaluate(
             // accept a subset when the selection or the evidence changes.
             if applied.is_empty() || spec["support_mode"] != "any" {
                 causes.extend(rejected);
+            }
+            if replacement
+                && !applied
+                    .iter()
+                    .any(|result| names_subject(g, result, current))
+            {
+                causes.push(json!({"code":"target-changed","pin":current,"previous":target,
+                    "message":"This design names a predecessor. Review the question and support the answer with a credited result that names this exact replacement in subjects.",
+                    "next":["context",current,"--config",config]}));
             }
             if spec.get("answer").is_some() {
                 row["applied_support"] = json!(applied);
