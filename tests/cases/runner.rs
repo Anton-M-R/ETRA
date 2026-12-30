@@ -371,7 +371,9 @@ fn cancelling_a_run_stops_its_children_and_records_only_an_interruption() {
     assert_eq!(events[0]["outcome"], "interrupted");
     let id = events[0]["id"].as_str().unwrap();
     let detail = p.ok(&["activity", "--event", id, "--output"]);
-    assert_eq!(detail["output"]["stderr"]["tail"], "launched\n");
+    // The shell can append a job notice when the process group stops.
+    let tail = detail["output"]["stderr"]["tail"].as_str().unwrap();
+    assert!(tail.starts_with("launched\n"), "{tail:?}");
     let issues = p.ok(&["activity", "--operation", "run", "--findings"]);
     assert_eq!(active["findings"][0]["status"], "unknown");
     assert_eq!(active["findings"][0]["outcome"], "started");
