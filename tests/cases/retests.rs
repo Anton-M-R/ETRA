@@ -822,6 +822,19 @@ fn temporary_use_of_old_stock_does_not_settle_a_failed_trial() {
     p.revise("job", json!({"roots":["tray@1"],"evidence":["seat@1"]}));
     p.commit("Use up stock under the old number");
     blocked(&p, "job@3", json!(["tray@1"]));
+    // A product can also start with spare stock already in hand. A bare
+    // list of the two numbers carries no evidence of separate roles.
+    p.save(
+        "spare",
+        "configuration",
+        "Use remaining stock",
+        json!({"roots":["carrier@1","tray@1"]}),
+    );
+    p.revise("spare", json!({"roots":["tray@1"],"evidence":["seat@1"]}));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "spare"], 1))["subjects"],
+        json!(["tray@1"])
+    );
     p.save(
         "question",
         "challenge",
@@ -838,6 +851,43 @@ fn temporary_use_of_old_stock_does_not_settle_a_failed_trial() {
     let new = p.ok(&["release", "tray", "job@4"]);
     assert_eq!(new["retests"][0]["failure"], "bench@1");
     assert!(new.get("separate_roles").is_none());
+}
+
+#[test]
+fn removing_a_later_cover_preserves_the_independent_carrier_inspection() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "cover@1", "--reviewed-by", "tester"]);
+    // One product adds a new cover. Another brings two existing drawings
+    // under the control of a single generator.
+    select(&p, "add", json!(["carrier@1"]));
+    select(&p, "combine", json!(["carrier@1", "cover@1"]));
+    p.revise("cover", json!({"sources":["design/carrier.scad"]}));
+    fs::remove_file(p.root.join("design/cover.scad")).unwrap();
+    result(&p, "seat", json!(["carrier@1"]), "pass");
+    result(&p, "bench", json!(["cover@2"]), "fail");
+    for product in ["add", "combine"] {
+        p.revise(
+            product,
+            json!({"roots":["carrier@1","cover@2"],"evidence":["seat@1"]}),
+        );
+        assert_eq!(
+            conflict(&p.fail(&["check", "--config", product], 1))["subjects"],
+            json!(["cover@2"])
+        );
+        p.revise(product, json!({"roots":["carrier@1"]}));
+        let open = p.ok(&["check", "--config", product]);
+        assert_eq!(open["matrix"][0]["passes"], json!(["seat@1"]));
+        let earlier = format!("{product}@2");
+        assert!(
+            open["prompts"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|q| q["code"] == "separate-roles"
+                    && q["failure"] == "bench@1"
+                    && q["together_in"] == earlier)
+        );
+    }
 }
 
 #[test]
@@ -865,6 +915,17 @@ fn two_drawings_from_one_generator_can_name_their_predecessors_without_a_bill() 
     p.revise("job", json!({"roots":pair,"evidence":["both@1"]}));
     let check = p.fail(&["check", "--config", "job"], 1);
     assert_eq!(conflict(&check)["subjects"], json!(["f-20@2"]));
+    // A second line never approved the old kit. The two exact predecessor
+    // references still distinguish the generator's outputs.
+    p.draft(
+        "new",
+        "configuration",
+        "Plan",
+        json!({"roots":["carrier@1","face@1"]}),
+    );
+    p.revise("new", json!({"roots":pair,"evidence":["both@1"]}));
+    let updated = p.fail(&["check", "--config", "new"], 1);
+    assert_eq!(conflict(&updated)["subjects"], json!(["f-20@2"]));
     let graph = p.ok(&["graph", "--config", "job"]);
     assert!(
         graph["nodes"]
@@ -883,6 +944,9 @@ fn two_drawings_from_one_generator_can_name_their_predecessors_without_a_bill() 
     assert_eq!(release["retests"][0]["repeat"], "bench@2");
     assert!(release["records"].get("face@1").is_none());
     assert_eq!(p.ok(&["verify", "faces"]), release);
+    let new = p.ok(&["release", "other", "new@2"]);
+    assert_eq!(new["retests"], release["retests"]);
+    assert!(new["records"].get("new@1").is_none());
     // Both the filename and drawing number change. Never infer a pass.
     p.write("design/side.scad", "cube(8);");
     p.save(
@@ -895,6 +959,12 @@ fn two_drawings_from_one_generator_can_name_their_predecessors_without_a_bill() 
     assert_eq!(
         conflict(&p.fail(&["check", "--config", "single"], 1))["subjects"],
         json!(["side@1"])
+    );
+    // Keeping only a different claimed replacement cannot waive the trial.
+    select(&p, "single-role", json!(["c-10@2"]));
+    assert_eq!(
+        conflict(&p.fail(&["check", "--config", "single-role"], 1))["subjects"],
+        json!(["c-10@2"])
     );
 }
 

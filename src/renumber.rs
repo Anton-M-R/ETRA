@@ -49,14 +49,19 @@ pub(crate) struct Renumberings<'s> {
 struct Index<'s> {
     pins: HashMap<&'s str, Vec<&'s str>>,
     groups: HashMap<&'s str, HashSet<(&'s str, Option<Binding<'s>>)>>,
+    roles: Option<HashSet<(&'s str, &'s str)>>,
     predecessors: HashMap<&'s str, HashSet<&'s str>>,
+    declared: HashMap<&'s str, HashSet<&'s str>>,
     successors: HashMap<&'s str, Vec<&'s str>>,
 }
 
 impl<'s> Index<'s> {
     fn new(lookup: &Renumberings<'s>) -> Self {
         let store = lookup.store;
-        let mut index = Self::default();
+        let mut index = Self {
+            roles: lookup.format.is_none_or(|f| f >= 20).then(HashSet::new),
+            ..Self::default()
+        };
         let current = &store.specs[lookup.config];
         let local = lookup.format.is_none_or(|f| f >= 19);
         for (pin, spec) in &store.specs {
@@ -86,13 +91,15 @@ impl<'s> Index<'s> {
                 index.record_group(store, pin, spec, legacy);
             }
         }
-        if local {
-            // A service kit or a temporary phase-in is not evidence that
-            // two drawing numbers always referred to separate parts.
+        if lookup.format == Some(19) {
+            // Format 19 considered the first appearance of each number
+            // sufficient even on a list of unused spares.
             for uses in index.groups.values_mut() {
                 let first = uses.iter().map(|(p, _)| revision(p)).min().unwrap();
                 uses.retain(|(p, source)| revision(p) == first && source.is_some());
             }
+        }
+        if local {
             index.record_replacements(store, lookup.selection);
         }
         index
@@ -100,7 +107,7 @@ impl<'s> Index<'s> {
 
     /// An exact predecessor names one output of a shared generator. Follow
     /// its own earlier names without making them design inputs.
-    fn record_replacements(&mut self, store: &'s Store, selection: &Pins) {
+    fn record_replacements(&mut self, store: &'s Store, selection: &'s Pins) {
         if self.successors.is_empty() {
             return;
         }
@@ -120,6 +127,7 @@ impl<'s> Index<'s> {
                 if let Some(old) = prior["replaces"].as_str()
                     && (selection.contains(p) || store.records[p]["state"] == "reviewed")
                 {
+                    self.declared.entry(pin).or_default().insert(old);
                     self.predecessors
                         .entry(id)
                         .or_default()
@@ -186,6 +194,13 @@ impl<'s> Index<'s> {
         let config = spec["kind"] == "configuration";
         let variant = spec["variant"].as_str();
         let mut pending: Vec<_> = names(spec, if config { "roots" } else { "uses" }).collect();
+        // A list of spare numbers alone tells us nothing about their
+        // roles. Look for actual members or the subjects of selected
+        // observations. Evidence cannot add a design to the selection.
+        let mut members = HashSet::new();
+        for result in names(spec, "evidence").filter(|p| store.records[*p]["state"] == "reviewed") {
+            members.extend(names(&store.specs[result], "subjects"));
+        }
         let mut seen = HashSet::new();
         while let Some(p) = pending.pop() {
             if !seen.insert(p) || store.records[p]["state"] != "reviewed" {
@@ -199,6 +214,7 @@ impl<'s> Index<'s> {
                     .or_default()
                     .insert((pin, if legacy { None } else { binding(store, p) }));
             }
+            let start = pending.len();
             if kind == "assembly" {
                 pending.extend(names(member, "uses"));
             }
@@ -216,31 +232,48 @@ impl<'s> Index<'s> {
                     );
                 }
             }
+            members.extend(pending[start..].iter().copied());
+        }
+        if let Some(roles) = &mut self.roles {
+            for p in members.intersection(&seen) {
+                roles.insert((pin, text(&store.specs[*p], "id")));
+            }
         }
     }
 
-    fn together(&self, a: &str, b: &str) -> bool {
-        a != b
-            && self
-                .groups
-                .get(a)
-                .zip(self.groups.get(b))
-                .is_some_and(|(left, right)| !left.is_disjoint(right))
-    }
-
-    fn separate(&self, a: &str, b: &str) -> bool {
-        if let Some(previous) = self.predecessors.get(b) {
-            // Replacing a part in its own slot takes priority over an extra
-            // kit containing both numbers. Keep the other slot independent
-            // if both members of a generated pair get new numbers together.
-            if previous.contains(a) {
-                return false;
-            }
-            if previous.iter().any(|other| self.together(a, other)) {
-                return true;
+    fn together(&self, a: &str, b: &str) -> Option<&'s str> {
+        if a == b {
+            return None;
+        }
+        let (left, right) = (self.groups.get(a)?, self.groups.get(b)?);
+        if self.roles.is_some() {
+            // The retained part must already have been there when the
+            // removed one entered use. Adding a replacement later cannot
+            // settle a failure, even if both numbers appeared during a transition.
+            let first = left.iter().min_by_key(|(pin, _)| revision(pin))?.0;
+            if !right.iter().any(|(pin, _)| *pin == first) {
+                return None;
             }
         }
-        self.together(a, b)
+        left.intersection(right)
+            .filter(|(pin, source)| {
+                self.roles
+                    .as_ref()
+                    .is_none_or(|roles| source.is_some() && roles.contains(&(*pin, b)))
+            })
+            .map(|(pin, _)| *pin)
+            .min()
+    }
+
+    fn separate(&self, a: &str, b: &str) -> Option<&'s str> {
+        let earlier = self.predecessors.get(b);
+        if earlier.is_some_and(|ids| ids.contains(a)) {
+            return None;
+        }
+        std::iter::once(b)
+            .chain(earlier.into_iter().flatten().copied())
+            .filter_map(|other| self.together(a, other))
+            .min()
     }
 }
 
@@ -265,25 +298,31 @@ impl<'s> Renumberings<'s> {
     pub(crate) fn separate_role(&self, old: &str) -> Option<(&str, &str)> {
         let index = self.index.get()?;
         let id = |pin: &str| text(&self.store.specs[pin], "id");
-        let groups = index.groups.get(id(old))?;
         self.selection.iter().find_map(|pin| {
-            if !index.separate(id(old), id(pin)) {
-                return None;
-            }
-            std::iter::once(id(pin))
-                .chain(
-                    index
-                        .predecessors
-                        .get(id(pin))
-                        .into_iter()
-                        .flatten()
-                        .copied(),
-                )
-                .filter_map(|role| index.groups.get(role))
-                .flat_map(|other| groups.intersection(other))
-                .map(|(config, _)| (pin.as_str(), *config))
-                .min()
+            index
+                .separate(id(old), id(pin))
+                .map(|group| (pin.as_str(), group))
         })
+    }
+
+    /// Only explicit references support a lead before the first reviewed
+    /// selection. Do not treat an input from a later trial as a predecessor.
+    pub(crate) fn declared_replacements(&self, old: &str) -> Pins {
+        if self.format.is_some_and(|f| f < 20) {
+            return Pins::new();
+        }
+        let index = self.index.get_or_init(|| Index::new(self));
+        let id = &self.store.specs[old]["id"];
+        index
+            .declared
+            .iter()
+            .filter(|(_, prior)| {
+                prior
+                    .iter()
+                    .any(|p| self.store.specs[*p]["id"] == *id && revision(p) >= revision(old))
+            })
+            .map(|(pin, _)| (*pin).to_owned())
+            .collect()
     }
 
     /// Follow renumberings through identical bindings, then follow each ID
@@ -331,7 +370,7 @@ impl<'s> Renumberings<'s> {
             .iter()
             .copied()
             .filter(|p| {
-                !index.separate(id(old), id(p))
+                index.separate(id(old), id(p)).is_none()
                     && selected
                         .get(id(p))
                         .is_none_or(|s| revision(p) <= revision(s))
@@ -418,6 +457,18 @@ impl<'s> Renumberings<'s> {
             if let Some((next, _)) = store.specs.get_key_value(&next) {
                 pending.push(next);
             }
+        }
+        // A shared generator can match several numbered parts. Narrow that
+        // match only if a named successor remains. Keep ambiguous candidates
+        // without a declaration and any conflicting bill history.
+        if found.len() > 1
+            && !index.declared.is_empty()
+            && !found.is_disjoint(&self.declared_replacements(old))
+        {
+            found.retain(|p| {
+                !index.declared.contains_key(p.as_str())
+                    || index.predecessors[id(p)].contains(id(old))
+            });
         }
         found
     }

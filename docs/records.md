@@ -189,7 +189,14 @@ The check can follow several renumberings. An edit can come before or after a nu
 
 If you change a design ID, you can name its predecessor. For example, put `"replaces":"cover@1"` on `p-200` and `"replaces":"carrier@1"` on `p-100`. Use an exact pin of the same kind under a different ID. This records which part continued even if the files moved and changed together. It preserves the reference and follows failures. It does not select the old part or transfer its approval. Use `base` for a new revision of the same ID.
 
-One generator can produce independent parts. Check the first reviewed use of either part in this configuration's history. If that revision used both parts with the same files, content and `read` settings, the check can distinguish them. It follows reviewed members through nested assemblies and selected bill lines. Other configurations and later use of both numbers during a stock transition cannot establish this distinction. If you remove the cover, check the `separate-roles` prompt on the carrier. Inspect the failed trial and the cited configuration. The release preserves that lead in `separate_roles`.
+One generator can produce independent parts. If you assign new numbers to both parts, name both predecessors. This can distinguish the carrier from the cover even before the first reviewed configuration. If only one candidate remains, a matching source can still carry the failure. A reference to a different predecessor alone cannot clear it.
+
+If you remove the cover, look for `separate-roles` on the carrier. To infer separate uses, the check looks for both of these facts in the reviewed history of this configuration.
+
+- The carrier was already present when the cover first appeared.
+- An earlier revision used both parts with identical files, content and `read` settings. In that revision the carrier was a member of an assembly, a design on the selected bill or a subject of a selected reviewed result.
+
+Listing two root designs as spares alone cannot establish separate uses. Neither can a different service configuration or the later addition of a replacement during a stock transition. Inspect the failed trial and the cited configuration. The release preserves this lead in `separate_roles`.
 
 Keep the slot names stable on a cut list. The check compares a `design` with earlier occupants of the same slot in reviewed revisions of that bill for the selected variant. In that slot, either unchanged paths or identical file contents can establish continuity with the same `read` settings. Renaming a slot later keeps the earlier match. A failed cover inspection follows the cover when both parts get new numbers in their respective slots.
 

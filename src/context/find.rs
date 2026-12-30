@@ -167,10 +167,18 @@ impl Find {
                     row["target"] = spec["target"].clone();
                     let prior: BTreeSet<_> = selections
                         .iter()
-                        .filter_map(|s| s.previous.get(&pin).map(|prior| &prior.selection))
+                        .filter_map(|s| s.previous.get(&pin)?.selection.as_ref())
                         .collect();
                     if !prior.is_empty() {
                         row["previous_selection"] = json!(prior);
+                    }
+                    let linked: Vec<_> = selections
+                        .iter()
+                        .filter(|s| s.previous.get(&pin).is_some_and(|p| p.selection.is_none()))
+                        .map(|s| &s.pin)
+                        .collect();
+                    if !linked.is_empty() {
+                        row["predecessor_in"] = json!(linked);
                     }
                     row["challenge_in"] = json!(
                         selections

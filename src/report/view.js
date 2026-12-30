@@ -191,8 +191,8 @@ function reviewQuestion(row) {
 }
 function challengeStatus(row) {
   const tone=row.blocking?"bad":row.status==="resolved"?"":"warn";
-  if (row.option || row.previous_selection) {
-    const where=row.option?"Other option":"Previous selection";
+  if (row.option || row.previous_target) {
+    const where=row.option?"Other option":row.previous_selection?"Previous selection":"Previous design";
     const state=row.state==="draft"?"Draft":row.answer?"Answer unassessed":"Unanswered";
     return badge(where+" · "+state,tone);
   }
@@ -217,6 +217,8 @@ function detailsFor(n) {
       if(row.previous_selection) detail.append(note("Earlier configuration",traceLink(row.previous_selection)),
         note("Earlier subject",traceLink(row.previous_target)),note("Review the change","Check whether this question applies to the replacement."),
         note("Earlier context",mono("engtrace "+row.next.join(" "))));
+      else if(row.previous_target) detail.append(note("Review the change",
+        "A design names this predecessor. Check whether the question still applies. An earlier answer gives the new design no approval."));
       if(row.possible_replacements?.length) detail.append(note("Possible replacements",pinLinks(row.possible_replacements)));
       for(const cause of row.causes) detail.append(note(cause.code,
         div("item",traceLink(cause.pin),cause.message,mono("engtrace "+cause.next.join(" ")))));

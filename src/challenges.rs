@@ -86,7 +86,7 @@ pub(crate) fn applicable<'a>(g: &'a Graph, active: &'a Pins) -> Vec<(&'a str, &'
 }
 
 pub(crate) struct Previous {
-    pub selection: String,
+    pub selection: Option<String>,
     subject: String,
     replacements: Pins,
     prompt: bool,
@@ -139,7 +139,9 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
         return prior;
     };
     let (id, rev) = split_pin(config).unwrap();
-    if rev == 1 || g.historical_format.is_some_and(|f| f < 15) {
+    if g.historical_format
+        .is_some_and(|f| f < 15 || (f < 20 && rev == 1))
+    {
         return prior;
     }
     let mut missing: Pins = g
@@ -189,7 +191,7 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
                 prior.insert(
                     pin.into(),
                     Previous {
-                        selection: base.clone(),
+                        selection: Some(base.clone()),
                         subject: subject.into(),
                         prompt: transition || !replacements.is_disjoint(&added),
                         replacements,
@@ -207,6 +209,27 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
             }
         }
         transition = false;
+    }
+    // A replacement may be the first configuration the team adopted.
+    // A question on its named predecessor still deserves a review. No
+    // earlier configuration or answer gains approval through this link.
+    for pin in missing {
+        let subject = text(g.spec(&pin), "target");
+        if !DESIGNS.contains(&text(g.spec(subject), "kind")) {
+            continue;
+        }
+        let replacements = renumbers.declared_replacements(subject);
+        if !replacements.is_empty() {
+            prior.insert(
+                pin,
+                Previous {
+                    selection: None,
+                    subject: subject.into(),
+                    prompt: transition || !replacements.is_disjoint(&added),
+                    replacements,
+                },
+            );
+        }
     }
     prior
 }
@@ -513,13 +536,18 @@ pub(crate) fn evaluate(
         let visible = rows.iter().map(|r| text(r, "pin").to_owned()).collect();
         for (pin, prior) in previous(g, &visible) {
             let mut row = g.node(&pin);
-            row["previous_selection"] = json!(prior.selection);
+            if let Some(selection) = prior.selection {
+                row["previous_selection"] = json!(selection);
+                row["status"] = json!("previous-selection");
+                row["next"] = json!(["context", pin, "--config", selection]);
+            } else {
+                row["status"] = json!("previous-design");
+                row["next"] = json!(["history", pin]);
+            }
             row["previous_target"] = json!(prior.subject);
             row["possible_replacements"] = json!(prior.replacements);
-            row["status"] = json!("previous-selection");
             row["blocking"] = json!(false);
             row["causes"] = json!([]);
-            row["next"] = json!(["context", pin, "--config", prior.selection]);
             rows.push(row);
         }
     }

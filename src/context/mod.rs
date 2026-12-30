@@ -778,7 +778,7 @@ impl Context {
                     || pins.contains(text(r, "option"))
                     || pins.contains(text(r, "previous_target"))
                     || names(r, "possible_replacements").any(|p| pins.contains(p))
-                    || (focus.pin == config && r.get("previous_selection").is_some())
+                    || (focus.pin == config && r.get("previous_target").is_some())
                     || names(r, "via").any(|p| pins.contains(p))
             })
             .collect();
