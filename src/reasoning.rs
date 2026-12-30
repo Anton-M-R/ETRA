@@ -54,12 +54,13 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
             out.push(json!({"code":"reopen","pin":pin,
                 "question":"Which change in assumptions, limits or evidence would reverse this decision?"}));
         }
-        if revision(pin) > 1 {
-            let base = format!("{}@{}", text(s, "id"), revision(pin) - 1);
-            let old = g.spec(&base);
+        let mut flagged = BTreeSet::new();
+        let mut asked = BTreeSet::new();
+        for base in g.store.prior_for_review(pin) {
+            let old = g.spec(base);
             let removed: Vec<_> = ["critical", "joint"]
                 .into_iter()
-                .filter(|&key| old[key] == true && s[key] != true)
+                .filter(|&key| old[key] == true && s[key] != true && flagged.insert(key))
                 .collect();
             if !removed.is_empty() {
                 out.push(json!({"code":"weaker-check","pin":pin,"removed":removed,
@@ -70,7 +71,7 @@ pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> 
                 && (s.get("reason").is_none() || s["reason"] == old["reason"])
             {
                 let removed: Vec<_> = names(old, "open")
-                    .filter(|q| !names(s, "open").any(|new| new == *q))
+                    .filter(|q| !names(s, "open").any(|new| new == *q) && asked.insert(*q))
                     .collect();
                 if !removed.is_empty() {
                     out.push(json!({"code":"question-removed","pin":pin,"removed":removed,

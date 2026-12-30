@@ -230,3 +230,43 @@ fn unused_alternative_can_leave_the_working_set_without_losing_its_reason() {
             .is_some()
     );
 }
+
+#[test]
+fn withdrawing_a_requirement_draft_keeps_the_reviewed_selection_and_evidence() {
+    let (p, _, _) = drafts();
+    p.ok(&[APPROVE, &PINS].concat());
+    p.commit("Approve the original design");
+    let before = p.ok(&["check", "--config", "unit"]);
+    let change = merge(p.edit("read"), json!({"open":["Is input 4 free?"]}));
+    p.cli(&["save", "-"], Some(change), 0);
+    assert_eq!(
+        p.ok(&["review", "unit"])["pending_questions"][0]["pin"],
+        "read@2"
+    );
+    let reason = "The new channel is reserved";
+    p.ok(&["retire", "read@2", "--reason", reason]);
+    assert_eq!(p.ok(&["check", "--config", "unit"]), before);
+    assert_eq!(p.ok(&["show", "read@2"])["retirement"]["reason"], reason);
+    assert_eq!(
+        p.ok(&["context", "read@1", "--config", "unit"])["outside"]["current_drafts"],
+        json!([])
+    );
+    p.fail(&["approve", "read@2", "--reviewed-by", "Reviewer"], 2);
+    p.fail(&["retire", "read@1", "--reason", reason], 2);
+    p.commit("Withdraw the proposed change");
+    let release = p.ok(&["release", "same", "unit@1"]);
+    assert_eq!(p.ok(&["verify", "same"]), release);
+}
+
+#[test]
+fn an_approval_and_a_withdrawal_of_the_same_requirement_must_be_reconciled() {
+    let (p, _, base) = drafts();
+    p.git(&["switch", "-c", "drop"]);
+    p.ok(&["retire", "read@1", "--reason", "Use another input"]);
+    p.commit("Withdraw the proposal");
+    p.git(&["switch", "-c", "accept", &base]);
+    p.ok(&["approve", "read@1", "--reviewed-by", "Bench"]);
+    p.commit("Approve the proposal");
+    p.git(&["merge", "--no-edit", "drop"]);
+    assert!(codes(&p.fail(&["check"], 2)).contains("invalid"));
+}

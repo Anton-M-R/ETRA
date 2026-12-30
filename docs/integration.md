@@ -93,7 +93,9 @@ For a shared limit, try the proposals together in a disposable integration branc
 
 When an option leaves the working set, use `engtrace retire buffer@1 --reason "The next stage is unloaded"`. Name each exact revision. Use `--dry-run` to inspect the event. Commit the new file in `.engtrace/reviews/`. The original content and prior releases remain available. A new revision can resume the work.
 
-Retirement removes unused heads from the working check. A current consumer that still uses a retired revision gets a `retired` finding. Controlled files still need an owner. Move or remove obsolete files as a separate Git change. A requirement needs an explicit allocation or exclusion. A failed result on selected work still blocks release even after retirement.
+Retirement removes unused heads from the working check. A current consumer that still uses a retired revision gets a `retired` finding. Controlled files still need an owner. Move or remove obsolete files as a separate Git change.
+
+You can withdraw a requirement draft without changing a reviewed selection. The withdrawal and its reason stay in `history`. To resume, use `edit` with the latest pin. A reviewed requirement still needs an explicit allocation or exclusion. You cannot retire it or a reviewed challenge. If one branch approves a draft requirement and another withdraws it, reconcile the reviews before merging. A failed result on selected work still blocks release even after retirement.
 
 ## Run a protected check
 

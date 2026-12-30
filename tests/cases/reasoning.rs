@@ -873,3 +873,66 @@ fn an_explicitly_checked_assembly_can_answer_a_question_on_its_own_integration()
     let check = p.ok(&["check", "--config", "kit"]);
     assert_eq!(objection(&check, "integration@1")["status"], "resolved");
 }
+
+#[test]
+fn an_intermediate_draft_or_clarification_cannot_hide_a_dropped_check() {
+    let p = two_modules(json!({"joint":true,"critical":true}));
+    let mut trial = p.edit("carry");
+    trial["joint"] = json!(false);
+    trial["critical"] = json!(false);
+    trial["open"] = json!(["Which attachments count?"]);
+    p.cli(&["save", "-"], Some(trial), 0);
+    let mut later = p.edit("carry");
+    later.as_object_mut().unwrap().remove("open");
+    p.cli(&["save", "-"], Some(later), 0);
+    let last = merge(p.edit("carry"), json!({"conditions":"On the rail"}));
+    p.cli(&["save", "-"], Some(last), 0);
+    p.ok(&["approve", "carry@4", "--reviewed-by", "Fixtures"]);
+    let replacement = merge(p.edit("carry"), json!({"title":"Carry the tool"}));
+    p.cli(
+        &[
+            "save",
+            "-",
+            "--reviewed-by",
+            "Fixtures",
+            "--clarification",
+            "Use the product name",
+        ],
+        Some(replacement),
+        0,
+    );
+    let review = p.fail(&["check"], 1);
+    let prompts = review["data"]["prompts"].as_array().unwrap();
+    let for_pin = |code: &str| {
+        let matches = prompts
+            .iter()
+            .filter(|r| r["pin"] == "carry@5" && r["code"] == code)
+            .collect::<Vec<_>>();
+        assert_eq!(matches.len(), 1, "{prompts:?}");
+        matches[0]
+    };
+    assert_eq!(
+        for_pin("weaker-check")["removed"],
+        json!(["critical", "joint"])
+    );
+    assert_eq!(
+        for_pin("weaker-check")["next"],
+        json!(["diff", "carry@1", "carry@5"])
+    );
+    assert_eq!(
+        for_pin("question-removed")["next"],
+        json!(["diff", "carry@2", "carry@5"])
+    );
+    let reasoned = merge(
+        p.edit("carry"),
+        json!({"reason":"Use the documented handling setup"}),
+    );
+    p.cli(&["save", "-"], Some(reasoned), 0);
+    let reviewed = p.fail(&["check"], 1);
+    assert!(!has_prompt(&reviewed["data"], "weaker-check", "carry@6"));
+    assert!(!has_prompt(
+        &reviewed["data"],
+        "question-removed",
+        "carry@6"
+    ));
+}

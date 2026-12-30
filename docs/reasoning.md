@@ -24,14 +24,16 @@ Answer the three `questions` for a consequential choice. What fails if the requi
 | `constraint-origin`, `quality-basis` | No bound source or direct link to a control or calculation supplies the basis. Check the external mandate or quantitative basis. |
 | `single-option`, `reopen` | There is only one recorded option or no stated reason to revisit the choice. |
 | `circular-basis` | A claim depends on an earlier revision of itself through other work. Look for an independent basis. |
-| `question-removed` | An `open` question disappeared in this revision without a new `reason`. Inspect the diff. |
-| `weaker-check` | This revision drops `critical` or `joint`. Compare the old and new limits and verification scope. |
+| `question-removed` | An `open` question disappeared without a new `reason`. Inspect the diff. |
+| `weaker-check` | The change drops `critical` or `joint`. Compare the old and new limits and verification scope. |
 | `joint-scope` | A combined limit has fewer than two linked contributors and no direct assembly implementation. Check the allocation. |
 | `inspection-scope` | One inspection names several obligations. Check what it actually observed for each one. |
 | `conditions-differ` | The condition strings differ. Equivalent wording can differ. Identical wording can hide a missing load case. |
 | `separate-coverage` | Separate passes name different subjects. None names the full set. Check whether these are independent limits or a common budget. |
 
-These questions do not change the exit status. `necessity_verified` and `physical_verification` stay false. A script that prints success can exit zero. A reason can sound convincing and be wrong. Trace checks cannot determine either fact from a link.
+The checks for removed questions and weaker checks compare the change with the previous review and the intervening drafts. A title clarification does not hide a change. Retired drafts stay in history.
+
+These questions do not change the exit status. `necessity_verified` and `physical_verification` stay false. A script that prints success can exit zero. A reason can sound convincing and be wrong. Trace checks cannot determine either fact from a link. A single inspection claim can also use the wrong method without any prompt. Read the underlying observations.
 
 ## Require stronger checks
 

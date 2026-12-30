@@ -30,8 +30,11 @@ pub enum Review<'a> {
 }
 
 fn can_retire(spec: &Value, record: &Value) -> Result<()> {
+    if record["state"] == "draft" {
+        return Ok(());
+    }
     ensure!(
-        spec["kind"] != "challenge" || record["state"] != "reviewed",
+        spec["kind"] != "challenge",
         "invalid",
         "Answer a reviewed challenge in a new revision. Only a draft can be withdrawn."
     );
@@ -175,6 +178,24 @@ fn validate_clarification(record: &Value, previous: Option<&Value>) -> Result<()
 }
 
 impl Store {
+    /// Compare a proposed change with the last review and the intervening
+    /// drafts. A title correction does not start a new review period.
+    pub(crate) fn prior_for_review(&self, pin: &str) -> Vec<&str> {
+        let (id, rev) = split_pin(self.before_clarifications(pin)).unwrap();
+        let mut prior = Vec::new();
+        for n in (1..rev).rev() {
+            let (key, record) = self.records.get_key_value(&format!("{id}@{n}")).unwrap();
+            if record.get("retirement").is_none() {
+                prior.push(key.as_str());
+            }
+            if record["state"] == "reviewed" {
+                break;
+            }
+        }
+        prior.reverse();
+        prior
+    }
+
     /// Only a reviewed title clarification preserves the preceding obligation.
     /// Keep the exact pin in the graph and in every fingerprint.
     pub(crate) fn before_clarifications<'a>(&'a self, mut pin: &'a str) -> &'a str {
@@ -416,11 +437,6 @@ impl Store {
                 continue;
             }
             // Independent reviewers may have attested the same draft on separate branches.
-            ensure!(
-                self.specs[pin]["kind"] != "challenge" || record.get("retirement").is_none(),
-                "invalid",
-                "Cannot approve a withdrawn challenge"
-            );
             if record.get("approvals").is_none() {
                 ensure!(
                     record["state"] == "draft",
@@ -429,6 +445,10 @@ impl Store {
                 );
                 record["state"] = json!("reviewed");
                 record["reviewer"] = json!(note);
+            }
+            // A merge can bring an approval and withdrawal in either order.
+            if record.get("retirement").is_some() {
+                can_retire(&self.specs[pin], record)?;
             }
             record["approvals"][digest] = json!(note);
         }
