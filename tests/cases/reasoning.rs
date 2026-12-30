@@ -1028,6 +1028,7 @@ fn replacing_a_disputed_purchase_exposes_the_question_at_the_transition() {
     p.cli(&["save", "-"], Some(trial), 0);
     let preview = p.ok(&["approve", "job@2", "--reviewed-by", "Lab", "--dry-run"]);
     assert!(has_prompt(&preview, "prior-questions", "job@2"));
+    assert_eq!(preview["next"], json!(["check", "--config", "job@2"]));
     let prompt = &preview["prompts"][0];
     assert_eq!(prompt["challenges"], json!(["load-case@1"]));
     assert_eq!(prompt["next"], json!(["check", "--config", "job@2"]));

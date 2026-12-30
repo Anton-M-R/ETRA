@@ -354,7 +354,17 @@ fn two_members_of_one_assembly_are_distinct_even_with_one_generator() {
         json!(["face@1"])
     );
     select(&p, "open", json!(["carrier@1"]));
-    p.ok(&["check", "--config", "open"]);
+    let open = p.ok(&["context", "carrier", "--config", "open"]);
+    let notice = open["prompts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["code"] == "separate-roles")
+        .unwrap();
+    assert_eq!(notice["pin"], "carrier@1");
+    assert_eq!(notice["other_subject"], "face@1");
+    assert_eq!(notice["together_in"], "pair@1");
+    assert_eq!(notice["next"], json!(["show", "bench@1"]));
     p.write("design/carrier.scad", "cube(11);");
     p.revise("carrier", json!({}));
     select(&p, "large", json!(["carrier@2"]));
@@ -566,4 +576,146 @@ fn the_assembly_can_own_a_requirement_its_members_do_not() {
         }),
     );
     p.ok(&["check", "--config", "b"]);
+}
+
+#[test]
+fn an_extra_source_in_a_draft_keeps_the_failed_trial_through_a_renumber() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    result(&p, "bench", json!(["carrier@1"]), "fail");
+    p.write("design/notes.md", "Part number for the new batch");
+    p.write("design/carrier.scad", "cube(9);");
+    let edit = merge(
+        p.edit("carrier"),
+        json!({"sources":["design/carrier.scad","design/notes.md"]}),
+    );
+    p.cli(&["save", "-"], Some(edit), 0);
+    let mut renamed = p.edit("carrier");
+    renamed.as_object_mut().unwrap().remove("base");
+    renamed["id"] = json!("tray");
+    p.review(renamed);
+    select(&p, "trial", json!(["tray@1"]));
+    p.commit("Add shop notes and reduce the span before assigning a number");
+    blocked(&p, "trial@1", json!(["tray@1"]));
+    // The service display holds two different revisions, not two outputs
+    // of the same generator. It cannot settle the failure on trial.
+    p.save(
+        "display",
+        "assembly",
+        "Compare revisions",
+        json!({"uses":["carrier@1","tray@1"]}),
+    );
+    p.save(
+        "service",
+        "configuration",
+        "Service display",
+        json!({"roots":["display@1"]}),
+    );
+    let held = p.fail(&["context", "tray", "--config", "trial"], 1);
+    assert_eq!(conflict(&held)["subjects"], json!(["tray@1"]));
+    assert_eq!(conflict(&held)["observed_subjects"], json!(["carrier@1"]));
+    let proposed = p.edit("trial");
+    p.cli(&["save", "-"], Some(proposed), 0);
+    let preview = p.ok(&["approve", "trial@2", "--reviewed-by", "tester", "--dry-run"]);
+    assert!(
+        preview["prompts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|q| q["code"] == "prior-failures"
+                && q["failures"] == json!(["bench@1"])
+                && q["next"] == json!(["check", "--config", "trial@2"]))
+    );
+}
+
+#[test]
+fn bill_slots_keep_the_right_roles_when_two_parts_from_one_file_get_new_numbers() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    for id in ["face", "f-20", "c-10"] {
+        p.save(
+            id,
+            "mechanical",
+            id,
+            json!({"sources":["design/carrier.scad"],"uses":["close@1"]}),
+        );
+    }
+    p.save(
+        "sheet",
+        "part",
+        "Door stock",
+        json!({"origin":"Store","sku":"AL"}),
+    );
+    let cut = |front: &str, back: &str| {
+        json!({"uses":[front,back],"lines":[
+            {"slot":"front","item":"sheet@1","design":front,"role":"Close the door"},
+            {"slot":"back","item":"sheet@1","design":back,"role":"Hold the panel"}
+        ]})
+    };
+    p.save("list", "bom", "Cut list", cut("face@1", "carrier@1"));
+    p.save("job", "configuration", "Door", json!({"roots":["list@1"]}));
+    result(&p, "bench", json!(["face@1"]), "fail");
+    p.revise("list", cut("f-20@1", "c-10@1"));
+    p.revise("job", json!({"roots":["list@2"]}));
+    let check = || p.fail(&["check", "--config", "job@2"], 1);
+    assert_eq!(conflict(&check())["subjects"], json!(["f-20@1"]));
+    p.save(
+        "spare",
+        "assembly",
+        "Carry both versions",
+        json!({"uses":["face@1","f-20@1"]}),
+    );
+    assert_eq!(conflict(&check())["subjects"], json!(["f-20@1"]));
+    p.write("reports/bench.txt", "0.4 mm");
+    p.revise(
+        "bench",
+        json!({"outcome":"pass","observed":"0.4 mm","subjects":["f-20@1"]}),
+    );
+    let current = check();
+    assert_eq!(current["data"]["retests"][0]["repeat"], "bench@2");
+    assert!(!codes(&current).contains("conflicting-evidence"));
+}
+
+#[test]
+fn a_moved_drawing_with_the_same_bill_slot_keeps_the_failure() {
+    let p = fixture();
+    p.ok(&["approve", "carrier@1", "--reviewed-by", "tester"]);
+    p.save(
+        "sheet",
+        "part",
+        "Door stock",
+        json!({"origin":"Store","sku":"AL"}),
+    );
+    let cut = |part: &str| {
+        json!({"uses":[part],"lines":[
+            {"slot":"back","item":"sheet@1","design":part,"role":"Hold the panel"}
+        ]})
+    };
+    p.save("list", "bom", "Cut list", cut("carrier@1"));
+    p.save("job", "configuration", "Door", json!({"roots":["list@1"]}));
+    result(&p, "bench", json!(["carrier@1"]), "fail");
+    fs::rename(
+        p.root.join("design/carrier.scad"),
+        p.root.join("design/c-10.scad"),
+    )
+    .unwrap();
+    p.save(
+        "c-10",
+        "mechanical",
+        "Backing",
+        json!({"sources":["design/c-10.scad"],"uses":["close@1"]}),
+    );
+    p.revise("list", cut("c-10@1"));
+    p.revise("job", json!({"roots":["list@2"]}));
+    let current = p.fail(&["check", "--config", "job@2"], 1);
+    assert_eq!(conflict(&current)["subjects"], json!(["c-10@1"]));
+    p.save("other", "bom", "Other product", cut("c-10@1"));
+    p.save(
+        "independent",
+        "configuration",
+        "Spare",
+        json!({"roots":["other@1"]}),
+    );
+    let separate = p.fail(&["check", "--config", "independent"], 1);
+    assert!(!codes(&separate).contains("conflicting-evidence"));
 }

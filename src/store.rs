@@ -537,7 +537,7 @@ impl Store {
                 crate::reasoning::prompts(&graph, &pins.iter().cloned().collect(), &[]);
             prompts.extend(
                 pins.iter()
-                    .filter_map(|pin| crate::challenges::approval_prompt(&graph, pin)),
+                    .flat_map(|pin| crate::challenges::approval_prompts(&graph, pin)),
             );
             Some(prompts)
         } else {
@@ -550,7 +550,12 @@ impl Store {
         // The review file binds only the reviewer and immutable records.
         if let Some(prompts) = prompts {
             event["prompts"] = json!(prompts);
-            event["next"] = json!(["check"]);
+            event["next"] = match pins {
+                [pin] if self.specs[pin]["kind"] == "configuration" => {
+                    json!(["check", "--config", pin])
+                }
+                _ => json!(["check"]),
+            };
         }
         Ok(event)
     }

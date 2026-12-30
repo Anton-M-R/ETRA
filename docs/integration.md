@@ -161,7 +161,7 @@ In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for mater
 
 An earlier version could miss a failed test after a change to the assembly or its part numbers. If the original manifest still reconstructs exactly, `verify` and `bom --release` return the historical data with `conflicting-evidence`, `ok: false` and exit 1. Treat the data as a record of what was released. Resolve the finding with a [reviewed repeat](records.md#record-evidence) before you issue a new release. The CLI withholds data if the reconstruction differs from the original.
 
-The CLI writes release format 17 and reads formats 1 through 17 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
+The CLI writes release format 18 and reads formats 1 through 18 from their original Git commits. Existing release files stay unchanged. Review and save records without input fingerprints again before a new release. Format 2 removed unselected purchasing alternatives from the frozen bill. Format 3 required links to fabricated parts. Format 4 added native exclusions to the bill. Before release, [link the fabricated parts and explain any critical exclusion](records.md#distinguish-the-plan-purchase-and-build).
 
 Format 5 added `retests`. The list pairs each resolved failure and its digest with the reviewed repeat. Earlier formats could omit an inferred repeat from the manifest. The CLI checks the repeat against the original commit before it reproduces the older record list. A missing or changed report outside that list leaves the failure open. You can still recover the original bill with exit 1. The CLI always requires the frozen inputs. Use a trusted Git base to protect the original manifest itself.
 
@@ -187,7 +187,9 @@ Format 15 records `previous_questions` separately from accepted answers in `chal
 
 Format 16 follows a renumbered drawing through later edits. Earlier questions remain visible. A failed trial still needs a reviewed repeat, even if the test directly named the old drawing. An older release that missed this failure reproduces with `conflicting-evidence` and exit 1. Its list of earlier questions stays unchanged.
 
-Format 17 also follows a draft edit of the same source before a number change. It keeps parts with a shared generator separate when a reviewed assembly or selection includes both. [Check the limits of these matches](records.md#record-evidence). Older manifests keep their original repeats and questions. A newly detected failure still blocks a new release.
+Format 17 also follows a draft edit of the same source before a number change. It could drop a failure when an unrelated assembly included both numbers.
+
+Format 18 compares the sources in a reviewed selection and follows the fabrication slots of the selected bills. A service assembly containing two versions of a part cannot by itself clear an earlier failure. [Check the limits of these matches](records.md#record-evidence). Older manifests keep their original repeats and questions. A newly detected failure still blocks a new release.
 
 An earlier writer could credit a requirement on one implementation even if another implementation only passed a different test. A `partial-coverage` finding names the requirement and the remaining subjects. The historical matrix can still reproduce with exit 1. Check the missing implementations before a new release.
 

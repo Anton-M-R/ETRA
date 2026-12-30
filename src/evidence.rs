@@ -144,7 +144,7 @@ pub(crate) fn adverse(
     inputs: &Edges,
     reviewed: &BTreeMap<String, String>,
     historical_format: Option<u64>,
-) -> Vec<Adverse> {
+) -> (Vec<Adverse>, Vec<Value>) {
     let selected = &store.specs[config];
     let design = walk(inputs, names(selected, "roots"));
     let id = |p: &str| text(&store.specs[p], "id");
@@ -155,7 +155,12 @@ pub(crate) fn adverse(
                 || store.before_clarifications(p) == store.before_clarifications(pin)
         })
     };
-    let renumbers = crate::renumber::Renumberings::new(store, historical_format);
+    let renumbers = crate::renumber::Renumberings::new(
+        store,
+        historical_format,
+        &design,
+        selected["variant"].as_str(),
+    );
     let retained = |old: &str| -> Pins {
         if by_id.contains_key(id(old)) {
             return active(old).into_iter().cloned().collect();
@@ -171,6 +176,7 @@ pub(crate) fn adverse(
     };
     let follow_bills = historical_format.is_none_or(|f| f >= 11);
     let mut findings = Vec::new();
+    let mut questions = Vec::new();
     'results: for (pin, result) in &store.specs {
         if result["kind"] != "evidence"
             || result["outcome"] == "pass"
@@ -190,7 +196,21 @@ pub(crate) fn adverse(
                 }
             })
             .collect();
+        let separate_roles = || {
+            names(result, "subjects").filter_map(|old| {
+                if by_id.contains_key(id(old)) {
+                    return None;
+                }
+                let (current, group) = renumbers.separate_role(old)?;
+                Some(json!({"code":"separate-roles","pin":current,"other_subject":old,
+                    "failure":pin,"together_in":group,"next":["show",pin],
+                    "question":format!("{group} used both designs from one source. The check treats {old} as a separate role. Does its result {pin} also apply here?")}))
+            })
+        };
         if targets.is_empty() {
+            if names(result, "subjects").any(|old| inputs[text(result, "test")].contains(old)) {
+                questions.extend(separate_roles());
+            }
             continue;
         }
         let mut subjects = Pins::new();
@@ -229,6 +249,7 @@ pub(crate) fn adverse(
             }
         }
         if subjects.is_empty() {
+            questions.extend(separate_roles());
             continue;
         }
         // A reviewed repeat must address every surviving subject and requirement.
@@ -283,7 +304,7 @@ pub(crate) fn adverse(
             rejected,
         });
     }
-    findings
+    (findings, questions)
 }
 
 /// Include related reviewed obligations and contradictions even if the configuration omits them.
@@ -370,11 +391,15 @@ fn scope(graph: &Graph, selected: &Value, design: &Pins, review: &mut Pins, out:
         if let Some(repeat) = retest {
             attempts.push(json!({"pin":repeat,"reason":"stale"}));
         }
-        out.push(json!({
+        let mut issue = json!({
             "code":"conflicting-evidence", "pin":pin, "conflicts":conflicting,
             "test":test, "targets":targets, "subjects":subjects,"rejected_retests":attempts,
             "message":format!("Use the same test ID as {test} in {mode} mode. Revise it for changed inputs or commands. Check the current targets and subjects. Review the pass under result ID {id} or select evidence that explicitly retests {pin}.")
-        }));
+        });
+        if names(failed, "subjects").any(|p| !subjects.contains(p)) {
+            issue["observed_subjects"] = failed["subjects"].clone();
+        }
+        out.push(issue);
         disputed.extend(conflicting.into_iter().map(String::from));
     }
     review.extend(disputed);

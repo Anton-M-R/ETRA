@@ -43,6 +43,7 @@ pub struct Graph<'a> {
     pub order: Vec<String>,
     pub active: Pins,
     pub(crate) adverse: Vec<crate::evidence::Adverse>,
+    pub(crate) role_questions: Vec<Value>,
     /// Only set when reproducing an older matrix or bill after current checks.
     pub(crate) historical_format: Option<u64>,
     pub(crate) roles: BTreeMap<&'a str, BTreeMap<&'a str, Role<'a>>>,
@@ -164,9 +165,10 @@ impl<'a> Graph<'a> {
                 }
             }
         }
-        let mut adverse = Vec::new();
+        let (mut adverse, mut role_questions) = (Vec::new(), Vec::new());
         if let Some(key) = &config {
-            adverse = crate::evidence::adverse(store, key, &inputs, &reviewed, historical_format);
+            (adverse, role_questions) =
+                crate::evidence::adverse(store, key, &inputs, &reviewed, historical_format);
             for pin in adverse.iter().filter_map(|a| a.retest.as_ref()) {
                 if inputs.get_mut(key).unwrap().insert(pin.clone()) {
                     consumers.get_mut(pin).unwrap().insert(key.clone());
@@ -211,6 +213,7 @@ impl<'a> Graph<'a> {
             config,
             active,
             adverse,
+            role_questions,
             historical_format,
             inputs,
             consumers,

@@ -25,7 +25,7 @@ pub(crate) fn pending(g: &Graph, selected: &str) -> Option<Value> {
 }
 
 pub(crate) fn prompts(g: &Graph, active: &Pins, matrix: &[Value]) -> Vec<Value> {
-    let mut out = Vec::new();
+    let mut out = g.role_questions.clone();
     for pin in active {
         let s = g.spec(pin);
         let kind = text(s, "kind");

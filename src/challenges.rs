@@ -145,7 +145,8 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
         .collect();
     let mut transition = true;
     let mut added = Pins::new();
-    let renumbers = crate::renumber::Renumberings::new(g.store, g.historical_format);
+    let renumbers =
+        crate::renumber::Renumberings::new(g.store, g.historical_format, &g.active, g.variant());
     for n in (1..rev).rev() {
         if missing.is_empty() {
             break;
@@ -206,20 +207,22 @@ pub(crate) fn previous(g: &Graph, visible: &Pins) -> BTreeMap<String, Previous> 
 }
 
 /// Approval records a review of a pin. It cannot certify every selection.
-pub(crate) fn approval_prompt(g: &Graph, pin: &str) -> Option<Value> {
+pub(crate) fn approval_prompts(g: &Graph, pin: &str) -> Vec<Value> {
     let spec = g.spec(pin);
     match text(spec, "kind") {
-        "challenge" if spec.get("answer").is_some() => Some(json!({
+        "challenge" if spec.get("answer").is_some() => vec![json!({
             "code":"answer-scope","pin":pin,"next":["find",pin],
             "question":"This approval does not check the answer against a selection. Check the causes and applied support in each configuration listed in challenge_in."
-        })),
+        })],
         "configuration"
-            if crate::graph::revision(pin) > 1
-                && g.reviewed
-                    .values()
-                    .any(|p| g.spec(p)["kind"] == "challenge") =>
+            if g.store.specs.values().any(|s| {
+                s["kind"] == "challenge" || (s["kind"] == "evidence" && s["outcome"] != "pass")
+            }) =>
         {
-            let selected = Graph::new(g.store, Some(pin)).ok()?;
+            let Ok(selected) = Graph::new(g.store, Some(pin)) else {
+                return vec![];
+            };
+            let mut out = Vec::new();
             let options: Pins = selected.other_options(pin).into_keys().collect();
             let visible = applicable(&selected, &(&selected.active | &options))
                 .into_iter()
@@ -229,13 +232,30 @@ pub(crate) fn approval_prompt(g: &Graph, pin: &str) -> Option<Value> {
                 .into_iter()
                 .filter_map(|(pin, lead)| lead.prompt.then_some(pin))
                 .collect();
-            (!prior.is_empty()).then(|| json!({
-                "code":"prior-questions","pin":pin,"challenges":prior,
-                "next":["check","--config",pin],
-                "question":"Do any questions about earlier targets still apply to this selection?"
-            }))
+            if !prior.is_empty() {
+                out.push(json!({
+                    "code":"prior-questions","pin":pin,"challenges":prior,
+                    "next":["check","--config",pin],
+                    "question":"Do any questions about earlier targets still apply to this selection?"
+                }));
+            }
+            let failures: Vec<_> = selected
+                .adverse
+                .iter()
+                .filter(|a| a.retest.is_none())
+                .map(|a| &a.pin)
+                .collect();
+            if !failures.is_empty() {
+                out.push(json!({
+                    "code":"prior-failures","pin":pin,"failures":failures,
+                    "next":["check","--config",pin],
+                    "question":"These earlier trials have no matching reviewed repeat. Which checks must you repeat on this selection?"
+                }));
+            }
+            out.extend(selected.role_questions);
+            out
         }
-        _ => None,
+        _ => Vec::new(),
     }
 }
 

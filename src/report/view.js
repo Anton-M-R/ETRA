@@ -186,7 +186,7 @@ function pinLinks(pins) {
 }
 function reviewQuestion(row) {
   return div("row",div("flex",traceLink(row.pin),badge(row.code)),row.question,
-    row.removed?.map(q=>small(q)),row.removed && mono("engtrace "+row.next.join(" ")));
+    row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("engtrace "+row.next.join(" ")));
 }
 function challengeStatus(row) {
   const tone=row.blocking?"bad":row.status==="resolved"?"":"warn";
@@ -303,6 +303,7 @@ function finding(row,detail=false) {
     b.append(div("flex",small("Repeat rejected"),traceLink(x.pin),small(x.reason)));
   }
   if(row.test && !detail) b.append(div("flex",small("Test"),traceLink(row.test)));
+  if(row.observed_subjects) b.append(div("flex",small("Tested on"),mono(row.observed_subjects.join(", "))));
   for (const k of ["subjects","targets","conflicts"]) if(row[k]?.length) {
     b.append(div("flex",small(k==="conflicts" ? "Conflicts with" : k),row[k].map(p=>traceLink(p))));
   }
@@ -369,7 +370,8 @@ function inspect(key,push=true,open=true) {
   const upstream=selectedReasons(key);
   const ownIssues=diagnostics.filter(d=>d.pin===key || (r && (d.pin===owner||d.pin===r.pin) && d.ref===r.ref));
   if (ownIssues.length) trace.append(facts("Findings",chunk(ownIssues,d=>finding(d,true),5)));
-  const conflicts=diagnostics.filter(d=>d.conflicts?.includes(key));
+  const conflicts=diagnostics.filter(d=>d.code==="conflicting-evidence" &&
+    [d.conflicts,d.subjects,d.targets].some(pins=>pins?.includes(key)));
   if (conflicts.length) trace.append(facts("Conflicting evidence",div("flex",conflicts.map(d=>traceLink(d.pin)))));
   const requires=[...upstream].filter(p=>p!==key &&
     ["need","function","quality","constraint","preference","assumption","decision","compatibility"].includes(records.get(p)?.kind));
