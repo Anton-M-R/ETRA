@@ -20,6 +20,8 @@ The JSON reply gives the configuration pin, snapshot ID, counts and findings. An
 
 Follow **Conflicting evidence** from a blocked pass to the result that contradicts it. Inspect the test and any rejected repeats even if the configuration omits them. A draft repeat stays outside the selection until the team selects it or it becomes an applicable reviewed repeat.
 
+Open **Repeated checks** to compare earlier failures and accepted repeats. From a passing repeat, follow **Earlier failures** to see what failed and which procedure the team used. Follow **Repeated by** to return to the accepted result. A repeat can address a failure without earning credit for a requirement.
+
 Open **Recorded results** to distinguish a command run from an attestation. The default HTML omits the reviewer fields on results and title corrections. Names in free text remain visible. For a private review, add `--evidence-details` to include saved observations, uncertainties, command arguments, tool and reviewer names. Compare the command and observations with the procedure. A successful process can run the wrong check. A linked report can describe different conditions.
 
 Select a decision to see the chosen proposal, alternatives and rationale. Check the answers about removal, existing work and simpler designs. An unanswered question on a selected decision blocks release. A human must judge the answers.

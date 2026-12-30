@@ -234,6 +234,9 @@ function detailsFor(n) {
   }
   const result=evidence.get(n.pin) || n.evidence;
   if (result) {
+    if(result.retests?.length) detail.append(note("Earlier failures",pinLinks(result.retests)));
+    const repeat=check.retests.find(r=>r.failure===n.pin);
+    if(repeat) detail.append(note("Repeated by",traceLink(repeat.repeat)));
     detail.append(note("Recording",recording(result)),
       note("Test",div("flex",traceLink(result.test),badge(result.mode))),
       note("Procedure",result.method),

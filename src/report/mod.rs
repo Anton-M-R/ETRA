@@ -175,12 +175,16 @@ fn context(graph: &Graph, check: &Value, diagnostics: &[Value], details: bool) -
         for repeat in items(row, "rejected_retests") {
             if let Some(pin) = repeat["pin"].as_str() {
                 pins.insert(pin.into());
-                if let Some(test) = graph.spec(pin)["test"].as_str() {
-                    pins.insert(test.into());
-                }
             }
         }
     }
+    // A repeat may use a revised procedure. Keep the failed trial's own
+    // test available for inspection without including it in the selection.
+    let tests: Pins = pins
+        .iter()
+        .filter_map(|p| Some(graph.store.specs.get(p)?["test"].as_str()?.to_owned()))
+        .collect();
+    pins.extend(tests);
     pins.difference(&graph.active)
         .filter(|p| graph.store.records.contains_key(*p))
         .map(|p| {

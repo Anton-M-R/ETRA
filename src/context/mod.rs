@@ -698,17 +698,7 @@ impl Context {
             }
             decisions.push(d);
         }
-        let mut results = focus.evidence(&g, &review, &needs, &mut pins, self.limit);
-        for result in &mut results {
-            let failures: Vec<_> = items(&check, "retests")
-                .iter()
-                .filter(|r| r["repeat"] == result["pin"])
-                .map(|r| &r["failure"])
-                .collect();
-            if !failures.is_empty() {
-                result["retests"] = json!(failures);
-            }
-        }
+        let results = focus.evidence(&g, &review, &needs, &mut pins, self.limit);
         let mut records: Vec<_> = pins.iter().collect();
         records.sort_by_key(|p| {
             (

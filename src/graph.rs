@@ -695,11 +695,21 @@ impl<'a> Graph<'a> {
                     .push(text(row, "requirement"));
             }
         }
+        let mut retests = BTreeMap::<_, Vec<_>>::new();
+        for pair in items(check, "retests") {
+            retests
+                .entry(text(pair, "repeat"))
+                .or_default()
+                .push(text(pair, "failure"));
+        }
         let evidence: Vec<_> = pins
             .iter()
             .filter(|p| self.spec(p)["kind"] == "evidence")
             .map(|p| {
                 let mut row = self.evidence_review(p, evidence_details);
+                if let Some(failures) = retests.remove(p.as_str()) {
+                    row["retests"] = json!(failures);
+                }
                 row["credited_for"] = json!(credits.remove(p.as_str()).unwrap_or_default());
                 row["subject_designs"] = json!(crate::evidence::tested_designs(
                     self,

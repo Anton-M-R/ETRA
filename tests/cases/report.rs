@@ -150,6 +150,25 @@ fn a_blocked_pass_links_to_the_other_result_and_its_test() {
         related("inspection@2")["evidence"]["observed"],
         "PRIVATE_DRAFT"
     );
+
+    p.revise("bench", json!({"method":"Count the digits from the front"}));
+    p.revise(
+        "inspection",
+        json!({"test":"bench@2","observed":"PRIVATE_REPEAT"}),
+    );
+    p.ok(&cmd);
+    let review = p.ok(&["review", "unit"]);
+    assert_eq!(review, payload(&dest)["review"]);
+    let repeat = review["evidence"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["pin"] == "inspection@3")
+        .unwrap();
+    assert_eq!(repeat["retests"], json!(["inspection@1"]));
+    assert_eq!(repeat["test"], "bench@2");
+    assert_eq!(related("bench@1")["method"], "Observe the display");
+    assert!(!fs::read_to_string(&dest).unwrap().contains("PRIVATE_"));
 }
 
 #[test]
