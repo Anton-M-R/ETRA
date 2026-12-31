@@ -17,11 +17,14 @@ jobs:
         # Use the same two scripts locally for Apple Silicon.
         os: [ubuntu-22.04, ubuntu-22.04-arm, macos-26-intel]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
       - name: Build this commit
         if: ${{ !inputs.published }}
         shell: bash
@@ -29,16 +32,27 @@ jobs:
       - name: Download and check the published archive
         if: inputs.published
         shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(cargo metadata --no-deps --format-version 1 --locked | jq -er '.packages[] | select(.name == "etra") | .version')
+          service_version=$(cargo metadata --no-deps --format-version 1 --locked --manifest-path service/Cargo.toml | jq -er '.packages[] | select(.name == "etrad") | .version')
+          test "$version" = "$service_version"
           test "$GITHUB_REF" = "refs/tags/v$version"
+          if [[ "$version" == 0.* ]]; then
+            curl --retry 3 -fLsS \
+              -H "Accept: application/vnd.github+json" \
+              -H "Authorization: Bearer $GH_TOKEN" \
+              "https://api.github.com/repos/$GITHUB_REPOSITORY/releases/tags/v$version" |
+              jq -e '.prerelease == true and .draft == false' >/dev/null
+          fi
           name="etra-$version-$(uname -s)-$(uname -m)"
           url="https://github.com/$GITHUB_REPOSITORY/releases/download/v$version"
           mkdir dist
           cd dist
           curl --retry 3 -fLsS -O "$url/$name.tar.gz" -O "$url/SHA256SUMS"
           shasum -a 256 "$name.tar.gz" | grep -Fx -f - SHA256SUMS
-      - name: Install outside the checkout and exercise the CLI
+      - name: Install outside the checkout and verify the archive
         shell: bash
         run: bash scripts/check-archive.sh dist
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

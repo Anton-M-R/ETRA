@@ -10,6 +10,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Check package versions and shell scripts
+        shell: bash
+        run: |
+          v_cli=$(cargo metadata --no-deps --format-version 1 --locked | jq -er '.packages[] | select(.name == "etra") | .version')
+          v_svc=$(cargo metadata --no-deps --format-version 1 --locked --manifest-path service/Cargo.toml | jq -er '.packages[] | select(.name == "etrad") | .version')
+          test "$v_cli" = "$v_svc"
+          for script in scripts/*.sh; do
+            bash -n "$script"
+          done
+          python3 -B -m py_compile scripts/check-python.py
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -26,12 +36,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.11"
       - run: cargo fmt --manifest-path service/Cargo.toml --check
       - run: cargo clippy --locked --manifest-path service/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path service/Cargo.toml
+      - run: cargo build --locked --manifest-path service/Cargo.toml
+      - name: Check Python stdlib tools and portable qualification
+        shell: bash
+        run: |
+          export ETRAD_BIN="$PWD/service/target/debug/etrad"
+          python3 -B scripts/check-python.py .
 
   installed:
-    timeout-minutes: 30
+    timeout-minutes: 45
     strategy:
       matrix:
         include:
@@ -46,16 +65,45 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
       - run: cargo install --locked --path . --root "$RUNNER_TEMP/etra"
+      - run: cargo install --locked --path service --root "$RUNNER_TEMP/etrad"
       - name: Test the installed CLI outside the checkout
+        shell: bash
         run: |
           cd "$RUNNER_TEMP"
           export ETRA_BIN="$RUNNER_TEMP/etra/bin/etra"
           "$ETRA_BIN" --version
           cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" --test cli
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: ${{ matrix.python }}
+      - name: Test the installed service outside the checkout
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          export ETRAD_BIN="$RUNNER_TEMP/etrad/bin/etrad"
+          "$ETRAD_BIN" --version
+          cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/service/Cargo.toml" --tests
+          python3 -B "$GITHUB_WORKSPACE/scripts/check-python.py" "$GITHUB_WORKSPACE"
+      - name: Build and verify ETRA.app on macOS
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 --locked | jq -er '.packages[] | select(.name == "etra") | .version')
+          codesign --force --sign - "$RUNNER_TEMP/etrad/bin/etrad"
+          codesign --verify --strict "$RUNNER_TEMP/etrad/bin/etrad"
+          ETRA_VERSION="$version" ETRA_BUILD_COMMIT="$GITHUB_SHA" \
+            bash mac/build.sh "$RUNNER_TEMP/mac-out" "$RUNNER_TEMP/etrad/bin/etrad"
+          app="$RUNNER_TEMP/mac-out/ETRA.app"
+          plutil -lint "$app/Contents/Info.plist"
+          app_ver=$(plutil -convert json -o - "$app/Contents/Info.plist" | jq -er '.CFBundleShortVersionString')
+          test "$app_ver" = "$version"
+          app_commit=$(plutil -convert json -o - "$app/Contents/Info.plist" | jq -er '.ETRABuildCommit')
+          test "$app_commit" = "$GITHUB_SHA"
+          bundled="$app/Contents/MacOS/etrad"
+          test -x "$bundled"
+          cmp "$RUNNER_TEMP/etrad/bin/etrad" "$bundled"
+          codesign --verify --deep --strict "$app"
       - name: Exercise the optional example generator
         shell: bash
         run: |
