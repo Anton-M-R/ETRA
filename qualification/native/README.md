@@ -77,6 +77,21 @@ commands for these jobs.
 | KiCad | Include the project, schematic, board and relevant libraries. Run ERC and DRC separately. For STEP, add `--kind export --units mm --frame 'top left at 102,96'` and match the actual export origin. | Inspect the rule reports, parity and STEP contents. A bare board omits components. |
 | Parametric CAD | Include the editable generator, parameters and upstream STEP. Set `--kind export`, `--units` and `--frame` for the new part. | Read the new STEP in a separate job. Check geometry against the intended frame. |
 
+In a restricted worker, YoWASP Yosys can fail when it tries to open parent
+directories. Map only the staged files to `/work`. This example assumes a
+private installation of YoWASP Yosys 0.71 in the worker's `$HOME/venv`.
+With this command the executable hash identifies `env`. Pin the YoWASP
+package separately if you need to repeat the run.
+
+```sh
+python3 -I "$ETRA_NATIVE_RUN" rtl-1 --kind build --target 'generic RTL' \
+    --tool 'YoWASP Yosys 0.71' --method 'Prepare top module gate' \
+    --limits 'No technology mapping or timing check' \
+    --input gate.sv --output netlist.json \
+    -- /usr/bin/env YOWASP_MOUNT=/work=. "$HOME/venv/bin/yowasp-yosys" \
+    -p 'read_verilog -sv /work/gate.sv; prep -top gate; write_json /work/netlist.json'
+```
+
 For example, export the bare board from the synthetic KiCad fixture.
 
 ```sh
