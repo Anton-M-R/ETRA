@@ -6,7 +6,7 @@ use sha2::{Digest, Sha256};
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Seek, Write};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
@@ -71,48 +71,55 @@ fn open_object(path: &Path) -> rustix::io::Result<File> {
     openat(CWD, path, READ, Mode::empty()).map(File::from)
 }
 
-pub(crate) fn read_object(root: &Path, sha256: &str, size: u64, output: impl Write) -> Result<()> {
+fn object_path(root: &Path, sha256: &str) -> Result<PathBuf> {
     ensure!(
         sha256.len() == 64 && sha256.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid object address"
     );
-    let object = open_object(&root.join(OBJECTS).join(sha256))?;
+    Ok(root.join(OBJECTS).join(sha256))
+}
+
+pub(crate) fn read_object(root: &Path, sha256: &str, size: u64, output: impl Write) -> Result<()> {
+    let object = open_object(&object_path(root, sha256)?)?;
     verify(&object, sha256, size, output)
 }
 
-fn stage(project: &Project, mut input: &File) -> Result<(String, u64)> {
+fn stage(
+    project: &Project,
+    sha256: &str,
+    size: u64,
+    open_input: impl FnOnce() -> Result<File>,
+) -> Result<()> {
     let root = &project.root;
-    let (sha256, size) = copy_hashed(input, io::sink())?;
-    let destination = root.join(OBJECTS).join(&sha256);
+    let destination = object_path(root, sha256)?;
     match open_object(&destination) {
         Ok(object) => {
-            verify(&object, &sha256, size, io::sink()).context("object integrity failure")?;
-            return Ok((sha256, size));
+            return verify(&object, sha256, size, io::sink()).context("object integrity failure");
         }
         Err(rustix::io::Errno::NOENT) => (),
         Err(e) => return Err(e).context("object integrity failure"),
     }
 
+    let mut input = open_input()?;
     let mut tmp = tempfile::Builder::new()
         .prefix(&project.staging_name())
         .rand_bytes(0)
         .tempfile_in(root.join(STAGING))?;
     // Verify the staged copy against the first read, even if the source changed.
-    input.rewind()?;
     io::copy(&mut input, &mut tmp)?;
     tmp.as_file()
         .set_permissions(Permissions::from_mode(0o400))?;
     tmp.as_file().sync_all()?;
     tmp.rewind()?;
-    verify(tmp.as_file(), &sha256, size, io::sink()).context("staging integrity failure")?;
+    verify(tmp.as_file(), sha256, size, io::sink()).context("staging integrity failure")?;
     match paths::install(tmp.path(), &destination) {
         Ok(()) => (),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            read_object(root, &sha256, size, io::sink()).context("object integrity failure")?;
+            read_object(root, sha256, size, io::sink()).context("object integrity failure")?;
         }
         Err(e) => return Err(e.into()),
     }
-    Ok((sha256, size))
+    Ok(())
 }
 
 fn valid_path(path: &str) -> bool {
@@ -156,15 +163,18 @@ fn walk(
                 Kind::Directory
             }
             FileType::RegularFile => {
-                let input =
+                let mut input =
                     File::from(openat(directory, name, READ, Mode::empty()).with_context(context)?);
                 let meta = check_file(&input).with_context(context)?;
-                let (sha256, size) = match store {
-                    Some(project) => stage(project, &input),
-                    None => copy_hashed(&input, io::sink()),
-                }
-                .with_context(context)?;
+                let (sha256, size) = copy_hashed(&input, io::sink()).with_context(context)?;
                 ensure!(size == meta.len(), "file changed during capture: {path}");
+                if let Some(project) = store {
+                    stage(project, &sha256, size, || {
+                        input.rewind()?;
+                        Ok(input)
+                    })
+                    .with_context(context)?;
+                }
                 Kind::File {
                     sha256,
                     size,
@@ -189,9 +199,29 @@ fn scan(tree: &Path, store: Option<&Project>) -> Result<Vec<Entry>> {
 pub fn capture(project: &Project, tree: &Path) -> Result<Vec<Entry>> {
     let entries = scan(tree, Some(project))?;
     ensure!(entries == scan(tree, None)?, "tree changed during capture");
+    sync_objects(project)?;
+    Ok(entries)
+}
+
+/// Use the native scan as the first read. The caller must scan the writer again before commit.
+pub fn stage_selection(
+    project: &Project,
+    entries: &[Entry],
+    open_input: impl Fn(&str) -> Result<File>,
+) -> Result<()> {
+    for Entry { path, kind } in entries {
+        if let Kind::File { sha256, size, .. } = kind {
+            stage(project, sha256, *size, || open_input(path))
+                .with_context(|| format!("cannot capture {path:?}"))?;
+        }
+    }
+    sync_objects(project)
+}
+
+fn sync_objects(project: &Project) -> Result<()> {
     File::open(project.root.join(OBJECTS))?.sync_all()?;
     File::open(project.root.join(STAGING))?.sync_all()?;
-    Ok(entries)
+    Ok(())
 }
 
 // Walk each validated component just as capture does. The full path may exceed PATH_MAX.

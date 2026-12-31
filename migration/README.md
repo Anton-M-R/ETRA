@@ -52,7 +52,7 @@ jq '{source,store,destination,restore,include,selected,selected_bytes,
      repositories,excluded,omitted,unknown,missing,omitted_inputs,
      unread_revisions,untracked_revisions,standalone,collisions,gaps}' session/plan.json
 jq -c '.files[] | select(.selected) | [.path,.size,.sha256,.reader_scope]' session/plan.json
-jq -c '.records[] | select(.selected) | [.path,.pin,.state,.inputs,.basis]' session/plan.json
+jq -c '.records[] | select(.selected) | [.path,.pin,.state,.selected_inputs,.inputs,.basis]' session/plan.json
 jq -c '.dependencies[]' session/plan.json
 ```
 
@@ -68,15 +68,19 @@ jq -c '.dependencies[]' session/plan.json
   readable, declared `inputs`, including unresolved references. A format 1
   filename can suggest a pin beyond the reader limit. `unread_revisions`
   lists those paths. Their contents and links remain unknown.
-- `standalone` lists selected revisions outside the known input paths of all
-  selected configurations. These can include older designs and recent
-  decisions. No configuration filters the selection. `dependencies` runs from
-  input to consumer. `omitted_inputs` identifies links cut by this selection.
+- `standalone` lists revisions in the copy outside the known inputs of all
+  included configurations. The tool follows each record's `selected_inputs`
+  in its own register. An empty list ends that path. If the field is absent,
+  the tool follows the declared `inputs`, which can include historical links.
+  This estimate omits variant filters and compatibility substitutions.
+  It never limits the copy. `dependencies` keeps historical links, including
+  rejected options. `omitted_inputs` identifies links cut by the file selection.
   `missing` and `gaps` cover the inventory before copying and the saved
   selection after verification.
-- `collisions` flags different bytes under a previously imported project name
-  and pin when the service can read both. Inspect conflicting records and
-  preserve both checkpoints. All imported reviews and releases are historical.
+- `collisions` flags different bytes under one project name and pin, both
+  across registers in this inventory and against previous imports. Check
+  both file paths or the earlier checkpoint. The tool chooses no winner.
+  All imported reviews and releases are historical.
   Migration grants no engineering approval.
 
 ## Decide whether to copy
@@ -157,8 +161,12 @@ back. A file export omits the store history. Use a separate
 - If exclusions or unreadable files block detachment, preserve those files
   outside the working copy and resolve the gap. Repeat `cancel` or `rollback`.
   Once cancellation starts, transfer is blocked. After an interrupted detach,
-  repeat rollback with the same export first. Use a fresh name if another
-  capture is necessary. A missing or replaced writer requires separate
+  repeat rollback with the same export first. If detachment committed, the
+  retry checks the export against the saved checkpoint. Preserve any changed
+  files separately. Return the original export to that path or restore it
+  with `etrad open STORE restore CHECKPOINT EXPORT` before retrying.
+  Use a fresh name if another capture is necessary.
+  A missing or replaced writer requires separate
   [recovery](../service/docs/native.md#release-a-working-folder).
 - Keep trusted parent directories stable. No scan detects unsaved editor
   buffers or prevents a concurrent write after the last check. The session

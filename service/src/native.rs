@@ -1,12 +1,14 @@
 //! One managed directory per proposal. All writes go through the locked owner channel.
 mod analysis;
+mod brief;
 mod git;
 mod scan;
 
-use crate::{Project, STAGING, check_head, digest, paths, receipt, retain_manifest, tree};
+use crate::{Project, check_head, digest, paths, receipt, retain_manifest, tree};
 use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use scan::Scan;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -99,9 +101,9 @@ fn changes(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>) -> Vec<
         .collect()
 }
 
-enum CopyStage<'a> {
-    Publish(&'a Path),
-    Rescan(&'a tempfile::TempDir),
+enum Capture<'a> {
+    Publish(&'a Path, &'a BTreeMap<String, Value>),
+    Rescan(&'a BTreeMap<String, Value>),
 }
 
 enum Destination<'a> {
@@ -109,25 +111,32 @@ enum Destination<'a> {
     Publish(Option<&'a Path>),
 }
 
-fn verified_copy(
+fn verified_capture(
     project: &Project,
     scan: &Scan,
     source: &Path,
-    stage: CopyStage<'_>,
-    selected: &BTreeMap<String, Value>,
-    previous: Option<&BTreeMap<String, Value>>,
+    capture: Capture<'_>,
 ) -> Result<Vec<tree::Entry>> {
-    // Rescan discards the copy after capture. Only adoption publishes it.
-    let (stage, publish) = match stage {
-        CopyStage::Publish(path) => (path, true),
-        CopyStage::Rescan(temp) => (temp.path(), false),
+    let (entries, previous) = match capture {
+        Capture::Publish(stage, selected) => {
+            Scan::copy(source, stage, selected, true)?;
+            let entries = tree::capture(project, stage)?;
+            ensure!(
+                serde_json::to_value(&entries)? == json!(selected.values().collect::<Vec<_>>()),
+                "selection changed during copy"
+            );
+            (entries, None)
+        }
+        Capture::Rescan(previous) => {
+            let entries = scan
+                .entries
+                .values()
+                .map(tree::Entry::deserialize)
+                .collect::<Result<Vec<_>, _>>()?;
+            tree::stage_selection(project, &entries, |name| scan::regular(source, name))?;
+            (entries, Some(previous))
+        }
     };
-    Scan::copy(source, stage, selected, publish)?;
-    let entries = tree::capture(project, stage)?;
-    ensure!(
-        serde_json::to_value(&entries)? == json!(selected.values().collect::<Vec<_>>()),
-        "selection changed during copy"
-    );
     ensure!(
         Scan::read(project, source, previous)?.token()? == scan.token()?,
         "source changed during copy"
@@ -201,6 +210,7 @@ impl Project {
                 "native.rescan" => &["proposal", "interrupted"],
                 "native.detach" => &["proposal", "expected", "request_id"],
                 "native.inspect" => &["checkpoint", "previous"],
+                "native.brief" => &["checkpoint", "previous", "query"],
                 _ => bail!("unknown native operation"),
             },
         )?;
@@ -226,6 +236,7 @@ impl Project {
                 self.reconcile(field(request, "proposal")?, op, interrupted)
             }
             "native.detach" => self.detach_native(request),
+            "native.brief" => self.native_brief(request),
             "native.inspect" => {
                 let checkpoint = field(request, "checkpoint")?;
                 let scan = Scan::checkpoint(self, checkpoint)?;
@@ -251,19 +262,46 @@ impl Project {
     }
 
     fn pin_collisions(&self, report: &Value) -> Result<Value> {
+        // A single intake can contain several registers with the same project name.
+        // Show each distinct variant before adoption can index the first one.
+        let mut incoming = BTreeMap::<_, BTreeMap<_, _>>::new();
+        for record in report["records"].as_array().into_iter().flatten() {
+            if let (Some(project), Some(pin)) =
+                (record["source_project"].as_str(), record["pin"].as_str())
+            {
+                incoming
+                    .entry((project, pin))
+                    .or_default()
+                    .entry(field(record, "sha256")?)
+                    .or_insert(field(record, "path")?);
+            }
+        }
         let mut collisions = Vec::new();
         let mut prior = self
             .db
             .prepare("SELECT sha256,original FROM native_pin WHERE source=? AND pin=?")?;
-        for (project, pin, sha) in analysis::pins(report) {
+        for ((project, pin), variants) in incoming {
+            let (first, first_path) = variants.first_key_value().unwrap();
+            for (sha, path) in variants.iter().skip(1) {
+                collisions.push(json!({
+                    "source":project, "pin":pin, "path":path, "sha256":sha,
+                    "previous_path":first_path, "previous_sha256":first
+                }));
+            }
+            // A stored variant already in this group adds no new conflict.
             if let Some((old, original)) = prior
                 .query_row(params![project, pin], |r| {
                     Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
                 })
                 .optional()?
-                && old != sha
+                && !variants.contains_key(old.as_str())
             {
-                collisions.push(json!({"source":project,"pin":pin,"original":original,"previous_sha256":old,"sha256":sha}));
+                for (sha, path) in variants {
+                    collisions.push(json!({
+                        "source":project, "pin":pin, "path":path, "sha256":sha,
+                        "original":original, "previous_sha256":old
+                    }));
+                }
             }
         }
         Ok(json!(collisions))
@@ -504,14 +542,8 @@ impl Project {
                     "inventory_changed"
                 );
                 let selected = scan.select(&include)?;
-                let entries = verified_copy(
-                    self,
-                    &scan,
-                    source,
-                    CopyStage::Publish(stage),
-                    &selected,
-                    None,
-                )?;
+                let entries =
+                    verified_capture(self, &scan, source, Capture::Publish(stage, &selected))?;
                 selected_records = analysis::legacy_selection(&scan, &selected);
                 let omitted = scan
                     .entries
@@ -650,7 +682,6 @@ impl Project {
                     .filter_map(|s| s.as_str().map(str::to_owned)),
             );
             if save && !delta.is_empty() {
-                // verified_copy requires the staged manifest to match this exact selection.
                 let is_file = |entry: &Value| entry["kind"] == "file";
                 if !auto_sync && old.values().any(is_file) {
                     ensure!(
@@ -660,17 +691,10 @@ impl Project {
                         "every saved file is gone"
                     );
                 }
-                let stage = tempfile::tempdir_in(self.root.join(STAGING))?;
-                let entries = verified_copy(
-                    self,
-                    &scan,
-                    &root,
-                    CopyStage::Rescan(&stage),
-                    &scan.entries,
-                    Some(&old),
-                )?;
+                let entries = verified_capture(self, &scan, &root, Capture::Rescan(&old))?;
+                // A symlink to the moved writer would still have the expected identity.
                 ensure!(
-                    same_directory(&root, &expected)?,
+                    same_directory(&paths::directory(Path::new(&dest))?, &expected)?,
                     "working directory changed"
                 );
                 let id = Uuid::new_v4().to_string();

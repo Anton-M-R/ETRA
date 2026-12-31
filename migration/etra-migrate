@@ -162,6 +162,7 @@ def scope(report, include):
                 if nearest == repo["root"]:
                     untracked.add(item["path"])
     revisions = set()
+    by_pin = {}
     roots = []
     references = 0
     for record in report["records"]:
@@ -170,28 +171,34 @@ def scope(report, include):
         spec = record.pop("spec")
         record["kind"] = spec.get("kind") if isinstance(spec, dict) else None
         record.pop("policy", None)
-        if record["selected"] and record["pin"]:
+        if record["selected"] and isinstance(record["pin"], str):
             revisions.add(path)
+            key = (record["root"], record["pin"])
+            by_pin[key] = record
             if isinstance(record["inputs"], dict):
                 references += len(record["inputs"])
             if record["kind"] == "configuration":
-                roots.append(path)
-    # Walk back from all selected configurations, never prune history to their inputs.
-    incoming = {}
-    report["omitted_inputs"] = []
+                roots.append(key)
+
+    # Keep historical links for review, including options a decision rejected.
     omitted = set(report["omitted"])
-    for edge in report["dependencies"]:
-        if edge["to"] in selected:
-            if edge["from"] in selected:
-                incoming.setdefault(edge["to"], []).append(edge["from"])
-            elif edge["from"] in omitted:
-                report["omitted_inputs"].append(edge)
+    report["omitted_inputs"] = [
+        edge
+        for edge in report["dependencies"]
+        if edge["to"] in selected and edge["from"] in omitted
+    ]
+    report["selection_scope"] = (
+        "Direct selection links per register. Declared inputs where selection is unknown. "
+        "No variant filters or compatibility substitutions."
+    )
     reached = set()
     while roots:
-        path = roots.pop()
-        if path not in reached:
-            reached.add(path)
-            roots.extend(incoming.get(path, []))
+        record = by_pin.get(roots.pop())
+        if record and record["path"] not in reached:
+            reached.add(record["path"])
+            declared = record["inputs"] if isinstance(record["inputs"], dict) else {}
+            for pin in record.get("selected_inputs", declared):
+                roots.append((record["root"], pin))
     report["standalone"] = sorted(revisions - reached)
     report["untracked_revisions"] = sorted(revisions & untracked)
     report["revisions"] = len(revisions)
@@ -254,6 +261,7 @@ def summary(plan, state):
     ):
         result[key] = len(plan[key])
     result["review"] = str(Path(plan["session"]) / "plan.json")
+    result["selection_scope"] = plan.get("selection_scope", "Historical links included")
     result["unread_revisions"] = len(plan.get("unread_revisions", []))
     result["historical_only"] = True
     result.update(state)
@@ -273,17 +281,32 @@ def same_source(plan):
     require(current["collisions"] == plan["collisions"], "reimport conflicts changed, replan")
 
 
-def check_restore(plan):
-    restored = native(plan, "inventory", source=plan["restore"])
+def check_files(plan, destination, expected, label):
+    restored = native(plan, "inventory", source=str(destination))
 
     def manifest(files):
-        return {f["path"]: (f["size"], f["sha256"], f["execute"]) for f in files}
+        return {
+            f["path"]: (f["size"], f["sha256"], f["execute"]) for f in files if f["kind"] == "file"
+        }
 
-    selected = (f for f in plan["files"] if f["selected"])
     require(
-        not restored["excluded"] and manifest(restored["files"]) == manifest(selected),
-        "restore changed or differs from selected source bytes",
+        not restored["excluded"] and manifest(restored["files"]) == manifest(expected),
+        f"{label} changed or differs from the expected files",
     )
+
+
+def check_export(plan, state, dest):
+    require(dest.is_dir(), "missing export. Restore the saved checkpoint before retrying")
+    require(native(plan, "check_path", path=str(dest))["allowed"], "unsafe export path")
+    saved = etrad(plan, "show", state["checkpoint"])
+    require(saved["manifest"] == state["manifest"], "saved export manifest changed")
+    check_files(plan, dest, saved["entries"], "export")
+    # Inventory lists files only. A checkpoint also preserves empty directories.
+    expected = {e["path"] for e in saved["entries"] if e["kind"] == "directory"}
+    actual = {
+        str(Path(path).relative_to(dest)) for path, _, _ in os.walk(dest) if Path(path) != dest
+    }
+    require(actual == expected, "export directories changed")
 
 
 def restore(plan, checkpoint, dest):
@@ -311,7 +334,8 @@ def verify(plan, state):
     require(view["checkpoint"] == checkpoint, "working checkpoint changed")
     inspection = native(plan, "inspect", checkpoint=checkpoint)
     require(inspection["provenance"]["inventory"] == plan["inventory"], "intake changed")
-    check_restore(plan)
+    selected = (f for f in plan["files"] if f["selected"])
+    check_files(plan, plan["restore"], selected, "restore")
     same_source(plan)
     return {
         "verified_checkpoint": checkpoint,
@@ -449,6 +473,7 @@ def operate(args, session):
         dest = absolute(args.output)
         if "detaching" in state:
             require(state["export"] == str(dest), "repeat rollback with the same export")
+            check_export(plan, state, dest)
         else:
             export(plan, state, dest)
         if action == "rollback":

@@ -27,9 +27,14 @@ class Migration(unittest.TestCase):
             [ETRAD, "create", "store"], cwd=self.root, check=True, stdout=subprocess.PIPE
         )
 
-    def cli(self, *args, error=None):
+    def cli(self, *args, error=None, binary=None):
         proc = subprocess.run(
-            [TOOL, *args], cwd=self.root, text=True, capture_output=True, check=False
+            [TOOL, *args],
+            cwd=self.root,
+            text=True,
+            capture_output=True,
+            check=False,
+            env=dict(os.environ, ETRAD_BIN=str(binary)) if binary else None,
         )
         if error is not None:
             self.assertNotEqual(proc.returncode, 0)
@@ -102,6 +107,8 @@ class Migration(unittest.TestCase):
         self.assertEqual(plan["authority"], "original")
         self.assertEqual(plan["revisions"], 4)
         self.assertEqual(plan["references"], 2)
+        # This partial configuration has only an input map. One board revision is selected.
+        self.assertEqual(plan["standalone"], 2)
         self.assertEqual(plan["untracked_revisions"], 1)
         review = json.loads(Path(plan["review"]).read_text())
         self.assertIn(str(direction.relative_to(self.source)), review["standalone"])
@@ -163,6 +170,92 @@ class Migration(unittest.TestCase):
         self.assertEqual(other["collisions"][0]["pin"], "direction@1")
         self.cli("copy", "second", "--approve", plan["copy_id"], error="approval")
         self.assertFalse((self.root / "alternative").exists())
+
+    def test_decision_keeps_the_rejected_option_in_standalone_history(self):
+        def revision(root, name, kind, inputs=(), **spec):
+            path = root / ".engtrace" / "records" / name / "000000001.json"
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                json.dumps(
+                    {
+                        "pin": name + "@1",
+                        "digest": name,
+                        "inputs": {pin: pin.split("@")[0] for pin in inputs},
+                        "spec": {"kind": kind, "id": name, **spec},
+                    }
+                )
+            )
+            return str(path.relative_to(self.source))
+
+        # The chosen proposal has a historical reference but no selected inputs.
+        chosen = revision(self.source, "first", "proposal", ["second@1"], changes=["second@1"])
+        rejected = revision(self.source, "second", "proposal")
+        other = revision(self.source / "nested", "first", "proposal")
+        options = ["first@1", "second@1"]
+        decision = revision(
+            self.source, "pick", "decision", options, choice="first@1", options=options
+        )
+        revision(self.source, "kit", "configuration", ["pick@1"], roots=["pick@1"])
+        review = json.loads(Path(self.plan()["review"]).read_text())
+        self.assertEqual(set(review["standalone"]), {rejected, other})
+        self.assertEqual(review["references"], 4)
+        links = {e["from"] for e in review["dependencies"] if e["to"] == decision}
+        self.assertEqual(links, {chosen, rejected})
+
+    def test_nested_pin_conflict_is_reviewed_before_copy_and_stays_stable(self):
+        paths = set()
+        for root, value in [("first", 1), ("second", 2)]:
+            register = self.source / root / ".engtrace"
+            record = register / "records" / "board" / "000000001.json"
+            record.parent.mkdir(parents=True)
+            (register / "project.json").write_text('{"format":1,"name":"lab"}')
+            record.write_text(
+                json.dumps({"pin": "board@1", "digest": "same", "spec": {"value": value}})
+            )
+            paths.add(str(record.relative_to(self.source)))
+        plan = self.plan()
+        self.assertEqual(len(plan["collisions"]), 1)
+        conflict = plan["collisions"][0]
+        self.assertEqual(conflict["pin"], "board@1")
+        self.assertEqual({conflict["path"], conflict["previous_path"]}, paths)
+        self.assertNotEqual(conflict["sha256"], conflict["previous_sha256"])
+        verified = self.copy(plan)
+        self.assertEqual(verified["collisions"], plan["collisions"])
+        active = self.cli("transfer", "session", "--approve", verified["transfer_id"])
+        self.assertEqual(active["authority"], "etra")
+        self.assertEqual(snapshot(self.source), snapshot(self.root / "work"))
+
+    def test_retry_after_lost_detach_reply_rechecks_the_export(self):
+        verified = self.copy(self.plan())
+        self.cli("transfer", "session", "--approve", verified["transfer_id"])
+        (self.root / "work" / "notes.md").write_text("new work")
+        (self.root / "work" / "empty").mkdir()
+        wrapper = self.root / "drop-reply"
+        wrapper.write_text(f"""#!/usr/bin/env python3
+import json, subprocess, sys
+body = sys.stdin.buffer.read()
+reply = subprocess.check_output([{ETRAD!r}, *sys.argv[1:]], input=body)
+if body and json.loads(body)["op"] == "native.detach":
+    sys.exit("dropped detach reply")
+sys.stdout.buffer.write(reply)
+""")
+        wrapper.chmod(0o700)
+        rollback = ("rollback", "session", "final")
+        self.cli(*rollback, binary=wrapper, error="dropped detach reply")
+        output = self.root / "final"
+        moved = output.rename(self.root / "moved")
+        self.cli(*rollback, error="export")
+        moved.rename(output)
+        (output / "notes.md").write_text("old work")
+        self.cli(*rollback, error="export")
+        (output / "notes.md").write_text("new work")
+        (output / "empty").rmdir()
+        self.cli(*rollback, error="export")
+        self.assertEqual(self.cli("status", "session")["authority"], "etra")
+        (output / "empty").mkdir()
+        result = self.cli(*rollback)
+        self.assertTrue(result["detached"])
+        self.assertEqual(result["authority"], "original")
 
     def test_only_the_nearest_index_decides_if_a_revision_is_untracked(self):
         direction = self.mixed_project()
