@@ -1,7 +1,9 @@
 use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt, symlink};
 use std::process::{Command, Output, Stdio};
+use std::time::{Duration, Instant};
 use tempfile::{TempDir, tempdir};
 
 struct Store(TempDir);
@@ -33,7 +35,7 @@ impl Store {
         store
     }
 
-    fn run(&self, args: &[&str], input: &str) -> Output {
+    fn start(&self, args: &[&str], input: &str) -> std::process::Child {
         let mut child = Command::new(
             std::env::var_os("ETRAD_BIN").unwrap_or_else(|| env!("CARGO_BIN_EXE_etrad").into()),
         )
@@ -50,7 +52,11 @@ impl Store {
             .unwrap()
             .write_all(input.as_bytes())
             .unwrap();
-        child.wait_with_output().unwrap()
+        child
+    }
+
+    fn run(&self, args: &[&str], input: &str) -> Output {
+        self.start(args, input).wait_with_output().unwrap()
     }
 
     fn capture(&self, proposal: &str, data: &str) -> Value {
@@ -360,10 +366,109 @@ fn release_requires_service_evidence_on_exact_retained_inputs() {
     fs::remove_file(store.0.path().join("store/objects/sha256").join(sha)).unwrap();
     fail(store.api(write(1, release)), "integrity");
     fail(store.api(write(1, verify)), "integrity");
+    assert_eq!(
+        fs::read_dir(store.0.path().join("store/staging"))
+            .unwrap()
+            .count(),
+        0
+    );
     let status = store.status();
     assert_eq!(status["checks"][0]["current"], false);
     assert_eq!(status["checks"][0]["verification"], "unavailable");
     let overview = ok(store.api(json!({"op":"overview"})));
     assert_eq!(overview["checks"][0]["verification"], "pending");
     assert_eq!(status["releases"], json!([]));
+}
+
+#[test]
+fn interrupted_restore_check_removes_only_its_own_scratch_on_reopen() {
+    let store = Store::new();
+    let root = store.0.path();
+    fs::File::create_new(root.join("tree/large"))
+        .unwrap()
+        .set_len(2 * 1024 * 1024)
+        .unwrap();
+    let checkpoint = &store.capture("one", "3.5")["checkpoint"];
+    let request = write(
+        0,
+        json!({"op":"check","purpose":"restore","checkpoint":checkpoint}),
+    );
+    let staging = root.join("store/staging");
+    let unrelated = staging.join(".tmp-unrelated");
+    fs::create_dir(&unrelated).unwrap();
+    fs::write(unrelated.join("keep"), "original").unwrap();
+    for remove_tree in [false, true] {
+        let mut child = store.start(&["api", "store"], &request.to_string());
+        let started = Instant::now();
+        let scratch = loop {
+            let copying = fs::read_dir(&staging).unwrap().flatten().find(|entry| {
+                entry
+                    .path()
+                    .join("tree/large")
+                    .metadata()
+                    .is_ok_and(|m| m.len() > 0)
+            });
+            if let Some(entry) = copying {
+                child.kill().unwrap();
+                assert!(!child.wait().unwrap().success());
+                break entry.path();
+            }
+            assert!(
+                child.try_wait().unwrap().is_none(),
+                "test restore finished before interruption"
+            );
+            if started.elapsed() > Duration::from_secs(10) {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("test restore did not reach staging");
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        if remove_tree {
+            // Simulate interruption between removing the tree and its ownership marker.
+            fs::remove_dir_all(scratch.join("tree")).unwrap();
+        } else {
+            // On Linux a setgid parent passes this bit to newly created directories.
+            for path in [&scratch, &scratch.join("tree")] {
+                fs::set_permissions(path, fs::Permissions::from_mode(0o2700)).unwrap();
+            }
+        }
+        assert_eq!(store.status()["revision"], 0);
+        assert_eq!(fs::read_dir(&staging).unwrap().count(), 1);
+    }
+    assert_eq!(fs::read(unrelated.join("keep")).unwrap(), b"original");
+    assert_eq!(ok(store.api(request))["revision"], 1);
+}
+
+#[test]
+fn a_restore_scratch_collision_never_consumes_an_unrelated_tree() {
+    let store = Store::new();
+    let root = store.0.path();
+    let draft = store.capture("one", "3.5");
+    let scratch = root.join("store/staging").join(format!(
+        ".etrad-{}.restore",
+        draft["project"].as_str().unwrap()
+    ));
+    let request = write(
+        0,
+        json!({"op":"check","purpose":"restore","checkpoint":draft["checkpoint"]}),
+    );
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(scratch.join("tree"))
+        .unwrap();
+    fs::write(scratch.join("tree/keep"), "original").unwrap();
+    let incomplete = scratch.with_extension("restore-unmarked");
+    fs::create_dir(&incomplete).unwrap();
+    let check = ok(store.api(request));
+    assert_eq!(store.status()["revision"], 1);
+    assert_eq!(fs::read(scratch.join("tree/keep")).unwrap(), b"original");
+    let original = root.join("keep");
+    fs::rename(&scratch, &original).unwrap();
+    symlink(&original, &scratch).unwrap();
+    store.decide(json!({"op":"release","purpose":"restore","checkpoint":draft["checkpoint"],"check":check["id"]}));
+    assert!(incomplete.is_dir());
+    assert!(scratch.is_symlink());
+    assert_eq!(fs::read(original.join("tree/keep")).unwrap(), b"original");
 }

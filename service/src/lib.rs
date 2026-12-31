@@ -183,7 +183,7 @@ impl Project {
         Ok(project)
     }
 
-    // The exclusive writer stages one object at a time. Reserve just this name.
+    // The exclusive writer stages one object at a time.
     fn staging_name(&self) -> String {
         format!(".etrad-{}.part", self.id)
     }
@@ -191,9 +191,16 @@ impl Project {
     fn clear_abandoned_stage(&self) -> Result<()> {
         let dir = self.root.join(STAGING);
         let name = self.staging_name();
+        let restore = self.restore_scratch_prefix();
         for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             // A lookup by path can also match a different spelling on macOS.
+            if entry.file_name().to_str().is_some_and(|name| {
+                name == restore.trim_end_matches('-') || name.starts_with(&restore)
+            }) {
+                self.clear_abandoned_restore(&entry.path())?;
+                continue;
+            }
             if entry.file_name() != name.as_str() {
                 continue;
             }
@@ -204,9 +211,8 @@ impl Project {
                 && matches!(meta.mode() & 0o7777, 0o400 | 0o600)
             {
                 fs::remove_file(entry.path())?;
-                File::open(dir)?.sync_all()?;
+                File::open(&dir)?.sync_all()?;
             }
-            break;
         }
         Ok(())
     }

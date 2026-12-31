@@ -4,6 +4,9 @@ use anyhow::{Context, Result, bail, ensure};
 use rusqlite::{OptionalExtension, Transaction, TransactionBehavior, params};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
+use std::fs::{self, File, Permissions};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uuid::Uuid;
 
@@ -100,7 +103,82 @@ fn write_fields(request: &Value, extra: &[&str]) -> Result<()> {
     fields(request, &keys)
 }
 
+// A Linux setgid parent passes the group ID bit to private children.
+fn private_identity(path: &Path) -> Result<String> {
+    let meta = fs::symlink_metadata(path)?;
+    ensure!(
+        meta.is_dir()
+            && meta.uid() == rustix::process::geteuid().as_raw()
+            && matches!(meta.mode() & 0o7777, 0o700 | 0o2700),
+        "unsafe restore scratch"
+    );
+    Ok(format!("{}-{}", meta.dev(), meta.ino()))
+}
+
 impl Project {
+    pub(crate) fn restore_scratch_prefix(&self) -> String {
+        format!(".etrad-{}.restore-", self.id())
+    }
+
+    fn marker_prefix(&self, scratch: &Path) -> Result<String> {
+        Ok(format!(
+            ".owner-{}-{}-",
+            self.id(),
+            private_identity(scratch)?
+        ))
+    }
+
+    // Only the marker for this exact private container and tree permits recursive removal.
+    pub(crate) fn clear_abandoned_restore(&self, scratch: &Path) -> Result<()> {
+        let Ok(prefix) = self.marker_prefix(scratch) else {
+            return Ok(());
+        };
+        let tree = scratch.join("tree");
+        let removed = tree
+            .symlink_metadata()
+            .is_err_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+        let marker = if removed {
+            // A kill after deleting the tree can leave just the original marker.
+            let mut entries = fs::read_dir(scratch)?;
+            let Some(entry) = entries.next().transpose()? else {
+                return Ok(());
+            };
+            let valid = entry
+                .file_name()
+                .to_str()
+                .and_then(|s| s.strip_prefix(&prefix))
+                .and_then(|s| s.split_once('-'))
+                .is_some_and(|(dev, ino)| dev.parse::<u64>().is_ok() && ino.parse::<u64>().is_ok());
+            if !valid || entries.next().is_some() {
+                return Ok(());
+            }
+            entry.path()
+        } else {
+            let Ok(identity) = private_identity(&tree) else {
+                return Ok(());
+            };
+            scratch.join(format!("{prefix}{identity}"))
+        };
+        if !fs::symlink_metadata(&marker).is_ok_and(|m| {
+            m.is_file()
+                && m.nlink() == 1
+                && m.len() == 0
+                && m.uid() == rustix::process::geteuid().as_raw()
+        }) {
+            return Ok(());
+        }
+        if !removed {
+            fs::remove_dir_all(tree)?;
+            File::open(scratch)?.sync_all()?;
+        }
+        fs::remove_file(marker)?;
+        if fs::read_dir(scratch)?.next().is_none() {
+            fs::remove_dir(scratch)?;
+        }
+        File::open(self.root.join(STAGING))?.sync_all()?;
+        Ok(())
+    }
+
     pub(crate) fn decision_receipt(&self, id: &str) -> Result<Option<(String, String)>> {
         if !self.db.table_exists(None, "decision")? {
             return Ok(None);
@@ -338,13 +416,35 @@ impl Project {
         let (actual, entries) = self.manifest(checkpoint)?;
         ensure!(manifest == actual, "manifest integrity failure");
         if restore {
-            let scratch = tempfile::tempdir_in(self.root.join(STAGING))?;
-            tree::materialize(&self.root, &entries, Some(scratch.path()))?;
-            ensure!(
-                tree::capture(self, scratch.path())? == entries,
-                "test restore mismatch"
+            let scratch = tempfile::Builder::new()
+                .prefix(&self.restore_scratch_prefix())
+                .permissions(Permissions::from_mode(0o700))
+                .tempdir_in(self.root.join(STAGING))
+                .context("cannot reserve restore scratch")?;
+            let tree = scratch.path().join("tree");
+            fs::DirBuilder::new().mode(0o700).create(&tree)?;
+            let marker = format!(
+                "{}{}",
+                self.marker_prefix(scratch.path())?,
+                private_identity(&tree)?
             );
-            scratch.close()?;
+            File::create_new(scratch.path().join(marker))?.sync_all()?;
+            File::open(scratch.path())?.sync_all()?;
+            File::open(self.root.join(STAGING))?.sync_all()?;
+
+            // TempDir can remove the marker first on drop. Use the same ordered
+            // cleanup for success, a failed restore and recovery after a kill.
+            let scratch = scratch.keep();
+            let verified = (|| -> Result<()> {
+                tree::materialize(&self.root, &entries, Some(&tree))?;
+                ensure!(
+                    tree::capture(self, &tree)? == entries,
+                    "test restore mismatch"
+                );
+                Ok(())
+            })();
+            self.clear_abandoned_restore(&scratch)?;
+            verified?;
         } else {
             tree::materialize(&self.root, &entries, None)?;
         }

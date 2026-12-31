@@ -63,6 +63,13 @@ a lost receipt, even if the revision has moved. A changed body under the same
 ID fails with `request_mismatch`. On `refresh_required`, inspect status before
 making another decision.
 
+The service holds an exclusive lock during each operation, including a full
+file check. A `store busy` error means this invocation committed nothing.
+Retry with the same request ID and body when the lock clears. In particular,
+a failed `pause` leaves work authorized and a failed `observe` creates no
+pending report. Confirm the receipt. If the revision changed, refresh the
+overview and submit the decision on that basis with a new request ID.
+
 The service rejects duplicate keys, unknown action fields and unsupported
 operations. A draft and an owner decision cannot share a request ID. Captures
 and branches advance the draft sequence independently. They do not change
@@ -89,8 +96,15 @@ unsupported. The service accepts no client verdict.
 For `source-review`, the service verifies the manifest digest and reads every
 object to check its size and SHA-256 digest. For `restore`, it additionally
 materializes a private tree under staging and compares a new capture with the
-original entries. This can require another copy of the files. A process kill
-can leave a partial private tree. Each check records the method version,
+original entries. This can require another copy of the files. Each test
+reserves a new `staging/.etrad-<project-uuid>.restore-<random>` directory.
+Before copying files the service marks the private directory and its `tree`
+child by device and inode. On reopen it clears an interrupted copy only if
+both directories still match the marker. It removes the tree before the
+marker. Unmarked directories, symlinks and unrelated names remain untouched.
+They do not block retries.
+
+Each check records the method version,
 evaluator, outcome and scope. Release repeats verification and requires the
 recorded check for this exact checkpoint, even if a branch has identical files.
 Both operations return `physical_credit: false`. Release allows no exceptions
