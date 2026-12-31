@@ -24,24 +24,46 @@ A blocked part inside a Partial case is named in its status line. A skipped tool
 | Scope | Meaning |
 | --- | --- |
 | **v0.2.0** | The published prerelease at commit `a12c78f`. |
-| **Local** | Work after v0.2.0, up to commit `83def41`. It is not part of the published release. Builds from it still report version 0.2.0. This page claims no hosted check run for `83def41`. |
+| **Local** | Work after v0.2.0, up to commit `83def41`. It was absent from the v0.2.0 archives. Builds from it still report version 0.2.0. This page claims no hosted check run for `83def41`. |
+| **0.3.0** | The prerelease source and the [named runs below](#prerelease). Both Rust packages changed version at `7a37ffb`. A version string alone cannot identify the changes in a build. |
 | **Proposal** | A described behavior with no implementation or result. It earns no status. |
 
-Evidence is from v0.2.0 unless it is marked **Local**. Tests that existed in v0.2.0 are still present at `83def41`.
+The original cases and added trials cite v0.2.0 unless marked **Local** or **0.3.0**. Tests that existed in v0.2.0 were still present at `83def41`. Test links point to the source in this tree. Use the named revision for the historical assertions.
 
 - **A test proves only what it asserts.** A test link shows the covered behavior. It is not a record of a run. For `83def41`, the only run recorded here is the [local run](#local-run).
 - **Most tests use synthetic inputs.** A result with `physical_credit` set to false gives no credit to a physical design.
 - **A retained trial is a described run without its raw records here.** The coordinating agent reported the results. They were not repeated independently.
-- **Each trial names its inputs.** Only the trials in V01, V02, V08, V09, V10, V11, V16, V23 and V26 that mention real projects or tools used disposable copies of real projects. This page calls them the controller project and the machine project. The two-writer trial in V02 and the trials in T01 and T02 used synthetic inputs.
+- **Each trial names its inputs.** In the earlier evidence, the trials in V01, V02, V08, V09, V10, V11, V16, V23 and V26 that mention real projects or tools used disposable copies of real projects. This page calls them the controller project and the machine project. The two-writer trial in V02 and the trials in T01 and T02 used synthetic inputs.
 - **Some trials used a release candidate.** Its service, worker and agent tools matched the release. These trials are marked "candidate".
 - **The rehearsal** is [`qualification/journey.py`][journey]. It runs five synthetic cases with the real service and scripted answers.
 
-The live guest tests need a prepared Mac and do not run in the automated checks. The [T3 journey][t3-journey] needs a separate patched T3 source and does not run there either.
+The [offline checks](../testing.md#test-the-service-app-and-agents) omit the live guest tests, the separate patched T3 build and live model inference. A skipped native tool gives no evidence about that tool.
+
+<a id="prerelease"></a>
+### 0.3.0 prerelease checks on 31 December 2026
+
+These are local results from development builds on macOS with Apple silicon. The source changed during the trials. The results apply to the stated exercises. They do not establish that one release archive passed all of them. See the [milestone matrix](roadmap.md#milestones) for the open cases.
+
+| Scope | Observation | Limit |
+| --- | --- | --- |
+| M1, M2 and M4. [Scripted T3 journey][t3-journey] | The coordinator reported a successful restart with persisted state, a busy sibling and a child writer. Missing settings stopped startup. The editor could not use the original. | A scripted provider controls the edits. Refusing an editor request does not show that the editor can use the assigned files. |
+| M1 and M2. [Live local model](../../integrations/t3/live/T3.md) | The coordinator reported two synthetic turns with the patched T3 Code v0.1.18 source at `54edf6af83e72fefa86c2977afdd762b9075101c`, Node 24.22.2, Codex 0.180.0 and local Qwen3.5 4B. After the first shell edit, the test closed the services and moved the writer. It reopened SQLite, resumed the same conversation and made a second edit. Both receipts restored the expected bytes. The source inventory stayed unchanged. | No provider credentials. This exercises the server inside a test process. It covers neither a desktop crash nor a provider switch. |
+| M1 and M7. [Managed web client](../../integrations/t3/setup/README.md) | A disposable Chrome profile paired with the local installation. The composer showed Qwen3.5-4B-Q4_K_M. The first message produced a file edit and an ETRA save notice without provider sign-in. | A separate client and a single synthetic edit. The existing desktop project was outside this check. |
+| M3, M4 and M7. [Disposable sensor hub](../testing.md#disposable-project) | The 0.3.0 debug service and the migration tool later committed at `953ed4d` selected two files. The test restore matched them. The brief named the open budget question. The calculated estimate was 4.99 W. Rollback kept a later note and left the original unchanged. A separate service backup restored the initial checkpoint byte for byte. | One machine and synthetic files. The owner commands ran separately from T3 and the Mac app. |
+| M3 and M4. [Project copy and impact](acceptance.md#v31) | The coordinator verified a full copy of an engineering project and an independent restore with no observed file loss. Two alternative edits exposed dependent records for timing and a mechanical interface. | The original remained authoritative. Reader coverage was limited. The live model missed the direction of a change. Finding affected records does not establish a correct engineering judgment. |
+| M4, M5, M6 and M7. [Service tests](../../service/tests) | Commit `482c075` passed 141 tests across `brief`, `engineering`, `library`, `manufacturing`, `native`, `native_selection`, `orders`, `recovery`, `rescan` and `scan_limits`. Checks included all 105 planned positions, a price change after rework, combined demand and refusal of a reservation against an unchecked restored order. | One optional APFS remount test was ignored. The tests used synthetic fixtures. |
+| M5. [Native jobs](../../qualification/native/README.md#rehearse-on-disposable-copies) | The coordinator reported successful synthetic trials with KiCad 10, CadQuery, ngspice, Clang and YoWASP Yosys. The isolated Mac worker completed ERC and STEP export on a separate project copy. | A populated-board DRC run can abort when KiCad attempts GUI access. Treat that operation as unsupported inside managed T3. |
+| M6 and M7. Compatibility and [Mac review](../../mac/README.md#review-a-save) | The coordinator reported identical output from the earlier CLI and 0.3.0 for four bill, stock and order examples. The app read an imported register from a disposable copy. A visual check used a synthetic register with 2,507 revisions. | CLI output agreement does not validate stock counts. Reading a register does not demonstrate a complete migration or owner acceptance. |
+| M7. [Upgrade and rollback](../install.md#update-and-recover) | The coordinator used the verified v0.2.0 Apple silicon archive. A 0.3.0 service opened the earlier store, restored its bytes, saved a second checkpoint and restored from a new backup. The older service independently restored its own pre-upgrade backup. | One host. The old service never had to interpret newer records. |
+
+Commit `482c075` also passed 15 migration tests, seven macOS isolation tests, four portable native tests and five rehearsal cases. Two Codex tests and two optional native integrations were skipped in that run. The separate local model and native tool results above have their own scope.
+
+For a release decision, record the exact commit, platform, tool versions, tests skipped and result of each [archive check](../distribution.md#release-checks). Keep local logs private. Check the installed client, independent restore and the full owner workflows separately.
 
 <a id="local-run"></a>
-### Local run on 31 December 2026
+### Earlier local run on 31 December 2026
 
-The coordinator ran every run step of the [check workflow](../../.github/workflows/check.yml) on one macOS ARM64 computer. This was a local check, not a hosted run. The source was `83def41` with documentation changes only. All steps passed.
+The coordinator ran every run step of the check workflow at `83def41` on one macOS ARM64 computer. The source had documentation changes only. All steps passed locally. This run supplies no hosted CI result.
 
 | Check | Passed |
 | --- | --- |
@@ -211,6 +233,7 @@ Agreement by an agent is review evidence. It does not replace a measurement. Thr
 - [`library.rs`][library] `shared_stock_is_promised_once_and_a_lost_reply_keeps_its_hold` makes competing processes reserve the same stock.
 - A retained trial of the older `etra` CLI on a copy of the machine project gave the recorded reference count at both bill levels.
 - **Local.** `current_bill_reprices_the_exact_workshop_checkpoint_without_changing_either_store` compares a saved bill with current stock. [`orders.rs`][orders] `an_open_order_prevents_a_second_purchase_until_it_arrives_or_is_refunded` and `a_recount_never_counts_a_delivery_twice` cover open orders and receipts. v0.2.0 does not connect these records.
+- **0.3.0.** [V33](acceptance.md#v33) and [V34](acceptance.md#v34) add cross-project demand, order timing and restored reservations.
 
 **Missing.** The real reference bill in the service, compared with a counted real stock and observed hardware.
 
@@ -391,7 +414,8 @@ Agreement by an agent is review evidence. It does not replace a measurement. Thr
 - [`agents.rs`][agents] `a_worker_cannot_use_owner_operations_or_widen_its_grant` refuses owner operations through a worker grant. `a_fresh_worker_gets_an_actionable_brief_within_its_scope` checks the advisory label.
 - [`test_live.py`][worker-live] `test_worker_cannot_reach_the_host_the_network_or_the_supervisor` limits a command inside a guest. All 17 live tests passed in a retained candidate trial.
 - In an earlier isolation experiment, an agent with an ordinary shell could write to a simulated approval file on the host.
-- **Local.** The [T3 trial][t3-readme] restricts some terminal writes. Its registry, store and bridge still belong to the same user. It is not a security boundary.
+- **Local.** The [earlier T3 trial](acceptance.md#earlier-trial) restricted some terminal writes. Its registry, store and bridge belonged to the same user.
+- **0.3.0.** The [launcher](../../integrations/t3/isolation/etra-isolate) applies macOS restrictions to the managed provider and terminal. [V30](acceptance.md#v30) separates these checks from protection of the owner channel.
 
 **Missing.** An enforced boundary around the complete worker session, the store and the approval channel. An identified reviewer. The owner has not accepted advisory protection as a substitute. That decision stays with the owner.
 
@@ -458,8 +482,9 @@ Agreement by an agent is review evidence. It does not replace a measurement. Thr
 - A retained trial used the released service to restore both project histories on a separate volume of the same Mac.
 - The four public v0.2.0 archives passed their full archive checks.
 - **Local.** [`orders.rs`][orders] `a_store_from_before_order_records_keeps_working` reads a store without the newer order tables. A synthetic check at an earlier local commit also opened stores from the published service.
+- **0.3.0.** The [Apple silicon upgrade exercise](#prerelease) used a published older binary and a newer development build. Both restored their own backups.
 
-**Missing.** A clean or second computer, a browser download, a snapshot during edits and a released upgrade or rollback.
+**Missing.** A clean or second computer, a browser download, a snapshot during edits and an upgrade between two released builds with rollback.
 
 <a id="v24"></a>
 ### V24. Check an external model and its linked parts
@@ -606,7 +631,8 @@ These trials add stress from the design review. Use disposable copies and keep t
 **Evidence.** This evidence covers parts of the workflow and does not close the trial.
 - [Rehearsal][journey] `test_handoff` finds an unreported edit at the next handoff.
 - [`test_live.py`][worker-live] limits individual guest commands. It leaves the host session outside the guest.
-- **Local.** The [T3 journey][t3-journey] gives each conversation its own copy, recovers saved work and stops on an unknown folder. It uses a scripted provider. The T3 tests inspect the restrictions sent to a provider but do not prove their enforcement.
+- **Local.** The earlier [T3 journey][t3-journey] gave each conversation its own copy, recovered saved work and stopped on an unknown folder. The tests inspected the restrictions sent to a scripted provider.
+- **0.3.0.** The [local model trial](#prerelease) adds an actual provider process and persisted conversation recovery. It does not cover every tool or an unrestricted owner shell.
 
 **Missing.** One real model that works, edits and hands off under an enforced boundary. No language model has worked inside an ETRA guest.
 
@@ -702,6 +728,7 @@ The overview and comparison times in [V22](#v22) are below the target. They do n
 | Decision | Requirement | Present answer |
 | --- | --- | --- |
 | Test v0.2.0 on disposable copies | Isolated copies and separate backups | Supported as a trial. Keep the normal files as the authority. |
+| Test the 0.3.0 implementation | A matching build, disposable files and a trusted local endpoint for managed turns | Use the [walkthrough](../testing.md#disposable-project). Limit any authority transfer to the disposable selection. |
 | Rely on ETRA for everyday work | All applicable cases on the declared host and tools, both project journeys, a clean restore and use without an agent | Not supported. |
 | Treat an agent as unable to change owner decisions | V19 and T05 under the actual identities and permissions | Blocked. |
 | Trust, build or operate a physical design | Separate engineering evidence and authority | Outside this programme. An ETRA result grants no approval. |
@@ -727,5 +754,4 @@ Repeat the affected cases after a change to authority, capture, data format, ver
 [owner-flow]: ../../mac/Tests/OwnerFlow.swift
 [recovery]: ../../service/tests/recovery.rs
 [t3-journey]: ../../integrations/t3/trial/ETRAJourney.test.ts
-[t3-readme]: ../../integrations/t3/README.md
 [worker-live]: ../../worker/tests/test_live.py

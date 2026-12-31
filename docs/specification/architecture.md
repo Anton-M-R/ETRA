@@ -1,6 +1,6 @@
 # ETRA architecture and decisions
 
-This document records how ETRA meets its [requirements](requirements.md), why each approach was chosen and what would reopen the choice. It describes the source at commit `83def41` on 31 December 2026. The operator guides define commands and fields. This record links to them.
+This document records how ETRA addresses its [requirements](requirements.md), why each approach was chosen and what would reopen the choice. It separates the 0.3.0 prerelease from earlier work and the full proposal. The operator guides define commands and fields.
 
 [Specification index](README.md) · [Verification](verification.md) · [Acceptance](acceptance.md) · [Roadmap](roadmap.md)
 
@@ -9,12 +9,13 @@ This document records how ETRA meets its [requirements](requirements.md), why ea
 | Label | Meaning |
 | --- | --- |
 | **0.2.0** | The behavior is in the published prerelease, tag `v0.2.0`. |
-| **Local trial** | The behavior is in the source at `83def41`. The published binaries lack it. |
-| **Proposed** | The design calls for it. No implementation exists. |
+| **Local trial** | The earlier source at `83def41` added this behavior after v0.2.0. It still reported 0.2.0. |
+| **0.3.0** | The current prerelease source includes the indicated implementation. See the [milestone evidence](roadmap.md#milestones) for its limits. |
+| **Proposed** | A target beyond the implementation described here. |
 
 A label describes the code. It does not claim that a verification case passed or that the owner approved a proposal. See [case status](verification.md#status).
 
-The local trial adds T3 working copies, manual sync for a working copy, build records, order records and the current bill. It also excludes supplier offers from newly computed evidence pins, with [limits for older pins](#c4), and shows agents the concerns from both sides of a merge.
+The 0.3.0 source retains the local trial's T3 working copies, manual sync, build and order records and current bill. It also retains the [change to supplier offers in evidence pins](#c4) and the agent brief for both sides of a merge.
 
 ## The central decision
 
@@ -46,16 +47,19 @@ The app, the T3 bridge and the agent tools all use the `etrad` command handlers.
 
 ### Trust on a personal computer
 
-**Current protection is advisory.** The service cannot tell the owner from another program under the same user account. Such a program can open the store, change the bridge registry or act as the owner. A prompt, process name or separate folder cannot change this.
+**The service reports advisory access.** An unrestricted process under the owner account can open the store, change the registry or issue decisions. In 0.3.0, the operating system restricts specific managed processes. A separate working directory alone gives no such protection.
 
 | Mechanism | What it limits | What it leaves open |
 | --- | --- | --- |
 | Agent grant (0.2.0) | Operations sent through that grant | Any shell that can reach `etrad` or the store |
 | Worker VM (0.2.0) | One command in the guest | The session that started the command |
 | T3 working copies (local trial) | Misplaced writes by managed turns and T3 terminals | The server, external editors, other server tools and the user account |
+| [Managed T3 launcher](../../integrations/t3/isolation/etra-isolate) (0.3.0) | The macOS sandbox applies to the managed Codex process, terminal and their descendants. It limits writes to the assigned copy and private state. A read-only provider cannot edit the copy. | T3 server, bridge, owner commands, configured model service, allowed tool installations and any separate editor or shell |
 | Separate service identity and owner channel (proposed) | Direct access to trusted state and owner actions | False input data and physical effects outside ETRA |
 
-The original design requires protected use to separate the actual worker from trusted state and the owner channel. No configuration has qualified. An early isolation experiment on disposable copies showed that a restricted guest can do useful native work. It also showed that an outer agent with a host shell can bypass the guest. Protected claims stay blocked until the same worker setup passes both daily work and denied access. [V19](verification.md#v19) and [V30](acceptance.md#v30) define that test.
+The launcher checks the assigned directory identity, sets private homes and removes inherited owner settings. The terminal has no network grant. The provider can contact the configured local Responses port. This service can read project context. Keep it trusted and check its own forwarding and logging policy.
+
+The original design requires separation of the actual worker from trusted state and the owner channel. An early experiment showed that a restricted guest can do useful work. It also showed that an outer agent with a host shell can bypass that guest. Full protected use stays open under [V19](verification.md#v19) and [V30](acceptance.md#v30).
 
 ## One change through the system
 
@@ -84,11 +88,11 @@ The steps exist as separate operations. [Verification](verification.md) and [acc
 
 **Implemented.** In 0.2.0, the app shows intent, proposals, engineering results, evidence, agents and history. The owner can revise a goal, choose a save, leave a concern open, pause and undo. Every decision records a reason and the expected prior revision. See [owner decisions](../../service/docs/decisions.md).
 
-**T3 local trial.** A server patch and a bridge give each conversation its own folder and save its files after each turn. The trial does not brief a conversation automatically or show an ETRA review inside T3. It does not change where the T3 editor or preview opens files. T3 rewind is disabled for managed projects. The outcome in [V28](acceptance.md#v28) therefore remains partial.
+**0.3.0.** The [Mac review](../../mac/README.md#review-a-save) adds search, imported revisions, dependency paths, impact and gaps. The [workshop views](../../mac/README.md#workshop) show bills, stock, orders and serial histories. Managed T3 supplies a brief and save notices. The earlier local trial lacked automatic context and left the editor and preview outside routing. The managed installation now limits access to those paths. It does not provide turn undo. [V28](acceptance.md#v28) remains partial.
 
 **Why.** The owner already works in T3, so a second daily workspace would add effort. Decisions still need a path that survives a T3 failure. Engineering rules stay in `etrad` so that a T3 update cannot redefine a valid result. A view that only agents can operate was rejected.
 
-**Limits.** The app has no screens for bills, stock, orders, builds or the library. Grouped review of routine changes is proposed. The app does not embed in T3. A pause stops new authority but cannot confirm that a process stopped.
+**Limits.** Workshop review does not place orders or verify an installation. Grouped review of routine changes is proposed. The app does not embed in T3. A pause stops new authority but cannot confirm that a process stopped.
 
 **Reconsider when** the owner misses a consequential change, must repeat known context or cannot finish a decision without a command prompt. Add another host after the T3 workflow proves useful.
 
@@ -135,7 +139,7 @@ Consider chunked storage only if large CAD saves need it. Keep Git as the backen
 
 ### Two separate histories
 
-`etra` and `etrad` do not share or synchronize data. The Git CLI keeps its records, commands and releases. The service can [read selected legacy records](../../service/docs/native.md#inventory-boundary) as evidence. It does not turn an old reviewer label, configuration or release into a current approval. An automatic converter was not chosen because it could create false authority. Reopen this if the staged adoption for [MIG-02](requirements.md#mig-02) needs a richer import with a verified return path.
+`etra` and `etrad` do not synchronize their histories. The Git CLI keeps its records, commands and releases. The service can [read selected legacy records](../../service/docs/native.md#inventory-boundary) as evidence. It does not turn an old reviewer label, configuration or release into a current approval. Automatic conversion could create false authority.
 
 <a id="c3"></a>
 ## C3. Workspaces and native tools
@@ -148,21 +152,27 @@ Consider chunked storage only if large CAD saves need it. Keep Git as the backen
 
 ETRA tracks three separate facts. Availability says whether the bytes exist. Interpretation says whether a reader understands them. Correspondence says whether an export came from the selected source. A clean fit check on an old board export cannot support the current board.
 
-**T3 local trial.** The [bridge](../../integrations/t3/bridge/README.md) gives each bound conversation its own working copy before a turn or terminal starts. A new independent conversation starts from the checkpoint that the owner pinned with `bind`. The owner must bind again to change it, and existing conversations keep their files. A child starts from its parent's present files after ETRA saves them. T3 captures files after a turn. ETRA can restore a missing folder from its last save. It refuses a substituted folder or a structurally damaged registry. Work should stop instead of moving to the original project. The patched server stops if its settings are incomplete, or if its project list and the registry disagree about a project.
+**T3 writers.** The [bridge](../../integrations/t3/bridge/README.md) gives each bound conversation its own working copy before a turn or terminal starts. A new independent conversation starts from the checkpoint that the owner pinned with `bind`. The owner must bind again to change it. Existing conversations keep their files. A child starts from its parent's present files after ETRA saves them. T3 captures files when a turn ends or stops. The bridge can restore a missing folder from its last save. It refuses a substituted folder or a structurally damaged registry.
 
-A hook or custom layout alone was rejected because T3 can restore a different folder after a failure. The trial therefore uses a small patch where T3 selects a folder. It targets one pinned T3 version. Managed turns support the Codex driver only, and managed terminals need macOS. Tests used a scripted provider, so live enforcement remains unverified. The [server trial](../../integrations/t3/README.md) kept the T3 database in memory. It did not prove that T3 can restart and resume its work. T3 rewind, managed Git worktrees and setup scripts are disabled for these projects.
+A hook alone cannot determine which folder T3 will restore. The [0.3.0 setup](../../integrations/t3/setup/README.md) patches a pinned server, registers an empty placeholder and checks the project against the registry and a separate required-project list. A persistent guard in T3 helps detect lost settings at restart. Managed turns use Codex on macOS. Rewind, managed Git worktrees and project setup scripts are disabled. The [earlier trial](acceptance.md#earlier-trial) used an in-memory T3 database. The [new trials](verification.md#prerelease) exercise a database on disk.
+
+**Migration in 0.3.0.** The [owner tool](../../migration/README.md) records the reviewed inventory, selection and destinations. Permission to copy allows a draft and test restore. A separate transfer decision rechecks them and records authority for that selection in the session. It changes no OS permissions or T3 binding. Rollback captures and exports later work from the migration writer before detachment. It leaves the original intact. Other writers need separate recovery.
+
+The [register reader](../../service/docs/native.md#inventory-boundary) retains historical revisions. When present, `selected_inputs` gives direct references without variant filters or board substitutions. Check the original configuration before treating a linked alternative as selected. Imported reviews grant no local approval.
+
+**Native jobs in 0.3.0.** A [worker helper](../../qualification/native/README.md) stages declared inputs for one explicit program. It retains a run record, logs and named outputs. The worker supplies isolation. A zero exit cannot establish convergence, actual input coverage or physical performance. The owner must assess the run before binding an estimate into a model.
 
 **Proposed.** New conversations start from the shared working baseline without a manual pin. ETRA observes saves as they happen. It can bring shared work back to a person's folder only when that folder is clean and no editor holds unsaved changes. If either fact is unknown, the update waits. The means of observation and the test for unsaved edits are not chosen.
 
 **Limits.**
 
-- T3 can still write to the original if all three ETRA settings are absent. It can also do so if both the project list and the registry omit the project. ETRA does not detect either case. The [lost configuration guide](../../integrations/t3/bridge/README.md#lost-configuration) and [V30](acceptance.md#v30) describe this gap.
+- The [earlier loss of settings](acceptance.md#v30) could route work to the original. The managed setup keeps the original out of T3. No bridge can recognize a previous binding if every record disappears. Follow [lost configuration recovery](../../integrations/t3/bridge/README.md#lost-configuration).
 - A capture cannot recover an intermediate save that an editor already replaced.
 - Two matching reads cannot prove that a tool finished a group of files.
 - ETRA omits links, Git control data, some caches and names that look sensitive.
 - There is no background recorder or hosted CAD connection. Linked CAD versions are unverified declarations.
 - A firmware image digest cannot show which image a device runs.
-- One-request migration with staged review and rollback is proposed. Current adoption is a manual copy. In the proposal, consent to copy does not transfer authority. The owner must accept that transfer separately, after a test restore matches the source.
+- Migration copies selected working bytes. Git history, excluded paths and unsaved buffers require separate preservation. A session receipt cannot authenticate the owner.
 
 **Reconsider when** a required fact or save boundary cannot be recovered from files. Add a tool plug-in only for that gap. If the T3 patch costs too much to maintain, first seek an equivalent host interface that fails closed. A mounted filesystem might reduce copies but would still need a reliable writer identity.
 
@@ -201,6 +211,8 @@ Coupled physics must run as one solver job with stated steps, tolerances and con
 
 **Bills.** A saved bill reproduces the plan at one checkpoint. The local trial adds a [current bill](../../service/docs/library.md#current-bill) that combines the same demand with counted stock, holds and recorded orders. It does not rewrite the saved bill or buy anything.
 
+**Combined bill in 0.3.0.** The owner supplies [demand from one checkpoint per selected project](../../service/docs/library.md#combined-bill). The stock store adds fitted demand across the selected jobs, credits free stock once and rounds the uncovered quantity to packs. Holds and pending orders apply only to their own project and job. Conflicting item identities or offers can prevent a purchase estimate. The stock store cannot verify the supplied demand against another store. The owner must check the selection and omitted orders.
+
 **Prices and evidence.** Newly computed design pins and model bases exclude supplier offers. A price change alone leaves evidence with these pins applicable, as [V32](acceptance.md#v32) requires. Two cases still depend on the price.
 
 - A pin from 0.2.0 that included an offer needs an exact match. It becomes stale if the price changes. This [test](../../service/tests/engineering.rs) is `a_legacy_design_pin_including_an_offer_requires_an_exact_match`. [Convert old pins](../../service/docs/engineering.md#convert-legacy-pins-and-model-bases) before you change an offer.
@@ -228,6 +240,8 @@ The first report can arrive before its cause or raw data is known. Keep the obse
 ### Build record
 
 The [build record](../../service/docs/manufacturing.md) is in the local trial. It pins serial numbers to a saved plan. It records installed, substituted, empty, unlisted and unobserved positions with a source and time. A later record leaves the earlier one intact. ETRA leaves related trials unresolved after a relevant difference or later rework. A dependency path alone does not order a retest.
+
+In 0.3.0, the owner can list batches and inspect a specific record version against the retained plan. Restoring the planned part later cannot establish what was present at the time of a trial.
 
 The ledger does not change the design or the installation entries that bind a trial in `etra.json`. It is also separate from inventory. An installation does not consume stock, and a delivery does not prove installation. One automatic transaction was not chosen because the two facts can have different sources, times and errors. The consequence is that the owner records stock use separately.
 
@@ -262,7 +276,7 @@ The service already stores revisions, scopes and links. These triggers and escal
 
 **Shared stock.** One personal store acts as the stock authority. A reservation holds all its lines or none. After a restore, stock writes stop until the owner retires the former writer and recovers the authority.
 
-**Recovery order.** Recovery opens some writes before the holders are reconciled. The owner can then record a count, settle a hold, or record a refund on a known order. New reservations and orders wait until the receipts of every holder are supplied. A reservation also needs a count of its lot from after the recovery. It does not check whether restored orders are confirmed. [V34](acceptance.md#v34) proposes the stricter rule that an unchecked restored order also blocks a reservation. That rule is not implemented.
+**Recovery order.** Recovery opens some writes before the holders are reconciled. The owner can then record a count, settle a hold or record a refund on a known order. New reservations and orders wait until the receipts of every holder are supplied. A reservation also needs a count of its lot from after recovery. The earlier trial did not check restored orders at reservation. In 0.3.0, a restored pending order that still needs confirmation blocks a reservation for that lot, even when the order belongs to a different project. See [V34](acceptance.md#v34).
 
 **Orders.** The local trial adds [orders, partial receipts, refunds and corrections](../../service/docs/library.md#orders-and-receipts). A delivery notice is not stock, and its units stay pending. Confirmed units enter the balance once. If a later count already includes them, ETRA does not add them again.
 
@@ -295,6 +309,8 @@ Before a paid call, the host reserves the maximum declared cost. A lost reply le
 
 The local trial shows a new agent the concerns from both inputs of a merge. Text outside its permitted scope stays withheld.
 
+**Automatic context in 0.3.0.** A normal managed T3 turn gets a [brief](../../service/docs/brief.md) from the current save and the conversation's comparison base. The bridge uses a bounded part of the prompt to focus the query. A child inherits the comparison base. The service ranks matches and distinguishes the owner's goal and intent from quoted project text. It follows changes through old and new recorded links. The result can omit work and miss unrecorded dependencies. Check the cited files and gaps before relying on it.
+
 **Proposed response to change.** An established effect can withdraw the authority that depends on it. A suspected link first prompts a check of whether the work still applies. Suspicion alone does not cancel work. Unaffected results stay usable.
 
 **Alternatives.** A permanent lead agent was deferred. It can catch slow drift but adds coordination and can keep a wrong interpretation. Fully independent selection lets a worker justify its own extra budget. An automatic agent for every issue would create busywork.
@@ -322,12 +338,12 @@ A restored project has a new authority identity. ETRA cannot stop the original f
 | Lost command reply | Repeat the same request with the same ID. |
 | Missing or damaged object | Stop dependent use and restore the actual bytes. |
 | T3 project list and registry disagree | Stop managed work. The patched server does this. Keep the list independent of the registry. |
-| All T3 settings lost, or both records omit the project | Work should stop. Today T3 can write to the original, as [V30](acceptance.md#v30) records. Restore the settings and both records before T3 starts. |
+| T3 settings lost | Stop and restore the matching launch settings, project database, required list and registry. The 0.3.0 installation checks them before work. Losing every binding record can defeat detection. See [V30](acceptance.md#v30). |
 | Unknown external effect | Keep the reservation and check the original action. |
 | Restored stock authority | Stop stock writes until the former writer is retired and the authority is recovered. Then block new reservations and orders until every holder is reconciled. A reservation also needs a current count of its lot. |
-| Restored order not confirmed | Withhold the purchase suggestion for that item. Today this does not block a reservation. [V34](acceptance.md#v34) proposes that it should. |
+| Restored pending order not confirmed | Withhold the affected purchase suggestion. Block new reservations of that lot until the owner checks the order. |
 
-**Limits.** Backups are manual and unencrypted. The registry for T3 needs its own matching backup. The app has no Apple notarization. Power loss, a second computer and an upgrade between `etrad` releases remain untested. A store must not be downgraded in place.
+**Limits.** Backups are manual and unencrypted. The T3 home, migration session and separate stock store each need a matching backup. A restored project needs a fresh binding. The app has no Apple notarization. Full power-loss recovery and a clean-machine upgrade remain open. Never downgrade a store in place. Follow the [update and recovery procedure](../install.md#update-and-recover).
 
 `etrad` has no persistent query index. The large [scale exercise](../scale.md) measures the separate Git CLI and does not qualify the service. An index would be disposable and tied to its exact inputs. It could never decide freshness by itself.
 

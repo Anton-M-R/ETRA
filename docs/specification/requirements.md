@@ -44,7 +44,7 @@ These are the outcomes behind the requirements. Each need has one stable ID.
 
 ## Status and scope
 
-The numbered requirements below are proposals for acceptance of the full product. Each is mandatory within this proposal. They imply neither owner approval nor support in a particular build. The [roadmap](roadmap.md) identifies the next proposed trials.
+The numbered requirements below are proposals for acceptance of the full product. Each is mandatory within this proposal. They imply neither owner approval nor support in a particular build. The [milestone matrix](roadmap.md#milestones) maps the 0.3.0 implementation and its gaps to the cases. A narrower prerelease scope leaves the requirements unchanged.
 
 Each row links to its primary owner need, the lead [architecture component](architecture.md) and each applicable case. The [verification cases and additional trials](verification.md) and [acceptance cases](acceptance.md) describe how to test the requirements. A link gives no test result.
 

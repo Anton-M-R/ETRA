@@ -2,9 +2,9 @@
 
 ETRA should let one owner direct agents in any engineering field without having to remember every dependency. The owner states a goal and sets limits. Agents explore designs, challenge assumptions and check their work in native tools. The aim is for a fresh agent to make a useful contribution within minutes from a short prompt, without the previous conversation.
 
-**Draft for review, 31 December 2026.** The owner requested this consolidation and paused further implementation. Owner review and acceptance of the proposed requirements remain open.
+**Draft for review, 31 December 2026.** The owner requested this consolidation. The 0.3.0 prerelease implements part of the design. Acceptance of the full requirements remains open.
 
-The published [v0.2.0](../../README.md) prerelease is for testing on copies. The [local trial](../../README.md#unreleased-local-trial) at `83def41` is separate. See [verification status](verification.md#status) for the limits of the evidence.
+Start with the [0.3.0 milestone matrix](roadmap.md#milestones) and [recorded runs](verification.md#prerelease). Use the [owner walkthrough](../testing.md#disposable-project) on a disposable copy. The published [v0.2.0](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0) prerelease and the [earlier trial](acceptance.md#earlier-trial) at `83def41` have their own results. Do not apply those results to a newer build.
 
 | Document | What to look for |
 | --- | --- |
@@ -12,13 +12,13 @@ The published [v0.2.0](../../README.md) prerelease is for testing on copies. The
 | [Architecture](architecture.md) | Design decisions, implemented features and proposals |
 | [Verification](verification.md) | Test conditions, evidence and gaps in the original cases and added trials |
 | [Acceptance](acceptance.md) | Cases for daily T3 work, migration, design, builds and stock |
-| [Roadmap](roadmap.md) | Open decisions, the proposed next milestone and release criteria |
+| [Roadmap](roadmap.md) | Prerelease milestones, remaining gaps, the next owner trial and release criteria |
 
 ## What the owner should experience
 
-Open an ordinary T3 project and start or resume a conversation. ETRA should keep its engineering history by default, even when agents edit files directly. A separate app should support review, decisions and recovery without T3 or an agent.
+The target is to open an ordinary T3 project and start or resume a conversation. ETRA should keep its engineering history by default, even when agents edit files directly. The 0.3.0 trial uses a [separate managed installation](../../integrations/t3/setup/README.md). The [Mac app](../../mac/README.md) supports review, decisions and recovery without T3 or an agent.
 
-In the [proposed migration workflow](acceptance.md#v31), one request produces a plan. The owner decides whether the agent may copy the selected files to the proposed destination. Only after a verified restore does the owner decide whether to transfer authority to ETRA. Refusing either step leaves the original project authoritative.
+In [V31](acceptance.md#v31), one request should produce a migration plan. The [owner tool](../../migration/README.md) lets the owner approve a specific copy. Only after a verified restore can the owner choose to transfer authority to ETRA. Refusing either step leaves the original project authoritative.
 
 For each subsystem, agents should establish what it must do, how well it must work and what limits apply. They should start a provisional bill of materials with the first design choices and justify each part as the design matures. The owner should rarely need to repeat a fact or review a routine draft.
 

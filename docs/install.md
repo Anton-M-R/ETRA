@@ -1,25 +1,27 @@
 # Install or update ETRA
 
-ETRA 0.2.0 ships two standalone Rust executables, optional Python standard-library scripts and a macOS owner app:
+For the 0.3.0 prerelease, start with the [source build](../README.md#build-from-source) or a [verified archive](#download-and-verify) for the exact revision under test. Use a disposable project. Keep the release directory intact if you want to use T3 or migration.
 
 - `etra` is the compatibility CLI for `.engtrace/` Git registers and offline HTML reports. Put Git on `PATH` for history checks, releases and verification.
 - `etrad` is the local service for draft history, owner decisions, engineering checks and agent coordination.
 - `ETRA.app` (macOS archives only) bundles `etrad` for local owner review on macOS 14.0 or later.
-- `agents/` and `qualification/` use Python 3.11 or later with only the standard library. Standalone `worker/etra_worker.py` requires Python 3.9 or later with only the standard library (Python 3.11 or later covers all included tools, examples and archive checks). The Rust executables (`etra` and `etrad`) and the offline HTML report need no Python installation. The [first project](first-project.md) uses a C compiler and a POSIX shell. The optional [reader example](../README.md#try-a-complete-project) uses Python 3.11 or later. Running isolated VMs with `worker/etra_worker.py` additionally requires Apple Silicon macOS and Lima 2.x.
+- The Rust executables and offline HTML report need no Python. Use Python 3.11 or later for [migration](../migration/README.md), the agent host, examples and qualification. The [first project](first-project.md) uses a C compiler and a POSIX shell. The optional [Linux VM worker](../worker/README.md) needs Apple silicon, macOS and Lima 2.x.
+- [Managed T3](#managed-t3-on-macos) needs its own installation. The server, Codex CLI, model server and model weights are separate dependencies.
 
 ## Versions
 
 | Version | Status |
 | --- | --- |
 | 0.1.0 | Earlier CLI-only prerelease (`etra` only). |
-| 0.2.0 | Current prerelease for testing (`etra`, `etrad`, `agents/`, `worker/`, `qualification/` and macOS `ETRA.app`). |
+| 0.2.0 | Published prerelease with the Git CLI, local service, agent and VM tools, rehearsal and Mac app. |
+| 0.3.0 | Prerelease covered by this source. Adds assisted migration, managed T3, project briefs, native jobs and workshop and build review. See the [milestone evidence](specification/roadmap.md#milestones). |
 | 1.0.0 | Reserved until the project owner has validated ETRA. |
 
 Open a prerelease by its exact tag, such as [v0.2.0](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0). Use the tagged link in scripts too, because GitHub's `releases/latest` link skips prereleases and versions before 1.0.0 are never marked `latest`. The [release list](https://github.com/Anton-M-R/ETRA/releases) marks each prerelease.
 
 ## Choose a binary
 
-Each archive is named `etra-VERSION-SUFFIX.tar.gz`, for example `etra-0.2.0-Darwin-arm64.tar.gz`. The suffix uses the output of `uname -s` and `uname -m`. Use a native shell on Apple Silicon.
+Each archive is named `etra-VERSION-SUFFIX.tar.gz`. The suffix uses the output of `uname -s` and `uname -m`. Use a native shell on Apple silicon. The table lists the packaging targets. Check the release for available builds.
 
 | Suffix | Build and test system | Included binaries | Requirements |
 | --- | --- | --- | --- |
@@ -32,10 +34,10 @@ The app requirement is its build target. We have not run ETRA on macOS versions 
 
 ## Download and verify
 
-Choose a prerelease tag that lists the matching archive and `SHA256SUMS`. These commands use `curl`, `tar` and either `sha256sum` or `shasum`. They work in a new directory. Check for successful version lines from both executables before proceeding. The example uses the `v0.2.0` prerelease.
+Choose a prerelease that lists the matching archive and `SHA256SUMS`. Use `0.3.0` for the [disposable project walkthrough](testing.md#disposable-project) only if both files are listed for that version. Otherwise [build this source](../README.md#build-from-source). For the earlier published binaries, set `version=0.2.0`. These commands use `curl`, `tar` and either `sha256sum` or `shasum`. Stop on any failure.
 
 ```sh
-version=0.2.0
+version=0.3.0
 name="etra-$version-$(uname -s)-$(uname -m)"
 url="https://github.com/Anton-M-R/ETRA/releases/download/v$version"
 work=$(mktemp -d)
@@ -55,46 +57,47 @@ work=$(mktemp -d)
 )
 ```
 
-The digest checks file integrity against the release. It cannot authenticate the publisher if the release itself changes. Compare the build commit from `etra --version` with the second line of `BUILD.txt` and the commit of the tag. The archive includes compiler details, matching source for both packages (`src/` and `service/`), `agents/`, `worker/`, `mac/`, `qualification/`, examples, tests, [license](../LICENSE) and separate third-party notices under `THIRD_PARTY/`.
+Check the version lines from both executables. Compare the build commit from `etra --version` with the second line of `BUILD.txt` and the commit of the tag. The digest checks file integrity against the release. It cannot authenticate the publisher if the release itself changes. The archive includes the matching source, examples, tests, [license](../LICENSE) and third-party notices. For 0.3.0, check that `migration/`, `integrations/t3/` and `qualification/native/` are present.
 
-With Python 3.11 or later, you can run the portable synthetic owner rehearsal directly from the unpacked archive before installing:
+With Python 3.11 or later, run the portable owner rehearsal from the unpacked archive. Expect five synthetic cases and `OK`.
 
 ```sh
-python3 "$work/$name/qualification/journey.py" --full
+ETRAD_BIN="$work/$name/etrad" python3 "$work/$name/qualification/journey.py" --full
 ```
 
 ## Use the same binaries in several repositories
 
-Install in a versioned directory you control. Keep the older version until the update passes your project checks.
+Keep the full verified tree in a fresh versioned directory. These commands continue in the download shell and refuse to reuse an installation. Keep the previous version until the update passes your project checks.
 
 ```sh
-bin="$HOME/.local/opt/etra/$version/bin"
-mkdir -p "$bin"
-install -m 755 "$work/$name/etra" "$bin/etra"
-install -m 755 "$work/$name/etrad" "$bin/etrad"
-export PATH="$bin:$PATH"
+export ETRA_ROOT="$HOME/.local/opt/etra/$version"
+mkdir -p "$(dirname "$ETRA_ROOT")" &&
+mkdir "$ETRA_ROOT" &&
+cp -R "$work/$name/." "$ETRA_ROOT/" &&
+export PATH="$ETRA_ROOT:$PATH" &&
+export ETRAD_BIN="$ETRA_ROOT/etrad"
 command -v etra etrad
 etra --version
 etrad --version
 etra schema need
 ```
 
-On macOS, you can also copy `"$work/$name/ETRA.app"` to a local applications directory (for example `~/Applications/ETRA.app`).
+On macOS, use `open "$ETRA_ROOT/ETRA.app"`. Check the [sample](../README.md#start-on-a-mac) before importing files.
 
-This sets `PATH` for the current shell. Set the same directory in your agent environment or use absolute paths (`ETRA_BIN` / `ETRAD_BIN`). Run `etra --root PATH check` in each adopted project. Use `cd "$work/$name"` to try the included examples before you remove the download directory.
+This sets `PATH` for the current shell. Use `cd "$ETRA_ROOT"` for examples. In each existing Git register, run `etra --root PATH check` with the repository path. Keep the service, store and owner environment outside any agent shell.
 
 The [archive build guide](distribution.md) explains the packaging and installation tests.
 
 ## Install from source
 
-For a temporary build, follow the [source instructions](../README.md#build-from-source). To install both executables from a reviewed checkout (or extracted source archive), run:
+For the app, migration and T3, use the [source instructions](../README.md#build-from-source) and keep the source directory in place. Cargo alone installs only the executables. To install those from a reviewed checkout or extracted archive, run the following commands.
 
 ```sh
 cargo install --locked --path .
 cargo install --locked --path service
 ```
 
-Put Cargo's bin directory on your `PATH`. On macOS, you can build `ETRA.app` from the same checkout or extracted archive against an absolute `etrad` binary path:
+Put Cargo's bin directory on your `PATH`. On macOS, build `ETRA.app` from the same checkout or extracted archive with the absolute path of the matching `etrad`.
 
 ```sh
 bash mac/build.sh ./build-app "$(command -v etrad)"
@@ -114,13 +117,25 @@ etrad --version
 
 The build supplies the commit label for `etra --version`. It cannot authenticate the source. A plain Cargo build without `ETRA_BUILD_COMMIT` reports `unrecorded`. You can remove the temporary build directory after the install. If Cargo skips an installation you expect to replace, check the installed path with `command -v etra etrad`. Use `--force` only if you intend to replace those executables.
 
+## Managed T3 on macOS
+
+Use the [setup guide](../integrations/t3/setup/README.md) for the pinned T3 version and prerequisites. Use Python 3.11 or later, Git, Node, pnpm, the standalone Codex CLI and macOS with `sandbox-exec`. For `--model`, also supply `llama-server` and a compatible local GGUF. For `--responses-port`, start your trusted local Responses service first and give its model alias with `--model-name`. The model endpoint receives project data.
+
+Run the [disposable project walkthrough](testing.md#disposable-project) from the 0.3.0 root to create a checkpoint, install a private T3 home, bind that checkpoint, start the web client and check a saved edit. Keep the binding, pairing URL and migration session private. An existing T3 desktop installation does not load this integration automatically.
+
 ## Update and recover
+
+Stop writers. Check their last receipts. Use [service backup and verification](../service/docs/recovery.md) for each project and the stock store. Back up the migration session and the stopped managed T3 home separately, including the registry, settings and writer folders. Retain the matching binaries. A service backup alone cannot restore those external files.
+
+Restore into a new folder for the upgrade trial. Compare an old checkpoint byte for byte and check decisions, open observations, unit history and pending orders where present. A service restore disconnects writers and grants. Use a fresh T3 installation and bind a new project to the restored checkpoint. Keep the trial separate from the active stock authority. Follow [stock recovery](../service/docs/library.md#shared-stock) before resuming stock writes. Do not run two authorities.
+
+Check the [bridge upgrade rules](../integrations/t3/bridge/README.md#set-up) if you used the earlier T3 trial. An old bridge cannot read an upgraded registry. If a rollback is necessary, retain the newer files and receipts separately. Restore the earlier backup with the matching build. Do not open a newer store with an older service.
 
 Choose the new version and repeat the download and installation. Pin the tool version in integration jobs. Test an update in a fresh clone with full history. Run `etra check`, `etra check --config ID@REV` and `etra verify NAME` for existing releases. Review new findings before changing your integration job.
 
 The CLI leaves old commits untouched. See [release formats and recovery](integration.md#freeze-and-recover) for compatibility, old evidence conflicts, directory moves and missing Git history. Do not edit a saved record to make an old release pass.
 
-To revert the installation, use the previous executable and its matching checkout. Newer records may require a newer reader. Do not open an `etrad` project with an earlier build. Restore a backup from that build into a new folder instead. To uninstall, remove the version's executables, `ETRA.app` if copied, and its `PATH` entry. Keep `.engtrace/` with the design. Manage [local activity](activity.md) and `etrad` project folders separately.
+To uninstall, first check that no binding depends on the installation. Remove its executables, app and `PATH` entry. Keep `.engtrace/` with the design. Manage [local activity](activity.md), T3 data and `etrad` project folders separately.
 
 ## Move from engtrace
 

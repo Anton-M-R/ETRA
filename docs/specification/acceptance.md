@@ -5,10 +5,13 @@ Each case states what to try and what must happen. Read the
 Use only authorized, disposable copies. No case authorizes a migration,
 purchase, build or release.
 
-## Evidence from 31 December 2026
+For 0.3.0, use the [milestone matrix](roadmap.md#milestones) and [record of runs](verification.md#prerelease). Links to tests below point to the source in this tree. Use the named earlier revision to reproduce a historical test.
+
+<a id="earlier-trial"></a>
+## Earlier trial on 31 December 2026
 
 The coordinating agent reported these results for the local working tree at
-`83def41`. No raw logs remain. The [published v0.2.0](../../README.md#unreleased-local-trial) lacks
+`83def41`. No raw logs remain. The [published v0.2.0](../../README.md#install) lacks
 the T3 integration, serial build records, current bill and order tracking.
 The trial changed no live project, stock balance or order. It produced no release.
 
@@ -53,9 +56,18 @@ checks refusal only.
 [`mac_owner_flow_uses_the_bundled_service`](../../service/tests/mac.rs)
 exercises [comparison, decisions and recovery](../../mac/Tests/OwnerFlow.swift) separately.
 
-**Gap.** No desktop trial joins these paths. Existing conversations, all three
-layouts, editor and preview routing, and automatic handoff to a live agent
-remain unverified. Managed turns currently require the Codex driver.
+**0.3.0.** The [managed setup](../../integrations/t3/setup/README.md) creates a separate project.
+The [server journey](../../integrations/t3/trial/ETRAJourney.test.ts) checks that the editor
+and preview cannot use the original. The [live trial](../../integrations/t3/live/T3.md)
+checks that the Codex turn receives a brief and can edit its assigned copy.
+
+The [web client trial](verification.md#prerelease) also exercised pairing and
+a first save. Relative media previews with a conversation ID use the writer.
+The [dedicated server](../../integrations/t3/README.md#write-limits) refuses
+the file editor and draft previews without a reliable writer identity.
+
+**Gap.** No desktop trial joins the owner's existing conversations,
+all three layouts, undo and independent review. Managed turns require Codex.
 
 <a id="v29"></a>
 ## V29. Resume one writer while another works
@@ -77,8 +89,8 @@ the last checkpoint. Repeat after changing providers.
 A terminal must refuse to replace a lost folder while a turn is still open.
 An interruption without edits must leave the previous checkpoint unchanged.
 
-**Evidence.** The [T3 journey](../../integrations/t3/trial/ETRAJourney.test.ts)
-uses in-memory SQLite for T3 (`SqlitePersistence.layerMemory`). It checks
+**Evidence.** At `83def41`, the [T3 journey](../../integrations/t3/trial/ETRAJourney.test.ts)
+used in-memory SQLite for T3 (`SqlitePersistence.layerMemory`). It checked
 overlapping turns, folder recovery and a late write to a moved folder
 within one server process. The [bridge](../../integrations/t3/bridge/etra-t3)
 has [tests](../../integrations/t3/bridge/test_etra_t3.py) named
@@ -87,16 +99,20 @@ has [tests](../../integrations/t3/bridge/test_etra_t3.py) named
 `test_lost_folder_returns_the_last_saved_bytes` and
 `test_interrupted_turn_without_edits_leaves_the_checkpoint_complete`.
 
-**Gap.** Neither the journey nor the bridge tests demonstrate a T3 server
-restart or reload of a saved conversation from disk. A simulated late write
-does not cover a real editor saving to a reused path. A lost copy cannot
-return edits never captured.
+**0.3.0.** The scripted journey now reopens an on-disk database. The
+[live Codex test](../../integrations/t3/live/ETRALive.test.ts) closes the server
+services, moves the writer, reloads the same conversation and checks the
+restored bytes after both turns. See [the recorded result](verification.md#prerelease).
+
+**Gap.** Restarting services inside a test process does not test a desktop
+crash, a provider change or a real editor saving to a reused path. A lost
+copy cannot return edits never captured.
 
 <a id="v30"></a>
 ## V30. Stop unsafe writes and report failed saves
 
-**Status.** Partial. Protected use is Blocked under the
-[shared owner account](verification.md#v19).
+**Status.** Partial. Full protected use remains [Blocked](verification.md#v19)
+where a worker also has an unrestricted owner shell.
 [T3-03](requirements.md#t3-03) and [T3-04](requirements.md#t3-04)
 
 Keep the managed project on the host's independent list. Remove the registry,
@@ -120,14 +136,20 @@ include `restricts writes by the ETRA terminal to its real writer directory on m
 `warns the conversation when ETRA cannot save a completed turn` and
 `shows the ETRA recovery exclusions in the completed turn`.
 
-The macOS PTY blocked the outside write. The Codex check inspected only
-the requested policy. A failed capture produced a warning and no checkpoint.
+In the earlier trial the macOS PTY blocked the outside write. The Codex
+check inspected only the requested policy. A failed capture produced a
+warning and no checkpoint. Loss of all settings or both project records
+could return work to the original folder.
 
-**Gap.** Live provider enforcement and complete recovery instructions remain
-unverified. Other server tools, external editors and shells with owner access
-can bypass these limits.
-If [all settings disappear or both records omit the project](../../integrations/t3/bridge/README.md#lost-configuration),
-T3 can write to the original.
+**0.3.0.** The [isolation tests](../../integrations/t3/isolation/test_isolation.py)
+exercise OS restrictions on managed processes. The [server journey](../../integrations/t3/trial/ETRAJourney.test.ts)
+checks loss of settings against a persistent project guard. The
+[bridge tests](../../integrations/t3/bridge/test_etra_t3.py) check the last
+receipt after a failed save and recovery of surviving work.
+
+**Gap.** External editors, trusted server operations and unrestricted owner
+shells remain outside the sandbox. If [every binding record disappears](../../integrations/t3/bridge/README.md#lost-configuration),
+the bridge cannot identify a former binding.
 
 <a id="v31"></a>
 ## V31. Ask one agent to migrate a mixed project
@@ -162,8 +184,13 @@ checks reimport conflicts.
 checks the binding. [`OwnerFlow.main`](../../mac/Tests/OwnerFlow.swift)
 checks independent copies and recovery.
 
-**Gap.** No single-agent trial covers both owner decisions, refusal after a
-successful restore, handoff and rollback.
+**0.3.0.** The [migration tests](../../migration/tests/test_migration.py) exercise
+both decisions, refusal after a successful restore, changed files, a failed
+restore, reimport conflicts and later edits through rollback. The
+[agent instructions](../../migration/AGENT.md) keep both approvals with the owner.
+
+**Gap.** The command tests do not demonstrate the complete one-request
+handoff to a fresh agent. Rollback exports only the migration writer.
 
 <a id="v32"></a>
 ## V32. Identify which serial numbers need review after rework
@@ -204,14 +231,18 @@ shows that a price change makes the trial stale and leaves the timing check
 unresolved. [Verify and convert legacy pins](../../service/docs/engineering.md#convert-legacy-pins-and-model-bases)
 before changing the offer.
 
-**Gap.** The tests do not check the part, source, time and lot at all 105
-positions or repeat the price change on the reworked batch. The records
-cannot prove what was physically fitted or qualify a substitute.
+**0.3.0.** The five-board test now compares all 105 positions, including
+source, time and lot. It checks earlier record versions after rework and
+changes the price. The subtotal changes. The checks, trial assessments
+and reworked batch stay the same.
+
+**Gap.** The synthetic records cannot prove what was physically fitted or
+qualify a substitute.
 
 <a id="v33"></a>
 ## V33. Check demand across projects before buying
 
-**Status.** Partial. A combined bill across project stores is Blocked.
+**Status.** Partial. The earlier trial lacked a bill across project stores.
 [MFG-03](requirements.md#mfg-03) and [MFG-04](requirements.md#mfg-04)
 
 Combine fitted demand across jobs and projects before rounding to packs.
@@ -249,10 +280,15 @@ the order identity and the time of the count.
 `an_order_covers_only_its_own_job_and_project` and
 `a_different_identity_stays_unresolved_and_adds_no_stock`.
 
-**Gap.** Projects share stock. The service calculates each project's bill separately.
-The recount test uses a later count. A count at the exact time of a notice
-remains unverified.
-The owner must check for omitted or misassigned orders before buying.
+**0.3.0.** The [combined bill](../../service/docs/library.md#combined-bill)
+accepts demand from several projects. In `a_combined_bill_rounds_once_and_credits_each_project_job_once`,
+two jobs need five and three units. With zero in stock, two packs of four
+cover both jobs. The test also checks job-specific holds and pending orders.
+`a_count_at_the_time_of_a_notice_leaves_the_purchase_open` checks the exact
+time boundary. It withholds the purchase quantity.
+
+**Gap.** The stock store cannot authenticate another project's demand.
+The owner must check for omitted projects and missing or misassigned orders.
 
 <a id="v34"></a>
 ## V34. Reconcile a short delivery, a refund and a restored order
@@ -284,11 +320,14 @@ have [tests](../../service/tests/orders.rs) named
 checks the holds. The tests show that missing holder receipts block a
 reservation and that an uncertain order blocks a purchase suggestion.
 
-**Gap.** No test attempts a new reservation after reconciliation with the
-recount or order check still pending. The [reservation code](../../service/src/library/stock.rs)
-requires a fresh count and checks holds. It does not require confirmation of
-the restored order. Recovery depends on the owner supplying missing records
-and retiring the old writer. A different source reference can hide a duplicate.
+**0.3.0.** The earlier trial allowed a reservation after a new count while a
+restored order was still unchecked. The [reservation code](../../service/src/library/stock.rs)
+now blocks the affected lot. `a_restored_order_blocks_new_reservations_of_its_lot_until_it_is_checked`
+tests recovery, holder reconciliation, the recount and order confirmation
+separately. An unrelated lot remains available.
+
+**Gap.** Recovery depends on the owner supplying missing records and
+retiring the old writer. A different source reference can hide a duplicate.
 
 <a id="v35"></a>
 ## V35. Follow a design from an idea to a board revision
@@ -324,6 +363,10 @@ and bill estimates in [`estimate_has_ranges_and_separate_currencies`](../../test
 checks the review questions. The service separately checks calculations in
 [`incompatible_scope_duplicate_terms_and_circular_justification_cannot_support_a_sum`](../../service/tests/engineering.rs)
 and assignments in [`claims_reject_duplicates_but_route_alternatives_and_reviews`](../../service/tests/agents.rs).
+
+**0.3.0.** The [reset calculation](../../qualification/native/test_native.py)
+binds a solver estimate into a check. A changed leakage input makes the
+old estimate stale. This covers one calculation in the proposed sequence.
 
 **Gap.** The CLI and service keep separate records. No trial follows the
 whole design through successive bills or repeats it for CAD. Detecting a

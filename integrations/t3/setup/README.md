@@ -31,8 +31,8 @@ start="$PWD/integrations/t3/setup/etra-t3-start"
 The installer downloads [T3 Code v0.1.18](https://github.com/pingdotgg/t3code/tree/54edf6af83e72fefa86c2977afdd762b9075101c)
 and verifies the Git commit. It applies the [ETRA patch](../t3-v0.1.18.patch),
 installs the locked build dependencies and builds the client and server.
-Allow several minutes and free space for the source, dependencies and build
-files. The installer uses a temporary package cache. If you have the Git
+Allow several minutes for the build. On our test Mac the installation used
+3.4 GiB. The temporary package cache used another 4.4 GiB. If you have the Git
 tag locally, `install --source /path/to/repository` clones it into the new
 home. The package download still needs network access.
 
@@ -73,12 +73,14 @@ chat templates.
 
 T3 starts on a separate loopback port and prints a one-time pairing URL.
 Keep this URL private. If Google Chrome is installed in Applications, the
-launcher opens it with a separate browser profile. In **Pairing token**, paste
-only the text after `#token=` and select **Continue**. You can also add
-`--no-browser` and open the full URL in a private browser window.
+launcher opens it with a separate browser profile. If T3 asks for a
+**Pairing token**, paste only the text after `#token=` and select **Continue**.
+You can also add `--no-browser` and open the full URL in a private window.
 
 Open a new conversation in **ETRA**. Use **Project folder** and Codex.
-Check the model name before sending. Wait for the save notice before you stop.
+Check the model name before sending. The composer can show **Full access**.
+The [macOS isolation launcher](../isolation/README.md) still limits the worker.
+Wait for the save notice before you stop.
 Press Control-C in the launch terminal to stop T3 and the model it started.
 Closing the browser window alone leaves the server running.
 

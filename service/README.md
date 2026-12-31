@@ -4,7 +4,7 @@
 
 `etrad` does not change the `.engtrace/` records of the separate `etra` CLI. It can [copy and inspect them](docs/native.md#inventory-boundary), but it grants no approval from them. [Compare the two tools](../README.md#compatibility-and-upgrades).
 
-Keep the project store, each source and each working copy in separate directories on a local disk. Stop all writers before a capture. The `capture` command reads **every file** in the tree, including hidden files. It has no ignore list or secret filter. For an existing project, use the [selective copy](docs/native.md) instead. It lets you name the files to retain.
+Keep the project store, each source and each working copy in separate directories on a local disk. Finish saving files in a copy before capturing it. The `capture` command reads **every file** in the tree, including hidden files. It has no ignore list or secret filter. For an existing project, use the [selective copy](docs/native.md) or [staged migration](../migration/README.md). Review the files for secrets first.
 
 ## Operations
 
@@ -13,6 +13,7 @@ Keep the project store, each source and each working copy in separate directorie
 | Save, branch, inspect and restore drafts | `create` and `open`, described below |
 | Goals, choices, observations, checks and local releases | [Owner decisions](docs/decisions.md) |
 | Working copies of existing files | [Native files](docs/native.md) |
+| Relevant context, conflicting revisions and impact | [Project brief](docs/brief.md) |
 | Limits and quantities declared in `etra.json` | [Engineering checks](docs/engineering.md) |
 | Comparison of a claim with raw observations | [Controlled evidence](docs/evidence.md) |
 | Reusable project knowledge and stock | [Libraries](docs/library.md) |
@@ -21,13 +22,22 @@ Keep the project store, each source and each working copy in separate directorie
 
 All rows except the first use `etrad api STORE`. It takes one JSON object on stdin and prints one JSON object. This command requires owner access.
 
-## Unreleased local trial
+## Try the 0.3.0 prerelease
 
-Use the service built from this checkout for the following tasks. The published 0.2.0 binaries lack these operations.
+Use a matching 0.3.0 service and scripts. The published 0.2.0 binaries lack these operations. Start with the [disposable project walkthrough](../docs/testing.md#disposable-project) to check a migration, inspect a brief and roll back.
 
-- Use the owner API to [record a build by serial number](docs/manufacturing.md) or [enter orders and receipts](docs/library.md#orders-and-receipts). A worker grant does not permit either write.
-- Run `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` as the owner to see the [current bill](docs/library.md#current-bill). It can miss unrecorded orders. Do not automate purchases or approvals from these results.
-- To try [T3 working copies](../integrations/t3/README.md), use a patched T3 server and [configure the bridge](../integrations/t3/bridge/README.md).
+- [Managed T3](../integrations/t3/setup/README.md) binds a private project to an exact checkpoint. The trusted [bridge](../integrations/t3/bridge/README.md) prepares a copy per conversation and requests `native.brief` for ordinary turns. It saves surviving edits at turn boundaries. Owner sync skips these writers. Keep the owner service and store outside the worker. Give it only its own files and the permitted brief.
+- Use the owner API to [record a batch and inspect rework](docs/manufacturing.md) or [enter orders and receipts](docs/library.md#orders-and-receipts). A worker grant does not permit either write. Keep physical observations separate from fitted demand.
+- Run `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` to compare a saved plan with the [current bill](docs/library.md#current-bill). For several projects, pass their selected demand to one [combined bill](docs/library.md#combined-bill). Confirm outstanding orders separately. The service cannot detect an omitted order or authorize a purchase.
+
+To check a handoff without a model, replace `NEW` and `BASE` with checkpoint IDs from `etrad open STORE list`. Use the owner shell. Omit `previous` for a single save.
+
+```sh
+echo '{"op":"native.brief","checkpoint":"NEW","previous":"BASE","query":"sensor budget"}' |
+  etrad api STORE
+```
+
+Inspect `brief`, `changes`, `missing` and `gaps`. Share only the `brief` text with the agent. It ranks relevant records and quotes project text. It can omit material. Compare the [saved files and links](docs/native.md#inspect-a-checkpoint) before drawing a conclusion. To execute a native calculation, use the [runner in an assigned worker](../qualification/native/README.md). The service reads the resulting declarations and hashes without running project code.
 
 ## Try a handoff
 
@@ -109,11 +119,11 @@ The writer reserves one file named `staging/.etrad-<project-uuid>.part`. On reop
 
 A digest check detects changed bytes but cannot authenticate the store against its owner. The store and its backups are not encrypted. They keep complete copies of captured files, including secrets, after you delete the originals. There is no command to remove a draft.
 
-The service itself does not isolate a process. Agent grants limit a worker only if it cannot reach `etrad` or the store by another route. The [protected worker](../worker/README.md) runs commands in a separate VM.
+The service itself does not isolate a process. Agent grants limit a worker only if it cannot reach `etrad` or the store by another route. The [VM worker](../worker/README.md) runs individual commands in a guest. The [managed T3 launcher](../integrations/t3/isolation/etra-isolate) applies macOS restrictions to Codex and terminal processes. See the [limits of these controls](../docs/specification/architecture.md#trust-on-a-personal-computer).
 
 ## Versions
 
-Version 0.1.0 did not include `etrad`. There is no older release to migrate. The store schema number did not change between the `0.2.0-dev` builds and 0.2.0, so a development build may open a newer store and miss records that it does not know. Do not downgrade a store in place. Make a backup before an update. To go back, restore that backup into a new directory and use the build that wrote it.
+Version 0.1.0 did not include `etrad`. Version 0.2.0 introduced the service. An older executable can open a newer store and miss records such as orders. Do not downgrade a store in place. Before an update, [back up each store and test a restore](../docs/install.md#update-and-recover). Retain newer work separately if you revert. Restore the earlier backup into a new directory with the build that wrote it.
 
 ## Checks
 

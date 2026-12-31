@@ -1,23 +1,23 @@
 # ETRA
 
-**Which tests do you repeat when a mounting hole gets smaller?**
+ETRA keeps engineering files, design choices and evidence on your computer. You can compare two proposals, see which checks a change affects and recover the files behind a decision.
 
-In the example reader, the cover and carrier share a mounting interface. Repeat their fit check together. The voltage divider does not depend on that interface, so its result still applies.
+**0.3.0 is a prerelease for testing on disposable copies.** Keep the original project and an independent backup. [Check the evidence and gaps for each milestone](docs/specification/roadmap.md#milestones) before you rely on a feature.
 
-ETRA keeps design proposals, the reasons for each choice and the evidence behind it on your own computer. Version 0.2.0 has two separate tools.
+| What you want to do | Where to start |
+| --- | --- |
+| Review two designs and undo a decision without an agent | [ETRA for Mac](#start-on-a-mac) and its local service `etrad` |
+| Try a migration, give a T3 conversation a separate copy and return to the original workflow | [Disposable project walkthrough](docs/testing.md#disposable-project) |
+| Check a bill, inspect an order or find a substitution on one unit | [Workshop and builds](#workshop-and-builds) |
+| Trace requirements and test results in a Git repository | [`etra` and the reader example](#use-etra-in-a-git-repository) |
 
-- **ETRA for Mac** saves versions of ordinary design files, compares alternatives and records your decisions. It includes the local service `etrad`. [Start here](#start-on-a-mac).
-- **`etra`** is the earlier CLI. It follows the links you record between files, requirements and tests in a Git repository. [Use it with Git](#use-etra-in-a-git-repository).
-
-**0.2.0 is a prerelease for practical testing.** Use copies of your projects and keep your normal backups. Version 1.0.0 is reserved until the project owner has validated ETRA in their own work.
-
-[Product specification](docs/specification/README.md) · [Install](#install) · [Mac app](#start-on-a-mac) · [Recovery](#back-up-and-recover) · [Agents](#work-with-agents) · [Local trial](#unreleased-local-trial) · [Git CLI](#use-etra-in-a-git-repository) · [Limits](#limits)
+[Install](#install) · [Recovery](#back-up-and-recover) · [Agents](#work-with-agents) · [Limits](#limits) · [Product specification](docs/specification/README.md)
 
 ## Install
 
-Download the archive for your system from the [v0.2.0 tag](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0). Follow the [installation guide](docs/install.md) to check the system requirements, verify the archive against `SHA256SUMS` and put `etra` and `etrad` on your `PATH`. The Mac archives also contain `ETRA.app`, which needs macOS 14 or later. The Linux archives contain both command line tools without an app.
+For 0.3.0, [build from this source](#build-from-source) or use a matching, [verified archive](docs/install.md#download-and-verify) if available. Keep the scripts with their matching service. Check that `etra --version` and `etrad --version` both report `0.3.0`. The command line tools run on macOS and Linux. The Mac app targets macOS 14 or later. It has an ad hoc signature and no Apple notarization.
 
-The app has an ad-hoc signature and no Apple notarization. If macOS refuses to open it, [build it from source](#build-from-source).
+The published [v0.2.0 prerelease](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0) includes the Mac app and both command line tools. It lacks managed T3, staged migration, automatic project briefs, combined workshop bills, order tracking and serial build records. The [earlier local trial](docs/specification/acceptance.md#earlier-trial) is separate from both versions.
 
 ## Start on a Mac
 
@@ -27,21 +27,41 @@ Open `ETRA.app`. You need no account, network connection, database setup or agen
 2. Open **Proposals**. It compares `Higher draw` with the current intent, `Standard sensor`. Read `budget` under **Engineering results**. With 0.04 W of controller loss, three sensors at 1.65 W need 4.99 W. At 1.70 W they need 5.14 W and exceed the limit.
 3. In **Proposals**, read the observation under **Owner decision** and choose **Choose as Intent…**. Confirm that the concern stays open and give a reason. ETRA returns to **Decision** and shows the new intent. Choose **Undo Decision** in the toolbar to restore the earlier one. **History** keeps both entries.
 
-To try your own design, choose **Copy an existing project**. ETRA reads the source folder and lets you select the files to copy. It creates a history folder and a separate working copy. Edit only the working copy in your usual tools, finish saving, then choose **Save and Refresh** under **Working copies**. ETRA does not write to the source folder. You can include the `.engtrace/` files of an earlier project. ETRA keeps them as evidence and does not treat old approvals as your decision.
+For a simple trial, choose **Copy an existing project**. Select files from a disposable source. Keep the history folder and working copy separate. Edit only the working copy in your own tools. Finish saving, then choose **Save and Refresh** under **Working copies**. ETRA leaves the source in place. For a test restore and an explicit choice of authority, use the [migration workflow](migration/README.md) instead.
+
+In 0.3.0, open **Engineering** and choose a save. Search **Summary** for a part or issue. Follow **Records** and **Dependencies** to the source. Set **Compare from** to an earlier save, then check **Impact** and **Gaps**. Imported `.engtrace/` approvals stay historical. Calculations need a [model in `etra.json`](service/docs/engineering.md) at the root of the saved files.
 
 You make each decision. Choosing an intent sets a direction for further work. A local release records that the retained files passed a file check. It sends nothing and gives no approval to manufacture or operate a design.
 
-Follow the [Mac test plan](docs/testing.md#try-020-on-your-mac) for a complete trial. For scripts and Linux, use the [`etrad` guide](service/README.md).
+Follow the [Mac test plan](docs/testing.md#mac-trial). For scripts and Linux, use the [`etrad` guide](service/README.md).
+
+## Managed T3
+
+The [managed setup](integrations/t3/setup/README.md) builds a separate, patched T3 Code server and web client on macOS. Bind an exact checkpoint, then launch with a local GGUF model or a trusted local Responses endpoint. Use the **ETRA** project in that installation. Your usual T3 installation and its conversations stay separate.
+
+Ask a question in a normal Codex turn. The bridge prepares a working copy and supplies a short brief from saved files and decisions. Check the save receipt and exclusions after the turn. A new independent conversation starts at the bound checkpoint. A local T3 child gets a copy of the parent's latest files on disk. Processes within one turn share its copy. A save leaves your intent unchanged.
+
+Use the conversation terminal for direct edits. It can write even during a read-only provider turn. The [managed server](integrations/t3/README.md#write-limits) disables the file editor, Git worktrees and file rewind. Run [native calculations](qualification/native/README.md) only within the assigned worker. Populated-board KiCad DRC is [unsupported in this sandbox](integrations/t3/isolation/README.md#check-the-boundary).
+
+Use the [walkthrough](docs/testing.md#managed-t3) to compare the saved edit in the Mac app. If a save fails, keep the folder, stop surviving writers, correct the cause and resume the same conversation. [Recovery](integrations/t3/bridge/README.md#recovery) can restore only retained bytes. Closing a terminal alone does not save its edits.
+
+## Workshop and builds
+
+In **Bill and stock**, select a saved plan and choose a separate stock store. Compare fitted demand, free stock and pending orders. For several projects, choose **Add Project** and **Calculate Combined Bill**. The [combined bill](service/docs/library.md#combined-bill) counts free stock once and rounds uncovered demand to packs. Check for omitted orders and confirm [receipts](service/docs/library.md#orders-and-receipts). A delivery notice adds no stock.
+
+For a [provisional budget](mac/README.md#workshop), use manual amounts or include one subtotal. Enter each payment, commitment and extra cost once. An incomplete bill or unknown cost leaves the balance unknown. The app clears the estimate when you leave the page.
+
+In **Builds**, select a [recorded batch](service/docs/manufacturing.md) and a serial number. Compare each position with its pinned plan. Review the affected checks after a substitution or rework. Recording a part does not consume stock. ETRA cannot verify what someone installed or order parts for you.
 
 ## Back up and recover
 
 In **Decision**, choose **Back Up Project…** and select a new folder, preferably on another disk. Test the backup before you rely on it. Choose **Restore a Backup…** on the start screen and restore it to another new folder. The restored project keeps its proposals, decisions and observations. Working copies and agent permissions stay disconnected. To continue, open **Proposals** and choose **Start Alternative…**.
 
-ETRA has no automatic backup. A working file is safe only after a successful refresh, and a backup covers only what was saved when you made it. See [recovery](service/docs/recovery.md) for verification, exchange between copies and merges.
+ETRA has no automatic backup. Check each writer's latest receipt first. The app skips automatic capture of T3 writers. A project backup omits unsaved edits, the T3 installation and registry, the migration session and any separate stock store. Keep those separately. Follow the [recovery guide](service/docs/recovery.md) and [upgrade checks](docs/install.md#update-and-recover) before resuming.
 
 ## Work with agents
 
-An agent is optional. You set the goal and delegate a question with limits. The agent returns a result or proposed files, and you decide what to use.
+An agent is optional. For a bounded assignment outside managed T3, use the [agent host](agents/README.md). You set the goal and delegate a question with limits. The agent returns a result or proposed files, and you decide what to use.
 
 - **Offline handoff.** The [host command](agents/README.md#external-and-offline-handoff) writes a folder with a brief and the permitted files. The agent leaves a `result.json` there.
 - **Connected agent.** The same folder contains an MCP configuration with tools for that one assignment.
@@ -49,17 +69,9 @@ An agent is optional. You set the goal and delegate a question with limits. The 
 
 Give an agent the handoff folder or the MCP tools. Do not give it the project folder. Disable the shell, file and web tools of a connected agent. An agent with a shell under your user account can act as the owner. See the [instructions for agents](docs/agent-guidance.md).
 
-## Unreleased local trial
-
-Build `etrad` from this checkout and use copies of your projects. The published 0.2.0 archives do not include these features.
-
-Only the owner can [record what was installed on each unit](service/docs/manufacturing.md) and [enter orders and receipts](service/docs/library.md#orders-and-receipts). ETRA cannot verify an installation or detect an order you omit. Do not automate purchases or build approvals from these records.
-
-The [T3 trial](integrations/t3/README.md) gives each conversation its own working copy. It requires a patched T3 server and the [ETRA bridge](integrations/t3/bridge/README.md).
-
 ## Compatibility and upgrades
 
-`etra` and `etrad` keep separate data. Neither tool converts the other's projects.
+`etra` and `etrad` keep separate histories. Copying Git records into a service project preserves selected evidence. It does not synchronize the histories.
 
 | | `etra` | ETRA for Mac and `etrad` |
 | --- | --- | --- |
@@ -68,9 +80,9 @@ The [T3 trial](integrations/t3/README.md) gives each conversation its own workin
 | Needs Git | For history, releases and verification | No |
 | First version | 0.1.0 | 0.2.0 |
 
-Projects from 0.1.0 need no migration. Continue to use `etra` in the same repositories. Version 0.1.0 has no `etrad` data to upgrade. Install 0.2.0 [beside the earlier version](docs/install.md#use-the-same-binaries-in-several-repositories) and keep both until your project checks pass.
+Git projects from 0.1.0 need no migration. Continue to use `etra` in those repositories. Install each version [in its own directory](docs/install.md#use-the-same-binaries-in-several-repositories) and keep both until your project checks pass.
 
-Do not downgrade a project in place. An `etrad` development build before 0.2.0 may open a 0.2.0 project without a warning, although it does not understand all the records. Back up before each update. To go back, restore the earlier backup into a new folder and open it with the version that wrote it.
+Do not downgrade a project in place. Older services can miss newer records, including orders. To go back, retain any newer work and restore the earlier backup into a fresh folder with the version that wrote it.
 
 ## Use etra in a Git repository
 
@@ -83,6 +95,8 @@ Do not downgrade a project in place. An `etrad` development build before 0.2.0 m
     <img src="docs/reader-fit.png" alt="The report flags fit-run@1 for the posts and cover after the mounting dimensions change. The electrical check ratio-run@1 still passes.">
   </picture>
 </p>
+
+Which tests do you repeat when a mounting hole gets smaller? The cover and carrier share a mounting interface. Repeat their fit check together. The voltage divider does not depend on that interface, so its result still applies.
 
 The cover needs at least **0.10 mm of radial clearance** on each post. At the worst tolerance limits, a 3.4 mm hole leaves only 0.07 mm. A 3.5 mm hole passes with 0.12 mm. [Reproduce both trials](docs/fit-change.md).
 
@@ -150,22 +164,23 @@ For the firmware example, run `python3 examples/create.py firmware DESTINATION` 
 
 ## Build from source
 
-Use Git and Rust 1.88 or later on Linux or macOS. `etrad` also needs a C compiler. This keeps the build in the clone and adds it to `PATH` for the current shell.
+Start at the root of the reviewed 0.3.0 source. Use Rust 1.88 or later and a C compiler on Linux or macOS. Use Git for the Git CLI. These commands keep the build in the source tree and set paths for this shell.
 
 ```sh
-git clone https://github.com/Anton-M-R/ETRA.git &&
-cd ETRA &&
+export ETRA_ROOT="$(pwd -P)" &&
 cargo build --release --locked --target-dir target &&
-cargo build --release --locked --manifest-path service/Cargo.toml --target-dir target &&
-export PATH="$PWD/target/release:$PATH" &&
+cargo build --release --locked --manifest-path service/Cargo.toml --target-dir "$ETRA_ROOT/target" &&
+export PATH="$ETRA_ROOT/target/release:$PATH" &&
+export ETRAD_BIN="$ETRA_ROOT/target/release/etrad" &&
 etra --version &&
 etrad --version
 ```
 
-On macOS 14 or later with the Xcode Command Line Tools, build and open the app from the same directory. The output directory must not already contain `ETRA.app`.
+On macOS 14 or later with Xcode tools and a Swift 6 compiler, build and open the app from the same directory. The output directory must not already contain `ETRA.app`.
 
 ```sh
-bash mac/build.sh build "$PWD/target/release/etrad" &&
+bash mac/build.sh build "$ETRAD_BIN" &&
+codesign --verify --deep --strict build/ETRA.app &&
 open build/ETRA.app
 ```
 
@@ -175,9 +190,9 @@ You can also [install a specific source revision](docs/install.md#install-from-s
 
 These limits apply to ETRA for Mac and `etrad`.
 
-- **Access is advisory.** Anyone who can open the project folder and run `etrad` can act as the owner. There is no login.
+- **Owner access is advisory.** Anyone with an unrestricted shell that can open the store and run `etrad` can act as the owner. Managed T3 uses a [macOS sandbox](docs/specification/architecture.md#trust-on-a-personal-computer) for its Codex process and terminal. The server, bridge, model endpoint, host tools and external editors remain trusted. A local endpoint can see project context. Check where it sends and stores data.
 - **Stored files are not encrypted.** The project folder and its backups contain complete copies of the files you selected, including any secrets in them. Saved versions stay after you delete a file from the working copy. ETRA has no command to remove one version.
-- **One local writer.** Keep projects on a local disk. Do not use network drives or folders that a cloud service syncs.
+- **One operation at a time per store.** Use separate local working copies for concurrent writers. Keep stores off network drives and cloud sync services.
 - **File checks prove file integrity only.** Engineering results depend on the inputs you declare. No result gives credit for a physical test.
 
 These limits apply to `etra`.
