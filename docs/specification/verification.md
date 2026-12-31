@@ -43,11 +43,12 @@ The [offline checks](../testing.md#test-the-service-app-and-agents) omit the liv
 <a id="workbench"></a>
 ### 0.3.1 development checks on 31 December 2026
 
-The coordinator reported these separate checks on a Mac. The Workbench build used the `etra` branch of `Anton-M-R/t3code`, based on T3 Code v0.1.18. These runs do not qualify a release archive.
+The coordinator ran these checks on a Mac with Apple silicon. The desktop runs used the Workbench built from `etra` at [`b93b90e88`](https://github.com/Anton-M-R/t3code/commit/b93b90e88d1d8f905c4921f629701d446a15c942), based on T3 Code v0.1.18, and ETRA at `72a9800`. The hosted server runs, backup and restore used earlier commits of the same day.
 
 | Scope | Observation | Limit |
 | --- | --- | --- |
-| M1 and M7. [Workbench launch](../../integrations/t3/fork/README.md) | The locally built Mac app opened and displayed a prepared conversation. | This check did not send a provider turn from the desktop. |
+| M1 and M7. [Desktop conversation](../../integrations/t3/fork/README.md) | Claude with `claude-opus-5-6` and its normal sign-in edited the assigned copy of a synthetic project. T3 showed the ETRA receipt. A background command finished after the turn, and Claude continued in a second saved turn. After a restart with the working folder moved away, ETRA restored the last save and the conversation continued. The app then quit during a turn. The unfinished edit stayed and ETRA marked it as interrupted. The original folder did not change. | One conversation, one provider and three small text files. Background work that still runs when the app quits is not covered. |
+| M1 and M7. [Fork checks](../install.md#update-workbench) | The fork's change check passed 1,326 tests on macOS. One T3 test failed because its folder name is too long for macOS. The [Linux run](https://github.com/Anton-M-R/ETRA/actions/workflows/t3-compatibility.yml) passed every test file that the fork changes, including that one. | One terminal isolation test failed once in an earlier run and then passed every time. The cause is unknown. |
 | M1. [Hosted provider turns](../../integrations/t3/live/ETRANormal.test.ts) | Codex with `gpt-6.3-astra` and Claude with `claude-opus-5-6` each edited only the assigned working copy. Both server runs verified the selected model, saved bytes and receipt. The Claude run passed with `USER` set. | Separate synthetic edits. These tests did not switch providers in one conversation or establish OS isolation. |
 | M7. [Backup and restore](../install.md#update-and-recover) | The coordinator took a [database snapshot](../../service/docs/recovery.md) before restoring the 0.3.0 project backup independently with 0.3.1. The saved project had 3,561 files and 2,437 pins. | This check covered the saved project. It did not restore a T3 profile or unsaved edits. |
 

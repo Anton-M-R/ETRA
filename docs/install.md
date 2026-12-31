@@ -130,7 +130,7 @@ Use the [disposable project walkthrough](testing.md#disposable-project) to bind 
 
 Workbench has no official T3 updater. Keep the stock app separate. In ETRA on GitHub, open **Actions**, select **T3 compatibility** and choose **Run workflow**. To enable the Monday check at 06:17 UTC, set the ETRA repository variable `T3_COMPATIBILITY_WEEKLY=true`.
 
-The workflow in `.github/workflows/t3-compatibility.yml` tries to merge the latest stable upstream release into a temporary copy of `etra`. It runs integration tests and builds the desktop, server and web bundles on Linux with read-only repository access. A scheduled run skips the T3 tests and build if the fork already contains the release. The workflow never pushes, publishes or installs an update.
+The workflow in `.github/workflows/t3-compatibility.yml` tries to merge the latest stable upstream release into a temporary copy of `etra`. It runs every T3 test file that the fork changes and builds the desktop, server and web bundles on Linux with read-only repository access. A scheduled run skips the T3 tests and build if the fork already contains the release. The workflow never pushes, publishes or installs an update.
 
 1. Stop Workbench and [back up](#update-and-recover) the profile, working copies and stores. Keep the current build. Save local source changes on a branch and record the ETRA and fork commits.
 2. Create a test branch from `etra` that includes your changes. Merge the reviewed upstream tag from the workflow log into that branch. Resolve conflicts and inspect the diff. Leave `main` unchanged.

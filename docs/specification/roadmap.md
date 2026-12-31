@@ -5,7 +5,7 @@ The prerelease tests whether one owner can recover a design, give an agent a sep
 <a id="milestones"></a>
 ## Milestone evidence
 
-0.3.1 adds [ETRA Workbench](../../integrations/t3/fork/README.md) for trusted T3 providers on a Mac. The [desktop launch, Codex and Claude edits, and project restore](verification.md#workbench) ran separately. The next check is to [edit, restart and restore](../testing.md#managed-t3) in the desktop app. Only the bound terminal uses ETRA's macOS restrictions in Workbench.
+0.3.1 adds [ETRA Workbench](../../integrations/t3/fork/README.md) for trusted T3 providers on a Mac. Claude [edited, restarted and restored](verification.md#workbench) one synthetic conversation in the desktop app. Codex passed only the server check. Antigravity and a provider change within one desktop conversation remain open. Only the bound terminal uses ETRA's macOS restrictions in Workbench.
 
 The table covers [0.3.0 runs](verification.md#prerelease). The local Codex results do not establish Workbench behavior. The [earlier trial](acceptance.md#earlier-trial) and [v0.2.0](verification.md#versions) have separate evidence.
 

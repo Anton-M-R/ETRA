@@ -20,7 +20,8 @@ Git and the fork's Node and pnpm versions. The fork specifies Node 26.15.1
 and pnpm 12.26.0. Keep Python, Node and the agent CLIs on `PATH`.
 
 Use a checkout of the [etra branch](https://github.com/Anton-M-R/t3code/tree/etra)
-of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. Keep the existing checkout
+of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. The 0.3.1 checks used
+commit `b93b90e88`. Keep the existing checkout
 if you already have this branch. Do not apply the offline trial patch.
 In the fork root, run these commands.
 
