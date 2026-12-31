@@ -1,6 +1,6 @@
 # Instructions for agents
 
-Use the section that matches your access. A handoff folder or `etra_*` MCP tools mean that you work on an [ETRA assignment](#etra-assignment). An `.engtrace/` directory means that you work in a [Git register](#git-register). The two tools do not share data.
+Use the section that matches your access. A handoff folder or `etra_*` MCP tools mean that you work on an [ETRA assignment](#etra-assignment). For a conversation that T3 manages through ETRA, see the [unreleased T3 trial](#unreleased-t3-trial). The separate [Git register](#git-register) uses `.engtrace/` and does not share data with `etrad`.
 
 ## ETRA assignment
 
@@ -18,6 +18,12 @@ The owner or host starts the assignment with the [agent tools](../agents/README.
 If the owner gives you a managed working copy instead, edit only that folder. Finish each save and tell the owner which files changed. The owner saves the edits with a refresh. If you have the `etra_guest_run` tool, it runs a command in a separate VM. Read `status` and `exit_code` in the reply to see whether the command succeeded. Do not start the [worker launcher](../worker/README.md) yourself. It has owner access.
 
 You cannot choose the design, approve a check or release anything. The owner does that.
+
+## Unreleased T3 trial
+
+This applies only to [bound projects on the patched T3 server](../integrations/t3/README.md#bind-a-disposable-project). Use the project folder option. Edit only the working copy T3 assigns to your conversation. If T3 cannot open it, stop and report the problem. Never switch to the original. Check the [write limits](../integrations/t3/README.md#write-limits) before using other tools.
+
+T3 requests a [save](../integrations/t3/README.md#saves-and-recovery) when a turn ends or stops. Closing a terminal or refreshing the Mac app does not save this copy. Report any save warning and keep the files for recovery. A T3 conversation alone requires no MCP submission or handoff file and grants no owner authority.
 
 ## Git register
 

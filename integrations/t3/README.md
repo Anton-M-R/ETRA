@@ -6,10 +6,11 @@ The package manifests at this commit still say 0.1.17. Use the commit to identif
 
 ## Reproduce the trial
 
-The trial runs the T3 server services in a test process on macOS. It uses a temporary SQLite
-database, the real bridge, `etrad`, Git and a native PTY. A scripted provider replaces the
-external model. The test runs shell edits in the directory that the provider receives.
-It does not contact a provider or start a development server.
+The trial runs the T3 server services in a test process on macOS. T3 uses an in-memory
+SQLite database. The test does not restart T3 or reload saved conversations from disk.
+The bridge registry and the `etrad` store use real files. The trial uses Git and a native PTY.
+A scripted provider replaces the external model. The test runs shell edits in the directory
+that the provider receives. It does not contact a provider or start a development server.
 
 Use Node 26.15.1, pnpm 12.26.0, Python 3.11 or later, Git and Rust 1.88 or later.
 Start in the ETRA checkout. Set `T3_SOURCE` to an unmodified copy of the T3 source.
