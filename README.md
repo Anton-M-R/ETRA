@@ -11,7 +11,7 @@ ETRA keeps design proposals, the reasons for each choice and the evidence behind
 
 **0.2.0 is a prerelease for practical testing.** Use copies of your projects and keep your normal backups. Version 1.0.0 is reserved until the project owner has validated ETRA in their own work.
 
-[Install](#install) · [Mac app](#start-on-a-mac) · [Recovery](#back-up-and-recover) · [Agents](#work-with-agents) · [Local trial](#unreleased-local-trial) · [Git CLI](#use-etra-in-a-git-repository) · [Limits](#limits)
+[Product specification](docs/specification/README.md) · [Install](#install) · [Mac app](#start-on-a-mac) · [Recovery](#back-up-and-recover) · [Agents](#work-with-agents) · [Local trial](#unreleased-local-trial) · [Git CLI](#use-etra-in-a-git-repository) · [Limits](#limits)
 
 ## Install
 
