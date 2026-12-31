@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -47,6 +48,7 @@ class ForkTest(unittest.TestCase):
             "T3_FORK": str(self.fork),
             "SSH_AUTH_SOCK": "/run/agent",
             "ELECTRON_RUN_AS_NODE": "1",
+            "NODE_OPTIONS": "--max-old-space-size=4096",
             "VITE_DEV_SERVER_URL": "http://localhost:5173",
             "T3CODE_HOME": str(self.profile),
             "T3CODE_HOST": "0.0.0.0",
@@ -170,6 +172,12 @@ class ForkTest(unittest.TestCase):
                 self.start(*self.args, home=alias / "child", error="home")
                 self.assertEqual(list(profile.iterdir()), [])
             alias.unlink()
+            profile.rmdir()
+            with self.subTest(name, case="other, before the app creates it"):
+                parent = profile.with_name(name.swapcase())
+                parent.mkdir()
+                self.start(*self.args, home=parent / "child", error="home")
+                parent.rmdir()
 
     def test_refuses_a_relocated_t3_profile(self):
         destination = self.profile.rename(self.root / "relocated")
@@ -196,6 +204,7 @@ class ForkTest(unittest.TestCase):
             "T3_ETRA_RESPONSES_PORT",
             "T3CODE_HOST",
             "ELECTRON_RUN_AS_NODE",
+            "NODE_OPTIONS",
             "VITE_DEV_SERVER_URL",
         ):
             self.assertNotIn(key, env)
@@ -271,6 +280,11 @@ class ForkTest(unittest.TestCase):
         cli.write_text("process.exit(2)")
         self.start(*second, error="node failed")
         built.replace(cli)
+        self.launch()
+        path = self.env["PATH"]
+        self.env["PATH"] = str(Path(sys.executable).parent) + ":/usr/bin:/bin"
+        self.start(*second, error="node")
+        self.env["PATH"] = path
         self.launch()
         self.start(*second)
         self.assertEqual(len(json.loads(self.launch()["T3_ETRA_PROJECT_IDS"])), 2)

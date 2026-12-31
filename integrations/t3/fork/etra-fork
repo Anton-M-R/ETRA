@@ -121,7 +121,7 @@ def check_home(home):
         support / "T3 Code (Alpha)",
     ):
         require(not home.is_relative_to(location.resolve()), "choose a separate --home")
-    profiles = {".t3", ".codex", "t3 code", "t3 code (beta)", "t3code-v2"}
+    profiles = {".t3", ".codex", "t3 code", "t3 code (alpha)", "t3 code (beta)", "t3code", "t3code-v2"}
     for parent in (home, *home.parents):
         require(
             parent.name.casefold() not in profiles
@@ -226,7 +226,7 @@ def bind(home, args, projects):
                 env=environment(home, ids_for(projects)),
                 capture_output=True,
             )
-        except subprocess.CalledProcessError:
+        except BaseException:
             # An unregistered folder would block the projects that already work.
             if projects and not registered(home, path):
                 path.rmdir()
@@ -323,7 +323,7 @@ def main():
     env = environment(home, ids_for(projects)) | {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("T3", "ELECTRON_", "VITE_"))
+        if not key.startswith(("T3", "ELECTRON_", "VITE_", "NODE_OPTIONS"))
     }
     return subprocess.run(
         [app], check=False, env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL

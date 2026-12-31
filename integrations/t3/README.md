@@ -57,10 +57,10 @@ If a save fails through the last retry, T3 shows a warning with the starting
 receipt when available. Keep the files. Stop any surviving provider, shell
 or editor, fix the reported problem and resume the same conversation.
 
-After a completed turn, Workbench keeps the provider open so that its
-background work can report to the next turn. After a stopped or failed
-turn, or when you change the provider, T3 closes the old session before
-the next resume. The isolated trial closes it after every turn. A pending
+After a completed and saved turn, Workbench keeps the provider open so
+that its background work can report to the next turn. After a stopped or
+failed turn, a failed save, or a change of provider, T3 closes the old
+session before the next resume. The isolated trial closes it after every turn. A pending
 shutdown blocks a replacement. A terminal cannot replace a missing folder
 while a turn still appears open. After a server crash, check for surviving
 processes yourself before you resume.
