@@ -290,7 +290,14 @@ struct FileNotices: View {
 
     var body: some View {
         let references = MissingReferences(missing, gaps: gaps)
-        if !references.gaps.isEmpty { Notice(references.gaps.joined(separator: "\n"), problem: true) }
+        if references.gaps.count > 4 {
+            Notice("Inspection found \(references.gaps.count) gaps. Review the details below.", problem: true)
+            DisclosureGroup("Inspection gaps") {
+                PagedRows(items: references.gaps) { Text($0).textSelection(.enabled) }
+            }
+        } else if !references.gaps.isEmpty {
+            Notice(references.gaps.joined(separator: "\n"), problem: true)
+        }
         targets("Missing inputs", references.inputs)
         targets("Historical .engtrace references", references.history,
                 detail: "Older records can refer to files or revisions outside the current design.")

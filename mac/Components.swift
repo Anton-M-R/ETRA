@@ -52,6 +52,52 @@ struct Title: View {
     }
 }
 
+struct FilterField: View {
+    let prompt: String
+    @Binding var text: String
+
+    var body: some View {
+        HStack {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField(prompt, text: $text).textFieldStyle(.plain)
+            if !text.isEmpty {
+                Button("Clear search", systemImage: "xmark.circle.fill") { text = "" }
+                    .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+        }
+        .padding(8)
+        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 7))
+    }
+}
+
+// Keep the cost of laying out expandable rows independent of the register size.
+struct PagedRows<Item, Row: View>: View {
+    let items: [Item]
+    @ViewBuilder let row: (Item) -> Row
+    @State private var page = 0
+    private let size = 12
+
+    var body: some View {
+        let last = max(0, (items.count - 1) / size)
+        let start = min(page, last) * size
+        let end = min(start + size, items.count)
+        if last > 0 {
+            HStack {
+                Text("\(start + 1) to \(end) of \(items.count)").foregroundStyle(.secondary).monospacedDigit()
+                Spacer()
+                Button("Previous page", systemImage: "chevron.left") { page -= 1 }
+                    .disabled(page == 0).help("Previous page")
+                Button("Next page", systemImage: "chevron.right") { page += 1 }
+                    .disabled(page >= last).help("Next page")
+            }.labelStyle(.iconOnly)
+        }
+        ForEach(start..<end, id: \.self) { i in
+            Divider()
+            row(items[i])
+        }
+    }
+}
+
 struct FormSheet<Content: View>: View {
     @Environment(Session.self) var session
     let title, submit: String

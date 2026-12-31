@@ -127,6 +127,80 @@ struct Engineering: Decodable {
     let checks: [String: Check]
     let investigation: String?
     let revision: Int
+    let bill: Bill?
+}
+
+struct Brief: Decodable {
+    struct Counts: Decodable {
+        let files, pins, current, inputReferences, missing, conflicts: Int
+    }
+    struct Item: Decodable {
+        let pin, path, title, kind, state, reason, criterion, excerpt, from: String?
+        let text, choice, target, basis, revises: String?
+        let inputs, consumers: [String]?
+        let current, present: Bool?
+        let line: Int?
+    }
+    struct Changes: Decodable {
+        let files, affected, unaffectedConfigurations: [Item]
+    }
+    let checkpoint, brief: String
+    let interrupted: Bool
+    let counts: Counts
+    let matches, configurations, constraints, assumptions, issues, standalone, decisions, conflicts: [Item]
+    let omitted: [String: Int]
+    let changes: Changes?
+}
+
+// An imported specification is project data. Keep unusual fields searchable
+// without requiring every revision to conform to a current record schema.
+struct TraceRecord: Decodable, Identifiable {
+    let path, pin, state, kind, title: String
+    let fields: [String: String]
+    let searchText: String
+    var id: String { path }
+
+    private struct Field: Decodable {
+        let text: String
+        init(from decoder: Decoder) throws {
+            let value = try decoder.singleValueContainer()
+            if let string = try? value.decode(String.self) { text = string }
+            else if let list = try? value.decode([Field].self) { text = list.map(\.text).joined(separator: "\n") }
+            else if let table = try? value.decode([String: Field].self) {
+                text = table.keys.sorted().map { "\($0) = \(table[$0]!.text)" }.joined(separator: "\n")
+            } else if let number = try? value.decode(Decimal.self) { text = String(describing: number) }
+            else if let flag = try? value.decode(Bool.self) { text = String(flag) }
+            else { text = "Unknown" }
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case path, pin, state, spec }
+    init(from decoder: Decoder) throws {
+        let row = try decoder.container(keyedBy: CodingKeys.self)
+        path = try row.decode(String.self, forKey: .path)
+        pin = (try? row.decode(String.self, forKey: .pin)) ?? ""
+        state = (try? row.decode(String.self, forKey: .state)) ?? ""
+        fields = (try? row.decode([String: Field].self, forKey: .spec))?.mapValues(\.text) ?? [:]
+        kind = fields["kind"] ?? "record"
+        title = fields["title"] ?? (pin.isEmpty ? path : pin)
+        searchText = ([path, pin, state] + fields.values).joined(separator: "\n").lowercased()
+    }
+
+    enum Group: String, CaseIterable {
+        case all = "All records", requirements = "Requirements", architecture = "Architecture"
+        case decisions = "Decisions", issues = "Questions", workshop = "Workshop"
+    }
+
+    func belongs(to group: Group) -> Bool {
+        switch group {
+        case .all: true
+        case .requirements: ["need", "function", "constraint", "quality", "requirement"].contains(kind)
+        case .architecture: ["configuration", "assembly", "interface", "mechanical", "schematic", "pcb", "software"].contains(kind)
+        case .decisions: ["decision", "proposal"].contains(kind)
+        case .issues: fields["open"]?.isEmpty == false || (kind == "challenge" && fields["answer"] == nil)
+        case .workshop: ["bom", "part", "stock", "build"].contains(kind)
+        }
+    }
 }
 
 struct Exclusion: Decodable {
@@ -188,12 +262,193 @@ struct InspectionReport: Decodable {
         let from: String?
     }
     struct Interface: Decodable { let path, kind: String }
+    struct Dependency: Decodable {
+        let from, to, basis: String
+        let confidence: String?
+    }
+    let dependencies: [Dependency]
+    let records: [TraceRecord]
     let provenance: Origin?
     let impact: [Impact]
     let interfaceChanges: [Interface]
     let gaps, unknown: [String]
     let missing: [Missing]
     let interrupted: Bool
+
+    func records(matching query: String, in group: TraceRecord.Group) -> [TraceRecord] {
+        let terms = query.lowercased().split(whereSeparator: \.isWhitespace)
+        return records.filter { record in
+            record.belongs(to: group) && terms.allSatisfy { record.searchText.contains($0) }
+        }
+    }
+
+    // File inspection follows changed bytes. The brief also traces a new pin
+    // back to consumers of the earlier revision that it supersedes.
+    func combinedImpact(_ brief: Brief) -> [Impact] {
+        let paths = Set(impact.map(\.path))
+        let additional = brief.changes?.affected.compactMap { item -> Impact? in
+            guard let path = item.path, !paths.contains(path) else { return nil }
+            return Impact(path: path, reason: "Review dependent work · \(item.basis ?? "linked revision")", from: item.from)
+        }
+        return impact + (additional ?? [])
+    }
+}
+
+struct Order: Decodable, Identifiable {
+    struct Event: Decodable {
+        let source, state, reason: String
+        let quantity, at: Int
+    }
+    let order, source, job, item, location, unit: String
+    let holder: String?
+    let quantity, ordered, received, reported, pending, cancelled: Int
+    let certain: Bool
+    let events: [Event]
+    var id: String { order }
+}
+
+struct Stock: Decodable {
+    struct Lot: Decodable, Identifiable {
+        let lot, item, location, unit: String
+        let usable, observedAt: Int?
+        let committed, available, shortage: Int
+        let countRequired: Bool
+        var id: String { lot }
+    }
+    let project: String
+    let authority, certain, reconciled: Bool
+    let generation: Int
+    let lots: [Lot]
+    let orders: [Order]
+}
+
+struct Bill: Decodable {
+    struct Subtotal: Hashable {
+        let currency, tax, amount: String
+        let partial: Bool
+    }
+
+    var subtotals: [Subtotal] {
+        let partial = incomplete || subtotalByTax.count > 1
+        return subtotalByTax.keys.sorted().flatMap { currency in
+            let amounts = subtotalByTax[currency] ?? [:]
+            return amounts.sorted { $0.key < $1.key }.map {
+                Subtotal(currency: currency, tax: $0.key, amount: $0.value, partial: partial || amounts.count > 1)
+            }
+        }
+    }
+
+    struct Offer: Decodable {
+        let date, price, currency, tax: String
+        let fee: String?
+        let pack: UInt64
+    }
+    struct Item: Decodable {
+        let unit, location: String
+        let variant, substitutionClass: String?
+        let offer: Offer?
+    }
+    struct Demand: Decodable {
+        let path: [String]
+        let quantity: UInt64
+        let project: String?
+    }
+    struct Conflict: Decodable {
+        let project: String
+        let item: Item?
+    }
+    struct Line: Decodable {
+        let item: Item?
+        let paths: [Demand]
+        let fitted, heldForJobs, uncovered: UInt64?
+        let free, missing, buy, packs, pending, coveredByOrders: UInt64?
+        let stockIssue, cost, installedValue: String?
+        let orders: [Order]?
+    }
+    let lines: [String: Line]
+    let incomplete: Bool
+    let subtotalByTax: [String: [String: String]]
+    let asOf, generation: Int?
+    let authority: String?
+    let unmatchedOrders: [Order]?
+    let conflicts: [String: [Conflict]]?
+}
+
+struct BillComparison: Decodable {
+    let checkpoint, manifest: String
+    let snapshot, current: Bill
+}
+
+// A what-if calculation for one currency and tax treatment. Never write these
+// amounts back as purchases, counts, offers or owner decisions.
+struct Budget: Equatable {
+    struct Cost: Identifiable, Equatable {
+        let id = UUID()
+        var name = "", amount = ""
+    }
+    struct Forecast {
+        let known, remaining: Decimal?
+        let gaps: [String]
+    }
+    var currency = "", tax = "", limit = "", paid = "", committed = ""
+    var costs = [Cost()]
+
+    func forecast(bill: Bill.Subtotal?, checked: Bool) -> Forecast? {
+        guard checked, currency.wholeMatch(of: /[A-Z]{3}/) != nil,
+              !tax.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        var gaps: [String] = []
+        func amount(_ text: String, _ label: String) -> Decimal? {
+            let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard value.wholeMatch(of: /[0-9]{1,24}([.,][0-9]{1,9})?/) != nil else {
+                gaps.append(label)
+                return nil
+            }
+            return Decimal(string: value.replacingOccurrences(of: ",", with: "."), locale: Locale(identifier: "en_US_POSIX"))
+        }
+        let budget = amount(limit, "Budget")
+        var amounts = [amount(paid, "Paid"), amount(committed, "Unpaid commitments")]
+        if let bill {
+            guard currency == bill.currency && tax == bill.tax else { return nil }
+            amounts.append(amount(bill.amount, "Bill subtotal"))
+            if bill.partial { gaps.append("Other prices or unresolved bill lines") }
+        }
+        for cost in costs {
+            let name = cost.name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let value = amount(cost.amount, name.isEmpty ? "Additional cost" : name)
+            if name.isEmpty && value != 0 { gaps.append("Cost name") }
+            amounts.append(value)
+        }
+        let entered = amounts.compactMap { $0 }
+        let total = entered.reduce(Decimal.zero, +)
+        return Forecast(known: entered.isEmpty ? nil : total, remaining: gaps.isEmpty ? budget.map { $0 - total } : nil, gaps: gaps)
+    }
+}
+
+struct Batch: Decodable, Identifiable {
+    let batch, checkpoint: String
+    let version: Int
+    var id: String { batch }
+}
+
+struct Build: Decodable {
+    struct Position: Decodable {
+        let planned, state: String
+        let actual, description, lot, source, at: String?
+    }
+    struct Trial: Decodable {
+        let check, checkpointApplicability, applicability: String
+        let capturedAt: String?
+        let positions, missingSubjects, afterTrial: [String]
+    }
+    struct Unit: Decodable {
+        let root, applicability: String
+        let positions: [String: Position]
+        let affectedChecks: [String: [String]]
+        let evidence: [String: Trial]
+    }
+    let batch, checkpoint: String
+    let version: Int
+    let units: [String: Unit]
 }
 
 struct Agents: Decodable {
@@ -266,7 +521,7 @@ actor Project {
     }
 
     // One operation per process. Drain output before waiting, even for large manifests.
-    private func run<T: Decodable>(_ args: [String], input: Data? = nil, as: T.Type) throws -> T {
+    private func response(_ args: [String], input: Data?) throws -> Data {
         let task = Process()
         let pipe = Pipe()
         let stdin = Pipe()
@@ -284,13 +539,18 @@ actor Project {
             let detail = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw OwnerError(detail.isEmpty ? "No receipt arrived. Refresh before trying again." : detail)
         }
-        let decoder = JSONDecoder()
-        decoder.keyDecodingStrategy = .convertFromSnakeCase
-        let envelope = try decoder.decode(Envelope.self, from: data)
+        let envelope = try JSONDecoder().decode(Envelope.self, from: data)
         guard envelope.version == 1, identity == nil || identity == envelope.project else {
             throw OwnerError("The service or project changed. Close the project and open it again.")
         }
         identity = envelope.project
+        return data
+    }
+
+    private func run<T: Decodable>(_ args: [String], input: Data? = nil, as: T.Type) throws -> T {
+        let data = try response(args, input: input)
+        let decoder = JSONDecoder()
+        decoder.keyDecodingStrategy = .convertFromSnakeCase
         do {
             return try decoder.decode(T.self, from: data)
         } catch {
@@ -298,11 +558,15 @@ actor Project {
         }
     }
 
-    private func api<T: Decodable>(_ body: [String: Any], as: T.Type) throws -> T {
+    private func requestData(_ body: [String: Any]) throws -> Data {
         var request = body
         request["protocol"] = 1
         request["project"] = identity
-        return try run(["api", store.path], input: JSONSerialization.data(withJSONObject: request), as: T.self)
+        return try JSONSerialization.data(withJSONObject: request)
+    }
+
+    private func api<T: Decodable>(_ body: [String: Any], as: T.Type) throws -> T {
+        try run(["api", store.path], input: requestData(body), as: T.self)
     }
 
     func status() throws -> Status {
@@ -337,9 +601,63 @@ actor Project {
     }
 
     func inspect(_ draft: Draft, previous: Draft?) throws -> InspectionReport {
+        try Task.checkCancellation()
         var request = ["op": "native.inspect", "checkpoint": draft.id]
         request["previous"] = previous?.id
         return try api(request, as: InspectionReport.self)
+    }
+
+    func brief(_ draft: Draft, previous: Draft?, query: String = "") throws -> Brief {
+        try Task.checkCancellation()
+        var request = ["op": "native.brief", "checkpoint": draft.id]
+        request["previous"] = previous?.id
+        if !query.isEmpty { request["query"] = query }
+        return try api(request, as: Brief.self)
+    }
+
+    func stock() throws -> Stock {
+        try api(["op": "library.stock.status"], as: Stock.self)
+    }
+
+    func bill(_ draft: Draft, stock: URL) throws -> BillComparison {
+        let result = try run(["open", store.path, "bill", draft.id, "--stock", stock.path], as: BillComparison.self)
+        guard result.checkpoint == draft.id && result.manifest == draft.manifest else {
+            throw OwnerError("The plan changed. Refresh and check the save before you continue.")
+        }
+        return result
+    }
+
+    // Keep service demand fields and item IDs intact across the two stores.
+    private func demand(_ draft: Draft) throws -> Data {
+        let request = try requestData(["op": "library.stock.demand", "checkpoint": draft.id])
+        return try response(["api", store.path], input: request)
+    }
+
+    func combinedBill(_ selections: [(Project, Draft)]) async throws -> Bill {
+        var plans: [[String: Any]] = []
+        for (project, draft) in selections {
+            try Task.checkCancellation()
+            let data = try await project.demand(draft)
+            guard let reply = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+                  let demand = reply["demand"] as? [String: Any],
+                  demand["checkpoint"] as? String == draft.id, demand["manifest"] as? String == draft.manifest,
+                  demand["project"] as? String == reply["project"] as? String else {
+                throw OwnerError("The plan changed. Reload the selected projects.")
+            }
+            plans.append(["demand": demand])
+        }
+        return try api(["op": "library.stock.bill", "plans": plans], as: Bill.self)
+    }
+
+    func batches() throws -> [Batch] {
+        struct Listing: Decodable { let batches: [Batch] }
+        return try api(["op": "manufacturing.list"], as: Listing.self).batches
+    }
+
+    func build(_ batch: String, version: Int? = nil) throws -> Build {
+        var request: [String: Any] = ["op": "manufacturing.inspect", "batch": batch]
+        request["version"] = version
+        return try api(request, as: Build.self)
     }
 
     func entries(_ draft: Draft) throws -> [Entry] {

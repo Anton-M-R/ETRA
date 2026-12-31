@@ -60,7 +60,7 @@ struct Review: View {
         } else {
             Card {
                 Title("No saves yet", "folder")
-                Text("Copy files to create the first proposal. Add an etra.json file to the copy to define engineering checks.")
+                Text("Copy files to create the first proposal. You can inspect saved records and dependencies before defining any checks.")
                 Button("Copy Existing Files…") { session.chooseSource(new: false) }
             }
         }
@@ -85,7 +85,7 @@ private struct Inspection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if loading { ProgressView("Reading saved files…").controlSize(.small) }
-            if let error { Notice(error, problem: true) }
+            if let error { Notice("Refresh to check this save again. \(error)", problem: true) }
             if !loading && error == nil {
                 if !engineering { files }
                 if let report {
@@ -93,8 +93,9 @@ private struct Inspection: View {
                 }
                 if let engineeringError {
                     Notice("Engineering comparison unavailable. \(engineeringError)", problem: true)
-                } else if report == nil {
-                    Notice("This save has no etra.json. Its files can be compared, but engineering effects are unknown.")
+                }
+                if engineering || report == nil {
+                    NativeReview(project: context.project, draft: draft, previous: previous)
                 }
                 if engineering { files }
                 Card {
@@ -167,7 +168,9 @@ private struct Inspection: View {
                 }
                 Text("Manifest SHA-256 · \(draft.manifest)").font(.caption.monospaced()).textSelection(.enabled)
             }
-            NativeDetails(project: context.project, draft: draft, previous: previous)
+            if !engineering && report != nil {
+                Button("Inspect Dependencies and Impact") { session.page = .engineering }
+            }
         }
     }
 
@@ -277,48 +280,5 @@ private struct Findings: View {
     private func bounds(_ value: Engineering.Mode, _ unit: String?) -> String {
         let span = value.min == value.max ? value.min ?? "Unknown" : "\(value.min ?? "?") to \(value.max ?? "?")"
         return "\(span) \(unit ?? "")"
-    }
-}
-
-private struct NativeDetails: View {
-    let project: Project
-    let draft: Draft
-    let previous: Draft?
-    @State private var expanded = false
-    @State private var result: InspectionReport?
-    @State private var error: String?
-
-    var body: some View {
-        DisclosureGroup("Inspect dependencies, interfaces and omissions", isExpanded: $expanded) {
-            if let error { Notice(error, problem: true) }
-            else if let result {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Partial inspection of retained files. A missing link can hide other affected results.")
-                        .foregroundStyle(.secondary)
-                    if result.interrupted { Notice("Capture was interrupted.", problem: true) }
-                    FileNotices(gaps: result.gaps, excluded: result.provenance?.excluded ?? [],
-                                missing: result.missing, unknown: result.unknown)
-                    if let omitted = result.provenance?.omitted, !omitted.isEmpty {
-                        DisclosureGroup("Omitted on import (\(omitted.count))") {
-                            ForEach(omitted, id: \.self) { Text($0) }
-                        }
-                    }
-                    ForEach(result.interfaceChanges.indices, id: \.self) { i in
-                        let item = result.interfaceChanges[i]
-                        Text("Interface · \(item.kind) · \(item.path)")
-                    }
-                    ForEach(result.impact.indices, id: \.self) { i in
-                        let change = result.impact[i]
-                        Text("\(change.from.map { $0 + " → " } ?? "")\(change.path) · \(change.reason)")
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(10)
-            } else { ProgressView("Inspecting saved inputs…") }
-        }
-        .task(id: expanded) {
-            guard expanded && result == nil else { return }
-            error = nil
-            do { result = try await project.inspect(draft, previous: previous) }
-            catch { self.error = error.localizedDescription }
-        }
     }
 }

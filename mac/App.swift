@@ -50,6 +50,11 @@ struct Root: View {
                                     .tag(page)
                             }
                         }
+                        Section("Workshop") {
+                            ForEach([Page.bill, .builds]) { page in
+                                Label(page.rawValue, systemImage: page.symbol).tag(page)
+                            }
+                        }
                     }
                     .safeAreaInset(edge: .top) {
                         HStack(spacing: 10) {
@@ -148,6 +153,8 @@ struct Root: View {
                 case .evidence: Evidence(context: context)
                 case .history: History(context: context)
                 case .agents: AgentActivity(context: context)
+                case .bill: Workshop(context: context)
+                case .builds: Builds(context: context)
                 }
             }
             .padding(28).frame(maxWidth: 940, alignment: .leading)

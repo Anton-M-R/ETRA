@@ -4,6 +4,7 @@ import Observation
 enum Page: String, CaseIterable, Identifiable {
     case decision = "Decision", proposals = "Proposals", files = "Working copies"
     case evidence = "Evidence", engineering = "Engineering", agents = "Agents", history = "History"
+    case bill = "Bill and stock", builds = "Builds"
     var id: String { rawValue }
     var symbol: String {
         switch self {
@@ -14,6 +15,8 @@ enum Page: String, CaseIterable, Identifiable {
         case .engineering: "function"
         case .agents: "person.2"
         case .history: "clock.arrow.circlepath"
+        case .bill: "shippingbox"
+        case .builds: "wrench.and.screwdriver"
         }
     }
 }
@@ -49,7 +52,14 @@ class Session {
     var savedFolder: URL?
     var candidate: String?
     var previous: String?
-    var recent: [String] = UserDefaults.standard.stringArray(forKey: "recentProjects") ?? []
+    var stockStore: URL?
+    private let rememberRecents: Bool
+    var recent: [String]
+
+    init(rememberRecents: Bool = true) {
+        self.rememberRecents = rememberRecents
+        recent = rememberRecents ? UserDefaults.standard.stringArray(forKey: "recentProjects") ?? [] : []
+    }
 
     func perform(_ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
@@ -99,9 +109,12 @@ class Session {
             page = .decision
             candidate = nil
             previous = nil
-            let path = project.store.path
-            recent = Array(([path] + recent.filter { $0 != path }).prefix(5))
-            UserDefaults.standard.set(recent, forKey: "recentProjects")
+            stockStore = nil
+            if rememberRecents {
+                let path = project.store.path
+                recent = Array(([path] + recent.filter { $0 != path }).prefix(5))
+                UserDefaults.standard.set(recent, forKey: "recentProjects")
+            }
         }
         if status.draft(candidate) == nil {
             candidate = (status.heads.first { $0.id != status.intent } ?? status.heads.first)?.id

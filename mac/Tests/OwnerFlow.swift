@@ -2,6 +2,175 @@ import Foundation
 
 @main
 struct OwnerFlow {
+    static func checkBudget() {
+        var estimate = Budget(currency: "EUR", tax: "included", limit: "100", paid: "20.10", committed: "30",
+                              costs: [.init(name: "Shipping", amount: "4,90"), .init(name: "Tools", amount: "5")])
+        precondition(estimate.forecast(bill: nil, checked: false) == nil)
+        let manual = estimate.forecast(bill: nil, checked: true)
+        precondition(manual?.known == 60 && manual?.remaining == 40)
+        let offer = Bill.Subtotal(currency: "EUR", tax: "included", amount: "45.25", partial: false)
+        precondition(estimate.forecast(bill: offer, checked: true)?.remaining == Decimal(string: "-5.25"))
+        estimate.committed = ""
+        let incomplete = estimate.forecast(bill: offer, checked: true)
+        precondition(incomplete?.known == Decimal(string: "75.25") && incomplete?.remaining == nil)
+        estimate.committed = "0"
+        estimate.tax = "excluded"
+        precondition(estimate.forecast(bill: offer, checked: true) == nil)
+        estimate.tax = "included"
+        estimate.currency = "USD"
+        precondition(estimate.forecast(bill: offer, checked: true) == nil)
+    }
+
+    static func checkReview(root: URL, executable: URL) async throws {
+        let project = Project(store: root.appending(path: "Design"), executable: executable)
+        let source = root.appending(path: "Inputs")
+        let work = root.appending(path: "Managed")
+        let records = "controller/.engtrace/records"
+        try FileManager.default.createDirectory(at: source.appending(path: records), withIntermediateDirectories: true)
+        let requirement = """
+        {"pin":"fit@1","digest":"v1","state":"draft","spec":{"id":"fit","kind":"constraint","title":"Cable clearance",
+         "criterion":"Keep 12 mm free","open":["Check bend radius"]}}
+        """
+        let assembly = """
+        {"pin":"deck@1","digest":"v2","inputs":{"fit@1":"v1"},
+         "spec":{"id":"deck","kind":"assembly","title":"Instrument deck"}}
+        """
+        let choice = """
+        {"pin":"route@1","digest":"v3","spec":{"id":"route","kind":"decision","title":"Use the rear exit",
+         "choice":"deck@1","reason":"Avoid the motor"}}
+        """
+        let part = """
+        {"pin":"plug@2","digest":"v4","spec":{"kind":"part","id":"plug","title":"Cable plug",
+         "unit_cost":"1.30","currency":"EUR","pack":4}}
+        """
+        for (name, body) in [("fit", requirement), ("deck", assembly), ("route", choice), ("plug", part)] {
+            try Data(body.utf8).write(to: source.appending(path: "\(records)/\(name).json"))
+        }
+        try await project.create()
+        let inventory = try await project.inventory(source)
+        try await project.adopt(source, inventory: inventory.inventory, include: inventory.files.map(\.path),
+                                proposal: "Layout", to: work)
+        let original = try await project.overview().drafts.first.unwrap()
+        let revised = requirement.replacingOccurrences(of: "12 mm", with: "16 mm")
+        try Data(revised.utf8).write(to: work.appending(path: "\(records)/fit.json"))
+        _ = try await project.workspaces(save: true)
+        let status = try await project.overview()
+        let save = try status.drafts.last.unwrap()
+        let report = try await project.inspect(save, previous: original)
+        precondition(report.records(matching: "16 MM", in: .requirements).map(\.pin) == ["fit@1"])
+        precondition(report.records(matching: "12 mm", in: .all).isEmpty)
+        precondition(report.records(matching: "bend radius", in: .issues).count == 1)
+        precondition(report.records(matching: "motor", in: .decisions).map(\.pin) == ["route@1"])
+        precondition(report.records(matching: "eur 1.30", in: .workshop).first?.fields["unit_cost"] == "1.30")
+        let deck = try report.records(matching: "deck", in: .architecture).first.unwrap()
+        precondition(report.dependencies.contains { $0.from.hasSuffix("fit.json") && $0.to == deck.path })
+        precondition(report.impact.contains { $0.from == deck.path && $0.path.hasSuffix("route.json") })
+        let summary = try await project.brief(save, previous: original, query: "clearance")
+        precondition(summary.checkpoint == save.id && summary.brief.contains("fit@1") && !summary.interrupted)
+        precondition(summary.issues.contains { $0.text == "Check bend radius" })
+        precondition(summary.decisions.first?.choice == "deck@1")
+        precondition(summary.changes?.affected.contains { $0.pin == "route@1" } == true)
+        let unchanged = try await project.overview()
+        precondition(unchanged.intent == nil && unchanged.revision == status.revision)
+        // A new revision leaves the earlier file and all its consumers untouched.
+        let next = revised.replacingOccurrences(of: "fit@1", with: "fit@2")
+        try Data(next.utf8).write(to: work.appending(path: "\(records)/next.json"))
+        _ = try await project.workspaces(save: true)
+        let latest = try await project.overview().drafts.last.unwrap()
+        let change = try await project.brief(latest, previous: save)
+        let details = try await project.inspect(latest, previous: save)
+        let paths = details.combinedImpact(change).map(\.path)
+        precondition(paths.count == 3 && paths.contains(deck.path) && paths.contains("\(records)/route.json"))
+    }
+
+    static func checkWorkshop(root: URL, executable: URL) async throws {
+        let design = Project(store: root.appending(path: "Build plan"), executable: executable)
+        let stock = Project(store: root.appending(path: "Stock"), executable: executable)
+        let source = root.appending(path: "Board")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: false)
+        let model = """
+        {"schema":"etra.engineering/1","definitions":{"board":{},"heater":{"parts":{"element":1}},
+          "mount":{"parts":{"clip":1}}},"occurrences":{"card":{"definition":"board"},
+          "H1":{"definition":"heater","parent":"card"},"P1":{"definition":"mount","parent":"card"}},
+          "items":{"element":{"unit":"each","location":"lab","offer":{"date":"2026-12-01",
+          "pack":4,"price":"1.25","fee":"0.40","currency":"EUR","tax":"included"}},
+          "other":{"unit":"each","location":"lab"},"clip":{"unit":"each","location":"lab"}}}
+        """
+        try Data(model.utf8).write(to: source.appending(path: "etra.json"))
+        try await design.create()
+        try await stock.create()
+        let inventory = try await design.inventory(source)
+        try await design.adopt(source, inventory: inventory.inventory, include: ["etra.json"],
+                               proposal: "Pilot", to: root.appending(path: "Plan copy"))
+        let status = try await design.overview()
+        let plan = try status.drafts.first.unwrap()
+
+        // The app only reads workshop data. Seed records through the same bundled owner API.
+        func record(_ store: Project, _ op: String, _ fields: [String: Any] = [:]) throws {
+            let process = Process()
+            let input = Pipe()
+            process.executableURL = executable
+            process.arguments = ["api", store.store.path]
+            process.standardInput = input
+            process.standardOutput = FileHandle.nullDevice
+            var body = fields
+            body["op"] = op
+            body["request_id"] = UUID().uuidString
+            if op.hasPrefix("library.") { body["reason"] = "Workshop test" }
+            try process.run()
+            try input.fileHandleForWriting.write(contentsOf: JSONSerialization.data(withJSONObject: body))
+            try input.fileHandleForWriting.close()
+            process.waitUntilExit()
+            precondition(process.terminationStatus == 0)
+        }
+        try record(stock, "library.stock.open")
+        try record(stock, "library.stock.observe", ["item": "element", "unit": "each", "location": "lab",
+                   "usable": 0, "observed_at": Int(Date().timeIntervalSince1970) - 60])
+        try record(stock, "library.stock.order", ["source": "PO 7", "holder": status.project, "job": "card",
+                   "item": "element", "unit": "each", "location": "lab", "quantity": 1])
+        let ledger = try await stock.stock()
+        precondition(ledger.authority && ledger.orders.first?.pending == 1 && ledger.lots.first?.available == 0)
+        let order = try ledger.orders.first.unwrap()
+        try record(stock, "library.stock.receive", ["order": order.id, "source": "Parcel", "state": "reported",
+                   "quantity": 1, "at": Int(Date().timeIntervalSince1970) - 5])
+        let delivery = try await stock.stock()
+        precondition(delivery.orders.first?.reported == 1 && delivery.orders.first?.received == 0)
+        let bill = try await design.bill(plan, stock: stock.store)
+        let current = try bill.current.lines["element"].unwrap()
+        precondition(bill.snapshot.subtotalByTax["EUR"]?["included"] == "1.65" && bill.snapshot.incomplete)
+        let estimate = Budget(currency: "EUR", tax: "included", limit: "100", paid: "0", committed: "0",
+                              costs: [.init(name: "Freight", amount: "2.50")])
+        let partial = estimate.forecast(bill: try bill.snapshot.subtotals.first.unwrap(), checked: true)
+        precondition(partial?.known == Decimal(string: "4.15") && partial?.remaining == nil)
+        precondition(current.free == 0 && current.missing == 1 && current.coveredByOrders == 1 && current.buy == 0)
+        precondition(bill.current.lines["clip"]?.stockIssue == "no_matching_lot" && bill.current.lines["clip"]?.buy == nil)
+        let other = Project(store: root.appending(path: "Second project"), executable: executable)
+        try await other.create()
+        let changedUnit = model.replacingOccurrences(of: #""clip":{"unit":"each""#, with: #""clip":{"unit":"pair""#)
+        try Data(changedUnit.utf8).write(to: source.appending(path: "etra.json"))
+        let revision = try await other.inventory(source)
+        try await other.adopt(source, inventory: revision.inventory, include: ["etra.json"],
+                              proposal: "Second plan", to: root.appending(path: "Second copy"))
+        let second = try await other.overview().drafts.first.unwrap()
+        let combined = try await stock.combinedBill([(design, plan), (other, second)])
+        precondition(combined.lines["element"]?.fitted == 2 && combined.lines["element"]?.buy == 4)
+        let conflict = try combined.lines["clip"].unwrap()
+        precondition(conflict.stockIssue == "item_conflict" && conflict.fitted == nil && conflict.heldForJobs == nil)
+        precondition(conflict.buy == nil && combined.conflicts?["clip"]?.count == 2)
+        try record(design, "manufacturing.create", ["batch": "Cards", "checkpoint": plan.id, "units": ["SN_1": "card"]])
+        try record(design, "manufacturing.record", ["batch": "Cards", "expected_version": 0, "source": "Log 4",
+                   "at": "2026-12-01T10:15Z", "observations": ["SN_1": ["H1": ["state": "installed", "item": "other", "lot": "B"]]]])
+        let batches = try await design.batches()
+        precondition(batches.map(\.batch) == ["Cards"] && batches.first?.version == 1)
+        let batch = try await design.build("Cards")
+        let unit = try batch.units["SN_1"].unwrap()
+        precondition(batch.checkpoint == plan.id && batch.version == 1 && unit.applicability == "unresolved")
+        precondition(unit.positions["H1"]?.state == "substituted" && unit.positions["H1"]?.lot == "B")
+        precondition(unit.positions["P1"]?.state == "unobserved" && unit.evidence.isEmpty)
+        let first = try await design.build("Cards", version: 0)
+        precondition(first.units["SN_1"]?.positions["H1"]?.state == "unobserved")
+    }
+
     static func checkMissingReferences() {
         let historical = [
             Missing(path: ".engtrace/previous.json", target: "housing.step"),
@@ -27,8 +196,11 @@ struct OwnerFlow {
     @MainActor
     static func main() async throws {
         checkMissingReferences()
+        checkBudget()
         let root = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         let executable = root.appending(path: "ETRA.app/Contents/MacOS/etrad")
+        try await checkWorkshop(root: root, executable: executable)
+        try await checkReview(root: root, executable: executable)
         func project(_ name: String) -> Project {
             Project(store: root.appending(path: name), executable: executable)
         }
@@ -69,7 +241,7 @@ struct OwnerFlow {
         """
         try Data(method.utf8).write(to: claim.appending(path: "method.json"))
         let reopened = project("My project")
-        let session = Session()
+        let session = Session(rememberRecents: false)
         session.context = Context(project: reopened, status: original, workspaces: [], syncError: nil)
         session.panel = .decide(.goal("Unsaved text"))
         await session.reconcileAfterEditing()
@@ -80,8 +252,9 @@ struct OwnerFlow {
         await session.reconcileAfterEditing()
         let paused = try await reopened.overview()
         precondition(paused.drafts.count == 1 && session.context?.status.paused == true)
-        let pausedWindow = Session()
+        let pausedWindow = Session(rememberRecents: false)
         try await pausedWindow.load(project("My project"))
+        precondition(pausedWindow.recent.isEmpty)
         precondition(pausedWindow.context?.workspaces.first?.state == "editing")
         let saved = try pausedWindow.context.unwrap().workspaces.first.unwrap()
         precondition(saved.checkpoint == input.id && saved.published)

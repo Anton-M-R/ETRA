@@ -98,6 +98,9 @@ struct Overview: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button("Engineering", systemImage: "point.3.connected.trianglepath.dotted") {
+                session.inspect(draft, page: .engineering)
+            }
             if chosen {
                 Button("Inspect") { session.inspect(draft) }
             } else {
