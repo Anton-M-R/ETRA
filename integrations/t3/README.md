@@ -25,7 +25,9 @@ The server trial requests children through T3's delegation interface.
 For an ordinary turn, T3 sends up to 500 characters of the user's message
 to the local [bridge](bridge/README.md) to focus the project brief. T3 quotes
 the brief as untrusted data in the provider prompt. It keeps the original
-message in the conversation. Slash commands keep their command syntax.
+message in the conversation. For questions about next steps, T3 asks the
+model to cite the recorded direction and active holds before it suggests
+work. Check the cited records. Slash commands keep their command syntax.
 If the working folder or checkpoint changes during startup, T3 stops before
 it sends the prompt. Retry to use the current files and brief.
 

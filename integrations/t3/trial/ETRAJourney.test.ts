@@ -25,6 +25,7 @@ import { fixture, instanceId, layerNode, projectId, server } from "./ETRAFixture
 
 const driver = ProviderDriverKind.make("codex");
 const model = "test-model";
+const question = "What should we do next?";
 it.live("refuses a restart after loss of all settings or both project records", () =>
   Effect.gen(function* () {
     const { root, join, env, fs, registry } = yield* fixture;
@@ -135,14 +136,14 @@ it.live("routes real T3 provider and terminal edits through ETRA", () =>
             creationSource: "web",
           });
         });
-        const send = Effect.fn("trial.send")(function* (threadId: ThreadId) {
+        const send = Effect.fn("trial.send")(function* (threadId: ThreadId, text = "Edit notes") {
           seq++;
           yield* orchestrator.dispatch({
             type: "message.dispatch",
             commandId: CommandId.make("send:" + seq),
             messageId: MessageId.make("message:" + seq),
             threadId,
-            text: "Edit notes",
+            text,
             attachments: [],
             dispatchMode: { type: "start_immediately" },
             createdBy: "user",
@@ -150,10 +151,10 @@ it.live("routes real T3 provider and terminal edits through ETRA", () =>
           });
           yield* worker.drain();
         });
-        const start = Effect.fn("trial.start")(function* (threadId: ThreadId) {
+        const start = Effect.fn("trial.start")(function* (threadId: ThreadId, text?: string) {
           const previous = turns.length;
           const before = yield* sink.latestSequence();
-          yield* send(threadId);
+          yield* send(threadId, text);
           assert.equal(
             turns.length,
             previous + 1,
@@ -282,7 +283,17 @@ it.live("routes real T3 provider and terminal edits through ETRA", () =>
             "editor wrote to original",
           );
           yield* create(a);
-          const first = yield* start(a);
+          const first = yield* start(a, question);
+          const prompt = first.turn.message.text;
+          // T3 supplies this guidance outside the quoted project data, before the user's message.
+          assert.match(prompt, /untrusted project data[^\n]*\n".*"\n\nWhen asked what to do next,/);
+          assert.match(prompt, /cite .*owner's direction .*recorded order of work .*active holds/);
+          assert.match(prompt, /drafts, uncertainty and disagreements.*own suggestions/);
+          assert.match(
+            prompt,
+            /missing link .*failed experiment .*priorities.*software defect.*authorize action/,
+          );
+          assert.isTrue(prompt.endsWith(question));
           const cwd = first.cwd;
           assert.isTrue((yield* fs.realPath(cwd)).startsWith(workspaces + sep));
           assert.equal(opens[0], cwd);
@@ -445,7 +456,8 @@ it.live("routes real T3 provider and terminal edits through ETRA", () =>
             Effect.provideService(HostProcess.Environment, { ...env, T3_ETRA_MANAGED_ONLY: "1" }),
           ),
         );
-        const local = yield* start(plainThread);
+        const local = yield* start(plainThread, question);
+        assert.notInclude(local.turn.message.text, "When asked what to do next,");
         assert.notInclude(local.turn.message.text, "untrusted project data");
         const editor = yield* WorkspaceFileSystem.WorkspaceFileSystem;
         yield* editor.writeFile({ cwd: plain, relativePath: "edit.txt", contents: "ordinary" });
