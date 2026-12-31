@@ -1,9 +1,9 @@
 [package]
 name = "etrad"
-version = "0.2.0-dev.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Local draft history for ETRA scratch workspaces"
+description = "Local ETRA project service for draft history, owner decisions, engineering checks and agent coordination."
 license = "MIT"
 publish = false
 

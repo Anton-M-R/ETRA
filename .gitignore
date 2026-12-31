@@ -6,8 +6,11 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .venv/
+.pytest_cache/
 .ruff_cache/
 /build/
 /dist/
 /target/
 /service/target/
+/mac/.build/
+/mac/build/
