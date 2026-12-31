@@ -8,7 +8,7 @@ It never uses the original project as a fallback. Use Python 3.11 or later on
 
 ## Set up
 
-Use [Workbench](../fork/README.md) for normal T3 providers or the
+Use [t3etra](../fork/README.md) for normal T3 providers or the
 [patched web client](../setup/README.md) for the offline macOS trial.
 Both helpers create the independent project records and the bridge binding.
 The command below creates only a bridge binding. Use it with the owner
@@ -172,7 +172,7 @@ A changed start checkpoint or turn state can go undetected.
 ## Limits
 
 - The bridge runs with owner access. Its folder checks cannot restrict an
-  agent with unrestricted access to the same account. The Workbench agent
+  agent with unrestricted access to the same account. The t3etra agent
   runs outside the ETRA terminal sandbox. See the [write limits](../README.md#write-limits).
 - ETRA does not save Git metadata, links, caches, `.env` files or new names that
   look sensitive, such as names containing `password`. The bridge lists them on

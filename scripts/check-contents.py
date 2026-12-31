@@ -10,6 +10,8 @@ import tarfile
 EXECUTABLES = {
     "integrations/t3/bridge/etra-t3",
     "integrations/t3/fork/etra-fork",
+    "integrations/t3/fork/etra-update",
+    "integrations/t3/fork/start",
     "integrations/t3/isolation/etra-isolate",
     "integrations/t3/setup/etra-t3-start",
     "migration/etra-migrate",
@@ -30,6 +32,7 @@ REQUIRED = EXECUTABLES | {
     "integrations/t3/bridge/test_etra_t3.py",
     "integrations/t3/fork/README.md",
     "integrations/t3/fork/test_fork.py",
+    "integrations/t3/fork/test_update.py",
     "integrations/t3/isolation/test_isolation.py",
     "integrations/t3/live/ETRALive.test.ts",
     "integrations/t3/live/ETRANormal.test.ts",

@@ -7,7 +7,7 @@ ETRA keeps engineering files, design choices and evidence on your computer. You 
 | What you want to do | Where to start |
 | --- | --- |
 | Review two designs and undo a decision without an agent | [ETRA for Mac](#start-on-a-mac) and its local service `etrad` |
-| Use your usual T3 providers with ETRA | [Build ETRA Workbench on Apple silicon](integrations/t3/fork/README.md) |
+| Use your usual T3 providers with ETRA | [Install t3etra on Apple silicon](integrations/t3/fork/README.md) |
 | Try a migration, give a T3 conversation a separate copy and return to the original workflow | [Disposable project walkthrough](docs/testing.md#disposable-project) |
 | Check a bill, inspect an order or find a substitution on one unit | [Workshop and builds](#workshop-and-builds) |
 | Trace requirements and test results in a Git repository | [`etra` and the reader example](#use-etra-in-a-git-repository) |
@@ -38,9 +38,9 @@ Follow the [Mac test plan](docs/testing.md#mac-trial). For scripts and Linux, us
 
 ## Managed T3
 
-To use your usual providers, build [ETRA Workbench](integrations/t3/fork/README.md) locally on a Mac with Apple silicon. Only the `etra` branch of `Anton-M-R/t3code` has this integration. Workbench has its own T3 profile. There is no public Workbench binary or official update feed. [Check for upstream changes and rebuild](docs/install.md#update-workbench) separately.
+To use your usual providers, build [t3etra](integrations/t3/fork/README.md) locally on a Mac with Apple silicon. Only the `etra` branch of `Anton-M-R/t3code` has this integration. t3etra has its own T3 profile. There is no public t3etra binary or official update feed. [Check for upstream changes and rebuild](docs/install.md#update-t3etra) separately.
 
-Use `etra-fork` to name a project, bind a saved checkpoint and launch Workbench. Keep the placeholder folder empty. Select a provider and model in T3. The provider uses its usual sign-in on the host. You may need to sign in again. Use only trusted agents. They can send project data to the provider and act with their host permissions.
+Use `etra-fork` to name a project, bind a saved checkpoint and launch t3etra. Keep the placeholder folder empty. Select a provider and model in T3. The provider uses its usual sign-in on the host. You may need to sign in again. Use only trusted agents. They can send project data to the provider and act with their host permissions.
 
 For an [offline trial](integrations/t3/setup/README.md), use the separate macOS web client with Codex and a local GGUF model or trusted local Responses endpoint. Only this trial runs the provider under the ETRA macOS sandbox. Both routes restrict the [conversation terminal](integrations/t3/README.md#write-limits).
 
@@ -191,7 +191,7 @@ You can also [install a specific source revision](docs/install.md#install-from-s
 
 These limits apply to ETRA for Mac and `etrad`.
 
-- **Owner access is advisory.** Anyone with an unrestricted shell that can open the store and run `etrad` can act as the owner. A working copy does not confine a Workbench agent. The server, bridge, host tools and external editors remain trusted. Check where your provider sends and stores project data.
+- **Owner access is advisory.** Anyone with an unrestricted shell that can open the store and run `etrad` can act as the owner. A working copy does not confine a t3etra agent. The server, bridge, host tools and external editors remain trusted. Check where your provider sends and stores project data.
 - **Stored files are not encrypted.** The project folder and its backups contain complete copies of the files you selected, including any secrets in them. Saved versions stay after you delete a file from the working copy. ETRA has no command to remove one version.
 - **One operation at a time per store.** Use separate local working copies for concurrent writers. Keep stores off network drives and cloud sync services.
 - **File checks prove file integrity only.** Engineering results depend on the inputs you declare. No result gives credit for a physical test.

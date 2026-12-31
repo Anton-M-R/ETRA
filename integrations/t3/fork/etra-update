@@ -1,0 +1,254 @@
+#!/usr/bin/env -S python3 -I
+"""Prepare, install and undo an update of t3etra, the ETRA fork of T3 Code.
+
+prepare   merge the latest stable T3 release, then check, build and sign it
+switch    back up the profile, install the prepared build and publish it to etra
+rollback  return to the previous app and profile
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import signal
+import sqlite3
+import subprocess
+import sys
+import time
+import urllib.request
+from contextlib import closing
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[3]
+FORK = "https://github.com/Anton-M-R/t3code.git"
+UPSTREAM = "https://github.com/pingdotgg/t3code.git"
+LATEST = "https://api.github.com/repos/pingdotgg/t3code/releases/latest"
+SUPPORT = Path.home() / "Library/Application Support"
+STATE = SUPPORT / "t3etra"
+SOURCE = STATE / "source"
+BUILD = SOURCE / "release/etra/mac-arm64/t3etra.app"
+BACKUPS = STATE / "backups"
+READY = STATE / "ready"
+INSTALLED = STATE / "installed"
+PROFILE = SUPPORT / "ETRA Fork/t3"
+PROGRAM = "Contents/MacOS/t3etra"
+KEEP = 3
+# This upstream test builds a path that macOS never accepts. GitHub runs it on Linux.
+SKIP = "^(?!.*issues URLs the contracts accept for images in deeply nested folders)"
+FILTERS = [".", "t3...", "@t3tools/desktop...", "@t3tools/web..."]
+FILTERS += ["@t3tools/scripts...", "@t3tools/oxlint-plugin-t3code..."]
+
+
+def stop(message):
+    sys.exit(f"NEEDS WORK: {message}")
+
+
+def git(*args, check=True):
+    result = subprocess.run(["git", *args], cwd=SOURCE, text=True, capture_output=True, check=False)
+    if check and result.returncode:
+        stop(f"git {args[0]} failed in {SOURCE}. {result.stderr.strip()}")
+    return result.stdout.strip() if check else result.returncode == 0
+
+
+def step(*command, **env):
+    print("+", *command, flush=True)
+    clean = {k: v for k, v in os.environ.items() if not k.startswith(("T3", "ELECTRON_", "VITE_"))}
+    if subprocess.run(command, cwd=SOURCE, env=clean | env, check=False).returncode:
+        stop(f"`{' '.join(map(str, command))}` failed in {SOURCE}. Fix it there and commit.")
+
+
+def read(path):
+    return path.read_text().strip() if path.exists() else ""
+
+
+def merge(ref, message):
+    if not git("merge", "--no-edit", "-m", message, ref, check=False):
+        check_merged()
+        stop(f"cannot merge {ref} in {SOURCE}.")
+
+
+def check_merged():
+    if files := git("diff", "--name-only", "--diff-filter=U"):
+        stop(f"resolve and commit these conflicts in {SOURCE}:\n{files}")
+    if git("status", "--porcelain", "--untracked-files=no"):
+        stop(f"commit the changes in {SOURCE}.")
+
+
+def prepare(_app):
+    if not SOURCE.exists():
+        STATE.mkdir(parents=True, exist_ok=True)
+        clone = ["git", "clone", "--filter=blob:none", "--branch", "etra", FORK, SOURCE]
+        subprocess.run(clone, check=True)
+    READY.unlink(missing_ok=True)
+    check_merged()
+    release = json.loads(subprocess.check_output(["curl", "-fsSL", "--retry", "3", LATEST]))
+    tag = release["tag_name"]
+    if not re.fullmatch(r"v\d+\.\d+\.\d+", tag):
+        stop(f"unexpected release tag {tag!r}.")
+    git("fetch", "-q", "origin", "etra")
+    merge("FETCH_HEAD", "Merge etra")
+    git("fetch", "-q", UPSTREAM, f"refs/tags/{tag}")
+    base = git("rev-parse", "FETCH_HEAD^{commit}")
+    merge(base, f"Merge T3 Code {tag} into etra")
+    head = git("rev-parse", "HEAD")
+    if head == read(INSTALLED):
+        print(f"UP TO DATE: t3etra already contains T3 Code {tag}.")
+        return
+    install = [part for name in FILTERS for part in ("--filter", name)]
+    step("pnpm", *install, "install", "--frozen-lockfile", "--ignore-scripts")
+    changed = git(
+        "diff", "--name-only", "--diff-filter=d", base, "HEAD", "--", "*.test.ts", "*.story.ts"
+    )
+    # The macOS terminal sandbox needs a short temporary path.
+    step(
+        *("pnpm", "exec", "vp", "test", "run", "--maxWorkers=3", "-t", SKIP, *changed.split()),
+        ETRA_ROOT=str(ROOT),
+        TMPDIR="/private/tmp",
+    )
+    step("pnpm", "exec", "effect-tsgo", "vp", "check")
+    if (SOURCE / ".env.example").exists():
+        shutil.copy(SOURCE / ".env.example", SOURCE / ".env")  # Public T3 Connect settings.
+    step("pnpm", "exec", "vp", "run", "dist:desktop:etra")
+    git("checkout", "--", "pnpm-lock.yaml")  # Homebrew's pnpm adds lines to it.
+    # A stable identity lets macOS keep the keychain and privacy permissions across builds.
+    identities = subprocess.check_output(
+        ["security", "find-identity", "-v", "-p", "codesigning"], text=True
+    )
+    if not (identity := re.search(r"\) (\w+) \"Apple Development", identities)):
+        stop("this Mac has no valid Apple Development certificate. Renew it in Xcode.")
+    step("codesign", "--force", "--deep", "--sign", identity[1], BUILD)
+    step("node", "scripts/smoke-desktop-app.ts", "--executable", BUILD / PROGRAM)
+    check_merged()
+    READY.write_text(head)
+    print(f"READY: T3 Code {tag} with ETRA at {head[:10]} passed every check.")
+
+
+def server():
+    """Return the live server's process and address."""
+    try:
+        state = json.loads((PROFILE / "userdata/server-runtime.json").read_text())
+        os.kill(state["pid"], 0)
+        return state["pid"], state["origin"]
+    except (OSError, ValueError, KeyError):
+        return None, None
+
+
+def quit_app(app):
+    pid, _ = server()
+    if pid is None:
+        return
+    with closing(
+        sqlite3.connect(f"{(PROFILE / 'userdata/statev2.sqlite').as_uri()}?mode=ro", uri=True)
+    ) as db:
+        (busy,) = db.execute(
+            "SELECT count(DISTINCT thread_id) FROM orchestration_v2_projection_runs "
+            "WHERE status IN ('queued', 'preparing', 'starting', 'running', 'waiting')"
+        ).fetchone()
+    if busy:
+        sys.exit(f"BUSY: {busy} conversation(s) in t3etra are active. Try again later.")
+
+    # The desktop app is the parent of its server.
+    def ps(field, process):
+        command = ["ps", "-o", f"{field}=", "-p", str(process)]
+        return subprocess.run(command, text=True, capture_output=True, check=False).stdout.strip()
+
+    while ps("comm", parent := ps("ppid", pid)).startswith(str(app)):
+        pid = int(parent)
+    os.kill(pid, signal.SIGTERM)
+    for _ in range(300):
+        if ps("pid", pid) == "" and server()[0] is None:
+            return
+        time.sleep(0.1)
+    sys.exit("BUSY: t3etra did not quit. Close it on the Mac, then try again.")
+
+
+def start():
+    """Start t3etra as the Dock does. Return whether its server answers."""
+    if not (STATE / "start").exists() or not PROFILE.exists():
+        return True
+    subprocess.Popen(
+        [STATE / "start"],
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + float(os.environ.get("ETRA_START_TIMEOUT", "120"))
+    while time.monotonic() < deadline:
+        time.sleep(0.5)
+        if origin := server()[1]:
+            try:
+                urllib.request.urlopen(f"{origin}/.well-known/t3/environment", timeout=5).close()
+                return True
+            except OSError:
+                pass
+    return False
+
+
+def copy(source, destination):
+    subprocess.run(["cp", "-Rcp", source, destination], check=True)  # An APFS clone is instant.
+
+
+def switch(app):
+    head = read(READY)
+    if not head or head != git("rev-parse", "HEAD") or not BUILD.exists():
+        stop("run `etra-update prepare` until it reports READY.")
+    quit_app(app)
+    if app.exists():
+        backup = BACKUPS / time.strftime("%Y%m%d-%H%M%S")
+        backup.mkdir(parents=True)
+        (backup / "installed").write_text(read(INSTALLED))
+        copy(PROFILE, backup / "t3")
+        app.rename(backup / "t3etra.app")
+    copy(BUILD, app)
+    INSTALLED.write_text(head)
+    if not start():
+        # It can hang without a server, for example behind a password prompt.
+        subprocess.run(["pkill", "-KILL", "-f", f"^{re.escape(str(app / PROGRAM))}"], check=False)
+        undo(app)
+        sys.exit("FAILED: the new version did not start. The previous version runs again.")
+    READY.unlink()
+    for old in sorted(BACKUPS.glob("*"))[:-KEEP]:
+        shutil.rmtree(old)
+    if not git("push", "-q", "origin", "HEAD:etra", check=False):
+        print("WARNING: could not push etra to GitHub. Push it from", SOURCE)
+    print(
+        f"DONE: t3etra now runs {head[:10]}. `etra-update rollback` returns to the previous version."
+    )
+
+
+def undo(app):
+    backups = sorted(path for path in BACKUPS.glob("*") if (path / "t3etra.app").exists())
+    if not backups:
+        sys.exit("There is no previous version to return to.")
+    backup = backups[-1]
+    # Keep the newer app and profile. Conversations since the update are only there.
+    app.rename(backup / "undone.app")
+    PROFILE.rename(backup / "undone-t3")
+    (backup / "t3etra.app").rename(app)
+    (backup / "t3").rename(PROFILE)
+    INSTALLED.write_text(read(backup / "installed"))
+    if not start():
+        sys.exit(f"FAILED: the previous version did not start. See {STATE / 'start.log'}.")
+    return backup
+
+
+def rollback(app):
+    quit_app(app)
+    backup = undo(app)
+    print(f"DONE: t3etra now runs the previous version. The newer profile is in {backup}.")
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    parser.add_argument("--app", type=Path, default="/Applications/t3etra.app")
+    parser.add_argument("action", choices=("prepare", "switch", "rollback"))
+    args = parser.parse_args()
+    {"prepare": prepare, "switch": switch, "rollback": rollback}[args.action](args.app)
+
+
+if __name__ == "__main__":
+    main()

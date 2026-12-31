@@ -89,6 +89,7 @@ PY
 # 1. Missing required component must fail fast.
 for missing in agents worker mac qualification docs/specification integrations/t3/bridge/etra-t3 \
     integrations/t3/fork/README.md integrations/t3/fork/etra-fork integrations/t3/fork/test_fork.py \
+    integrations/t3/fork/etra-update integrations/t3/fork/start integrations/t3/fork/test_update.py \
     integrations/t3/isolation/etra-isolate integrations/t3/setup/etra-t3-start \
     integrations/t3/live/test_live.py \
     migration/AGENT.md qualification/native/run.py; do

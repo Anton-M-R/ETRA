@@ -101,18 +101,17 @@ Look for the open budget question in `README.md`. On a Mac choose **Open Project
 
 For a service-only trial, go directly to [rollback](#rollback). Otherwise choose one of the two Mac setups below. Continue in the temporary directory. Never open the source, store or `working` as a T3 project. Keep the project placeholder empty.
 
-#### Workbench with your usual provider
+#### t3etra with your usual provider
 
-[Build the fork](../integrations/t3/fork/README.md) on Apple silicon first. Set `T3_FORK` to that checkout. Quit any running Workbench. Use a provider you trust with this project and its brief. A turn can send data off the Mac and incur charges. ETRA restricts the conversation terminal. The agent runs with the provider's permissions.
+[Install t3etra](../integrations/t3/fork/README.md) on Apple silicon first. Quit any running t3etra. Use a provider you trust with this project and its brief. A turn can send data off the Mac and incur charges. ETRA restricts the conversation terminal. The agent runs with the provider's permissions.
 
 ```sh
-export T3_FORK=/absolute/path/to/built/t3code
 fork="$ETRA_ROOT/integrations/t3/fork/etra-fork"
 "$fork" --home "$PWD/workbench" bind --name "Sensor hub" --store "$PWD/history" --checkpoint "$base"
 "$fork" --home "$PWD/workbench" launch
 ```
 
-In Workbench, open **Sensor hub**. Select your provider and model. Sign in through the provider if needed. Continue with [the edit check](#check-the-saved-edit).
+In t3etra, open **Sensor hub**. Select your provider and model. Sign in through the provider if needed. Continue with [the edit check](#check-the-saved-edit).
 
 #### Offline trial with a local model
 
@@ -144,13 +143,13 @@ In the separate Chrome window, paste only the text after `#token=` into **Pairin
 1. Choose **Project folder**. Check the model name. Start a conversation with edits enabled. Ask “In `etra.json`, change only the estimated sensor load from 1650 to 1700 mW. Which check changes?”
 2. Check the ETRA opening and save receipts, changed path and exclusions. A model reply alone cannot confirm a save. In the conversation terminal, run `pwd`. Expect a separate ETRA working copy. Check that the placeholder is still empty.
 3. In the ETRA Mac app, refresh `history`. Compare the new save with the migration checkpoint. Expect 5.14 W for `budget`, the same 6 W allocation and no decision. The original and `working` still have 1650 mW.
-4. Finish the turn and stop any remaining tools. Quit Workbench or press Control-C in the offline launcher. Repeat only your `launch` command. Resume the same conversation and ask it to read the load. Expect 1700 mW. Start an independent conversation and expect 1650 mW. Rebinding after shutdown changes the starting point for new independent conversations only.
+4. Finish the turn and stop any remaining tools. Quit t3etra or press Control-C in the offline launcher. Repeat only your `launch` command. Resume the same conversation and ask it to read the load. Expect 1700 mW. Start an independent conversation and expect 1650 mW. Rebinding after shutdown changes the starting point for new independent conversations only.
 
 If the binding is missing, a write reaches the source or a receipt is missing, stop. Keep the folders. Use [bridge recovery](../integrations/t3/bridge/README.md#recovery) before resuming. A terminal close does not trigger a capture. The Mac app skips T3 writers during automatic sync. A scan cannot recover a save that was overwritten before capture.
 
 ### Rollback
 
-If you ran T3, wait for the final receipts. Stop all tools. Quit Workbench or press Control-C in the offline launcher. Preserve **each T3 proposal separately**. In **Proposals**, choose its save and **Restore Files…** to a new folder. From the owner shell you can also run `"$ETRAD_BIN" open history restore CHECKPOINT t3-export` with the exact receipt and a fresh destination. Verify the 1700 mW edit there.
+If you ran T3, wait for the final receipts. Stop all tools. Quit t3etra or press Control-C in the offline launcher. Preserve **each T3 proposal separately**. In **Proposals**, choose its save and **Restore Files…** to a new folder. From the owner shell you can also run `"$ETRAD_BIN" open history restore CHECKPOINT t3-export` with the exact receipt and a fresh destination. Verify the 1700 mW edit there.
 
 Close editors and back up the project to keep its history. Test the backup in a new location. This local exercise does not cover disk loss.
 
@@ -195,7 +194,7 @@ The Mac test drives the project layer of the app and its bundled service. It doe
 
 The Python check runs offline tests for agents, workers, migration, the bridge, isolation, both T3 helpers and native jobs. It also runs the full rehearsal. Check the skip list for missing tools or platforms. The check excludes live models and the separate T3 build. Use a repository checkout for `scripts/`.
 
-Run the [fork checks](../integrations/t3/fork/README.md), [patched server journey](../integrations/t3/README.md#reproduce-the-trial), [isolation tests](../integrations/t3/isolation/README.md#check-the-boundary), [provider trials](../integrations/t3/live/T3.md) and [native tool checks](../qualification/native/README.md) separately. A scripted provider tests routing. Neither a server test nor the [compatibility build](install.md#update-workbench) qualifies the desktop workflow. Populated-board DRC is unsupported in the isolated T3 worker. A successful check on an empty outline does not cover that operation.
+Run the [fork checks](../integrations/t3/fork/README.md), [patched server journey](../integrations/t3/README.md#reproduce-the-trial), [isolation tests](../integrations/t3/isolation/README.md#check-the-boundary), [provider trials](../integrations/t3/live/T3.md) and [native tool checks](../qualification/native/README.md) separately. A scripted provider tests routing. Neither a server test nor the [compatibility build](install.md#update-t3etra) qualifies the desktop workflow. Populated-board DRC is unsupported in the isolated T3 worker. A successful check on an empty outline does not cover that operation.
 
 On Apple silicon with Lima 2.x, run `bash worker/tests/run_live.sh` for the separate VM isolation, timeout and recovery tests. Set `ETRAD_BIN` first. The script downloads a Linux image of about 1 GB and runs one test at a time. CI does not run it.
 

@@ -19,12 +19,15 @@ if not ETRAD.is_file():
     ETRAD = ROOT / "service/target/debug/etrad"
 FORK = os.environ.get("ETRA_T3_TEST_FORK")
 CLI = "apps/server/dist/bin.mjs"
-APP = "release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench"
+START_FILE = HERE / "start"
 
 # Only the external desktop is a stand-in. Never start a provider or read login data.
+# Like the packaged app, it runs its own server code when it starts as Node.
 DESKTOP = """#!/usr/bin/env -S python3 -I
-import json, os
+import json, os, sys
 from pathlib import Path
+if os.environ.pop("ELECTRON_RUN_AS_NODE", None):
+    os.execvp("node", ["node", *sys.argv[1:]])
 Path(os.environ["HOME"], "launch.json").write_text(json.dumps(dict(os.environ)))
 """
 
@@ -34,7 +37,8 @@ class ForkTest(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name).resolve()
-        self.fork = self.root / "T3 fork"
+        self.app = self.root / "t3etra.app"
+        self.cli = self.app / "Contents/Resources/app.asar" / CLI
         self.home = self.root / "ETRA Fork"
         self.state = self.home / "t3/userdata"
         self.marker = self.state / "etra-required"
@@ -45,7 +49,6 @@ class ForkTest(unittest.TestCase):
             "PATH": os.environ["PATH"],
             "HOME": str(self.root),
             "ETRAD_BIN": str(ETRAD.resolve()),
-            "T3_FORK": str(self.fork),
             "SSH_AUTH_SOCK": "/run/agent",
             "ELECTRON_RUN_AS_NODE": "1",
             "NODE_OPTIONS": "--max-old-space-size=4096",
@@ -70,16 +73,15 @@ class ForkTest(unittest.TestCase):
             "--checkpoint",
             self.checkpoint,
         ]
-        app = self.fork / APP
-        app.parent.mkdir(parents=True)
-        app.write_text(DESKTOP)
-        app.chmod(0o700)
-        cli = self.fork / CLI
-        cli.parent.mkdir(parents=True)
+        program = self.app / "Contents/MacOS/t3etra"
+        program.parent.mkdir(parents=True)
+        program.write_text(DESKTOP)
+        program.chmod(0o700)
+        self.cli.parent.mkdir(parents=True)
         if FORK:
-            cli.symlink_to((Path(FORK) / CLI).resolve(strict=True))
+            self.cli.symlink_to((Path(FORK) / CLI).resolve(strict=True))
         else:
-            cli.write_text("process.exit(1)")
+            self.cli.write_text("process.exit(1)")
 
     def tearDown(self):
         self.assertEqual(list(self.profile.iterdir()), [self.profile / "keep"])
@@ -118,7 +120,7 @@ class ForkTest(unittest.TestCase):
 
     def start(self, *args, error=None, home=None):
         result = subprocess.run(
-            [START, "--home", home or self.home, *args],
+            [START, "--home", home or self.home, "--app", self.app, *args],
             check=False,
             env=self.env,
             cwd=self.root,
@@ -136,7 +138,7 @@ class ForkTest(unittest.TestCase):
         return result
 
     def launch(self):
-        self.start("--t3", self.fork, "launch")
+        self.start("launch")
         capture = self.root / "launch.json"
         fields = json.loads(capture.read_text())
         capture.unlink()
@@ -229,7 +231,7 @@ class ForkTest(unittest.TestCase):
         plain = self.root / "ordinary"
         plain.mkdir()
         subprocess.run(
-            ["node", self.fork / CLI, "project", "add", plain],
+            ["node", self.cli, "project", "add", plain],
             env=env,
             check=True,
             cwd=self.root,
@@ -275,15 +277,15 @@ class ForkTest(unittest.TestCase):
         self.start(*self.args)
         store, checkpoint = self.adopt("two")
         second = ["bind", "--name", "Second", "--store", store, "--checkpoint", checkpoint]
-        cli = self.fork / CLI
+        cli = self.cli
         built = cli.rename(cli.with_suffix(".built"))
         cli.write_text("process.exit(2)")
-        self.start(*second, error="node failed")
+        self.start(*second, error="t3etra failed")
         built.replace(cli)
         self.launch()
         path = self.env["PATH"]
         self.env["PATH"] = str(Path(sys.executable).parent) + ":/usr/bin:/bin"
-        self.start(*second, error="node")
+        self.start(*second, error="t3etra failed")
         self.env["PATH"] = path
         self.launch()
         self.start(*second)

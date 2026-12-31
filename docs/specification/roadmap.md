@@ -5,7 +5,7 @@ The prerelease tests whether one owner can recover a design, give an agent a sep
 <a id="milestones"></a>
 ## Milestone evidence
 
-0.3.1 adds [ETRA Workbench](../../integrations/t3/fork/README.md) for trusted T3 providers on a Mac. Claude [edited, restarted and restored](verification.md#workbench) one synthetic conversation in the desktop app. Codex passed only the server check. Antigravity and a provider change within one desktop conversation remain open. Only the bound terminal uses ETRA's macOS restrictions in Workbench.
+0.3.1 adds the [t3etra app](../../integrations/t3/fork/README.md), first named ETRA Workbench, for trusted T3 providers on a Mac. Claude [edited, restarted and restored](verification.md#workbench) one synthetic conversation in the desktop app. Codex passed only the server check. Antigravity and a provider change within one desktop conversation remain open. Only the bound terminal uses ETRA's macOS restrictions in Workbench.
 
 The table covers [0.3.0 runs](verification.md#prerelease). The local Codex results do not establish Workbench behavior. The [earlier trial](acceptance.md#earlier-trial) and [v0.2.0](verification.md#versions) have separate evidence.
 
@@ -35,7 +35,7 @@ Stop after one run per copy or at either resource limit. Stop immediately if a w
 
 | Risk | Decision and evidence needed |
 | --- | --- |
-| A T3 update or lost settings can redirect a writer. | Follow the [update and rollback procedure](../install.md#update-workbench). Check [configuration loss](../../integrations/t3/bridge/README.md#lost-configuration), provider changes, child tasks, editor saves and undo. |
+| A T3 update or lost settings can redirect a writer. | Follow the [update and rollback procedure](../install.md#update-t3etra). Check [configuration loss](../../integrations/t3/bridge/README.md#lost-configuration), provider changes, child tasks, editor saves and undo. |
 | A worker can reach another writer's files or act as the owner. | Test [all write paths](acceptance.md#v30) with the actual worker permissions. An isolated guest reached through T3 desktop SSH remains an untested alternative. A shared guest account still permits writes across its workspaces. Keep the owner store and approval controls outside the guest. |
 | A new agent can repeat work or miss an interaction. | Compare [owner effort and missed effects](verification.md#t09) against ordinary project search. Include [work from a broad goal](verification.md#t01), [when to stop](verification.md#t04) and [early design choices and bills](acceptance.md#v35). Reconsider the approach if neither coverage nor effort improves. |
 | Assisted import can omit local work or imply approval. | Demonstrate [migration and reversal](acceptance.md#v31) on copies. Decide when shared work can advance without overwriting human edits or changing intent. Keep the original authoritative until the owner accepts the transfer. |

@@ -26,7 +26,7 @@ All rows except the first use `etrad api STORE`. It takes one JSON object on std
 
 Use a matching 0.3.1 service and scripts. Start with the [disposable project walkthrough](../docs/testing.md#disposable-project) to check a migration, inspect a brief and roll back.
 
-- Use [Workbench](../integrations/t3/fork/README.md) with trusted T3 providers or the [offline trial](../integrations/t3/setup/README.md) with a local model. Bind each project to an exact checkpoint. The [bridge](../integrations/t3/bridge/README.md) prepares a copy per conversation and requests `native.brief` for ordinary turns. It saves surviving edits at turn boundaries. Owner sync skips these writers.
+- Use [t3etra](../integrations/t3/fork/README.md) with trusted T3 providers or the [offline trial](../integrations/t3/setup/README.md) with a local model. Bind each project to an exact checkpoint. The [bridge](../integrations/t3/bridge/README.md) prepares a copy per conversation and requests `native.brief` for ordinary turns. It saves surviving edits at turn boundaries. Owner sync skips these writers.
 - Use the owner API to [record a batch and inspect rework](docs/manufacturing.md) or [enter orders and receipts](docs/library.md#orders-and-receipts). A worker grant does not permit either write. Keep physical observations separate from fitted demand.
 - Run `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` to compare a saved plan with the [current bill](docs/library.md#current-bill). For several projects, pass their selected demand to one [combined bill](docs/library.md#combined-bill). Confirm outstanding orders separately. The service cannot detect an omitted order or authorize a purchase.
 
@@ -119,7 +119,7 @@ The writer reserves one file named `staging/.etrad-<project-uuid>.part`. On reop
 
 A digest check detects changed bytes but cannot authenticate the store against its owner. The store and its backups are not encrypted. They keep complete copies of captured files, including secrets, after you delete the originals. There is no command to remove a draft.
 
-The service itself does not isolate a process. Agent grants limit a worker only if it cannot reach `etrad` or the store by another route. The [VM worker](../worker/README.md) runs individual commands in a guest. ETRA [restricts the T3 terminal](../integrations/t3/README.md#write-limits) for bound projects. Only the offline trial applies the same launcher to Codex. Workbench providers use their host permissions.
+The service itself does not isolate a process. Agent grants limit a worker only if it cannot reach `etrad` or the store by another route. The [VM worker](../worker/README.md) runs individual commands in a guest. ETRA [restricts the T3 terminal](../integrations/t3/README.md#write-limits) for bound projects. Only the offline trial applies the same launcher to Codex. t3etra providers use their host permissions.
 
 ## Versions
 

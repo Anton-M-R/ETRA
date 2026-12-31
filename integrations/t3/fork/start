@@ -1,0 +1,9 @@
+#!/bin/zsh -f
+# t3etra.app runs this when it starts from the Dock or Finder. Link it from
+# ~/Library/Application Support/t3etra/start.
+export PATH="/Library/Frameworks/Python.framework/Versions/Current/bin:/opt/homebrew/bin:/usr/local/bin:$HOME/.local/bin:/usr/bin:/bin:/usr/sbin:/sbin:$PATH"
+errors="$HOME/Library/Application Support/t3etra/start.log"
+"${0:A:h}/etra-fork" launch 2> "$errors"
+[[ ! -s "$errors" ]] || osascript -e 'on run message
+  display alert "t3etra could not start" message (item 1 of message) as critical
+end run' -- "$(tail -c 600 "$errors")"

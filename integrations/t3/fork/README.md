@@ -1,9 +1,9 @@
-# ETRA Workbench on a Mac
+# t3etra on a Mac
 
-Use your usual T3 agents and models with a saved ETRA checkpoint. Workbench
+Use your usual T3 agents and models with a saved ETRA checkpoint. t3etra
 keeps its own projects, settings and conversations. Your existing T3 app
 and its conversations stay in place. You can also use ordinary projects
-in Workbench. Only projects you bind through [etra-fork](etra-fork) get
+in t3etra. Only projects you bind through [etra-fork](etra-fork) get
 ETRA working copies and save receipts.
 
 Use a provider you trust with this project. A turn can send the brief,
@@ -13,54 +13,42 @@ working folder. It cannot stop a trusted agent from acting outside that
 folder. Use the [isolated trial](../setup/README.md) if you need a provider
 that runs under the macOS sandbox with a local model.
 
-## Build once
+## Install
 
-Use Apple silicon, the Xcode Command Line Tools, Rust, Python 3.11 or later,
-Git and the fork's Node and pnpm versions. The fork specifies Node 26.15.1
-and pnpm 12.26.0. Keep Python, Node and the agent CLIs on `PATH`.
+Use Apple silicon, the Xcode Command Line Tools, Python 3.11 or later, Git
+and the Node and pnpm versions in the fork's `package.json`. Keep them and
+the agent CLIs on `PATH`. In Xcode, create an Apple Development certificate.
+macOS uses it to recognize each new build as the same app, so it does not
+ask again for keychain access.
 
-Use a checkout of the [etra branch](https://github.com/Anton-M-R/t3code/tree/etra)
-of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. The 0.3.1 checks used
-commit `b93b90e88`. Keep the existing checkout
-if you already have this branch. Do not apply the offline trial patch.
-In the fork root, run these commands.
+From the unpacked ETRA archive, build and install the
+[etra branch](https://github.com/Anton-M-R/t3code/tree/etra) of T3 Code.
 
 ```sh
-export T3_FORK="$(pwd -P)"
-pnpm --filter . --filter 't3...' --filter '@t3tools/desktop...' \
-  --filter '@t3tools/scripts...' --filter '@t3tools/oxlint-plugin-t3code...' \
-  install --frozen-lockfile --ignore-scripts
-CSC_IDENTITY_AUTO_DISCOVERY=false node_modules/.bin/vp run dist:desktop:etra
-test -f apps/server/dist/bin.mjs
-test -x 'release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench'
+"$PWD/integrations/t3/fork/etra-update" prepare
+"$PWD/integrations/t3/fork/etra-update" switch
+ln -s "$PWD/integrations/t3/fork/start" "$HOME/Library/Application Support/t3etra/start"
 ```
 
-Keep the build and the unpacked ETRA 0.3.1 archive in place. Workbench is
-a local build with its own app identity. It has no official T3 update feed.
-Use the [update procedure](../../../docs/install.md#update-workbench) to
-check an upstream release and rebuild.
-
-The build has an ad hoc signature, so macOS treats each rebuild as a
-different app. On the first start after a rebuild, macOS can ask for your
-login password to use `ETRA Workbench Safe Storage`. Workbench waits until
-you answer. Choose **Always Allow** if you just built the app.
-
-A Homebrew pnpm can add `@pnpm/exe` lines to `pnpm-lock.yaml` during the
-build. Run `git checkout -- pnpm-lock.yaml` before you merge an update.
+`prepare` works in `~/Library/Application Support/t3etra/source`. It merges
+the latest stable T3 release, runs the changed tests and the full check,
+then builds, signs and opens a test copy. `switch` installs
+`/Applications/t3etra.app`. Keep the unpacked ETRA archive in place. Use
+the [update procedure](../../../docs/install.md#update-t3etra) for later
+releases.
 
 ## Bind a project
 
 Start with the [disposable project](../../../docs/testing.md#disposable-project).
 For an existing ETRA project, back up the store and working files first.
 Each saved turn writes to the selected store. Use an owner terminal and
-quit Workbench before you bind.
+quit t3etra before you bind.
 
 From the ETRA archive root, list the saved working copies. Replace the
 paths and choose the exact `checkpoint` of the proposal you want. Unsaved
 edits are absent from this checkpoint.
 
 ```sh
-export T3_FORK=/absolute/path/to/built/t3code
 fork="$PWD/integrations/t3/fork/etra-fork"
 store=/absolute/path/to/store
 printf '%s\n' '{"op":"native.list"}' | ./etrad api "$store" | python3 -m json.tool
@@ -71,8 +59,9 @@ printf '%s\n' '{"op":"native.list"}' | ./etrad api "$store" | python3 -m json.to
 The first bind creates `~/Library/Application Support/ETRA Fork`. For a
 different profile, put `--home "/path/to/new folder"` before each command,
 including `bind` and `launch`. Use a new folder name in an existing parent
-outside Git repositories, sources, stores and other T3 profiles. You can
-pass `--t3 PATH` before the command instead of setting `T3_FORK`.
+outside Git repositories, sources, stores and other T3 profiles. To use
+another build, put `--app PATH` before the command. Without `--home`, you
+can also open t3etra from the Applications folder or the Dock.
 
 ## Work in T3
 
@@ -93,15 +82,15 @@ has a separate sandbox. It can write to the assigned copy even when the
 agent needs approval. Closing the terminal alone does not save edits.
 
 The `t3` command in a terminal belongs to your existing T3 app. For
-Workbench, run `t3/bin/t3` in its profile folder instead.
+t3etra, run `t3/bin/t3` in its profile folder instead.
 
 Check the opening and save receipts. Verify the changed files in ETRA.
 For a [restart check](../../../docs/testing.md#check-the-saved-edit),
-quit Workbench after the save. Run `"$fork" launch` again from the same
+quit t3etra after the save. Run `"$fork" launch` again from the same
 shell and reopen the conversation. Always use the launcher. Keep the
-terminal open while Workbench runs.
+terminal open while t3etra runs.
 
-To select a new starting point, quit Workbench and repeat `bind` with
+To select a new starting point, quit t3etra and repeat `bind` with
 the same name and store and a new checkpoint. Existing conversations keep
 their files. To add another managed project, use another name and store.
 To add an ordinary project, use T3's usual project picker.
@@ -149,7 +138,7 @@ Set `ETRAD_BIN` before binding to choose another executable.
 ```sh
 cargo build --locked --manifest-path service/Cargo.toml
 python3 -B integrations/t3/fork/test_fork.py -v
-ETRA_T3_TEST_FORK="$T3_FORK" python3 -B integrations/t3/fork/test_fork.py -v
+ETRA_T3_TEST_FORK=/path/to/built/t3code python3 -B integrations/t3/fork/test_fork.py -v
 ```
 
 The default tests run offline. The last command also runs the built T3

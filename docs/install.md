@@ -6,7 +6,7 @@ For the 0.3.1 prerelease, start with the [source build](../README.md#build-from-
 - `etrad` is the local service for draft history, owner decisions, engineering checks and agent coordination.
 - `ETRA.app` (macOS archives only) bundles `etrad` for local owner review on macOS 14.0 or later.
 - The Rust executables and offline HTML report need no Python. Use Python 3.11 or later for [migration](../migration/README.md), the agent host, examples and qualification. The [first project](first-project.md) uses a C compiler and a POSIX shell. The optional [Linux VM worker](../worker/README.md) needs Apple silicon, macOS and Lima 2.x.
-- [Managed T3](#managed-t3-on-macos) needs a separate build. Choose Workbench for your usual providers or the web client for the offline trial.
+- [Managed T3](#managed-t3-on-macos) needs a separate build. Choose t3etra for your usual providers or the web client for the offline trial.
 
 ## Versions
 
@@ -15,7 +15,7 @@ For the 0.3.1 prerelease, start with the [source build](../README.md#build-from-
 | 0.1.0 | Earlier CLI-only prerelease (`etra` only). |
 | 0.2.0 | Published prerelease with the Git CLI, local service, agent and VM tools, rehearsal and Mac app. |
 | 0.3.0 | Added assisted migration, the local T3 trial, project briefs, native jobs and workshop and build review. See the [recorded runs](specification/verification.md#prerelease). |
-| 0.3.1 | Adds the helper for a local Workbench build with normal T3 providers. See the [milestones and open checks](specification/roadmap.md#milestones). |
+| 0.3.1 | Adds the helper for a local t3etra build with normal T3 providers. See the [milestones and open checks](specification/roadmap.md#milestones). |
 | 1.0.0 | Reserved until the project owner has validated ETRA. |
 
 Open a prerelease by its exact tag, such as [v0.2.0](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0). Use the tagged link in scripts too, because GitHub's `releases/latest` link skips prereleases and versions before 1.0.0 are never marked `latest`. The [release list](https://github.com/Anton-M-R/ETRA/releases) marks each prerelease.
@@ -120,22 +120,22 @@ The build supplies the commit label for `etra --version`. It cannot authenticate
 
 ## Managed T3 on macOS
 
-For normal providers, [build ETRA Workbench](../integrations/t3/fork/README.md) on Apple silicon from the `etra` branch of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. ETRA includes the [helper](../integrations/t3/fork/etra-fork). There is no public Workbench binary. Keep its profile separate from stock T3. Use your provider's normal sign-in on the host. Do not copy credentials or conversation databases. You do not need a local model.
+For normal providers, [install t3etra](../integrations/t3/fork/README.md) on Apple silicon from the `etra` branch of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. ETRA includes the [helper](../integrations/t3/fork/etra-fork). There is no public t3etra binary. Keep its profile separate from stock T3. Use your provider's normal sign-in on the host. Do not copy credentials or conversation databases. You do not need a local model.
 
 For an offline trial, [install the patched web client](../integrations/t3/setup/README.md) in a different home. It uses Codex and a local model. Installation downloads dependencies. Keep the pairing URL private.
 
 Use the [disposable project walkthrough](testing.md#disposable-project) to bind a checkpoint and verify a saved edit. Keep bindings and migration sessions private. Stock T3 does not load either integration.
 
-### Update Workbench
+### Update t3etra
 
-Workbench has no official T3 updater. Keep the stock app separate. In ETRA on GitHub, open **Actions**, select **T3 compatibility** and choose **Run workflow**. To enable the Monday check at 06:17 UTC, set the ETRA repository variable `T3_COMPATIBILITY_WEEKLY=true`.
+t3etra has no official T3 updater. Keep the stock app separate. An agent or the owner updates it with [etra-update](../integrations/t3/fork/etra-update) from an ETRA checkout. Schedule step 1 once a week if you want to stay current.
 
-The workflow in `.github/workflows/t3-compatibility.yml` tries to merge the latest stable upstream release into a temporary copy of `etra`. It runs every T3 test file that the fork changes and builds the desktop, server and web bundles on Linux with read-only repository access. A scheduled run skips the T3 tests and build if the fork already contains the release. The workflow never pushes, publishes or installs an update.
+1. Run `integrations/t3/fork/etra-update prepare`. It stops at `UP TO DATE`, `READY` or `NEEDS WORK`. It changes only its own source folder.
+2. For `NEEDS WORK`, fix the reported conflict or failure in that folder. Keep both the upstream change and the ETRA protection. Never skip or weaken a test. Commit, then repeat step 1.
+3. After `READY`, ask the owner before you continue. Run `etra-update switch`. It refuses while a conversation is active. It backs up the T3 profile, installs the build, starts it and pushes the merge to `etra`. If the new version does not start, it returns to the previous one.
+4. To go back later, run `etra-update rollback`. Conversations since the update stay in the backup folder that it reports. ETRA stores and working copies do not change.
 
-1. Stop Workbench and [back up](#update-and-recover) the profile, working copies and stores. Keep the current build. Save local source changes on a branch and record the ETRA and fork commits.
-2. Create a test branch from `etra` that includes your changes. Merge the reviewed upstream tag from the workflow log into that branch. Resolve conflicts and inspect the diff. Leave `main` unchanged.
-3. [Build the candidate](../integrations/t3/fork/README.md) separately. Use a fresh profile and [test a save, restart and restore](testing.md#managed-t3) on disposable files. Check that the selected provider uses the assigned copy. Only then merge the tested branch into `etra` and switch builds.
-4. To go back, stop the new build and preserve each new edit and receipt. Return to the previous build and its untouched profile and stores. If you need to restore a service backup, bind the restored store in a fresh profile.
+The GitHub workflow **T3 compatibility** runs the same tests on Linux. Use it to check the pushed branch. It never changes the fork.
 
 ## Update and recover
 

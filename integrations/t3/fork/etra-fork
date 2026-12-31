@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -I
-"""Bind checkpoints and run the ETRA Workbench fork of T3 Code on macOS."""
+"""Bind checkpoints and run t3etra, the ETRA fork of T3 Code, on macOS."""
 
 import argparse
 import fcntl
@@ -17,8 +17,8 @@ T3 = Path(__file__).resolve().parents[1]
 ROOT = T3.parents[1]
 BRIDGE = T3 / "bridge/etra-t3"
 ISOLATE = T3 / "isolation/etra-isolate"
-CLI = "apps/server/dist/bin.mjs"
-APP = "release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench"
+PROGRAM = "Contents/MacOS/t3etra"
+CLI = "Contents/Resources/app.asar/apps/server/dist/bin.mjs"
 DEFAULT_HOME = Path.home() / "Library/Application Support/ETRA Fork"
 IDENTITY = ("project_id", "store", "store_project", "etrad", "workspaces", "workspaces_identity")
 
@@ -112,7 +112,7 @@ def check_home(home):
     owner = Path.home()
     support = owner / "Library/Application Support"
     # A user can move the official profile and leave a link at the old name.
-    # Workbench refuses the same desktop profiles in its etraBuild.ts.
+    # t3etra refuses the same desktop profiles in its etraBuild.ts.
     for location in (
         owner / ".t3",
         owner / ".codex",
@@ -121,7 +121,15 @@ def check_home(home):
         support / "T3 Code (Alpha)",
     ):
         require(not home.is_relative_to(location.resolve()), "choose a separate --home")
-    profiles = {".t3", ".codex", "t3 code", "t3 code (alpha)", "t3 code (beta)", "t3code", "t3code-v2"}
+    profiles = {
+        ".t3",
+        ".codex",
+        "t3 code",
+        "t3 code (alpha)",
+        "t3 code (beta)",
+        "t3code",
+        "t3code-v2",
+    }
     for parent in (home, *home.parents):
         require(
             parent.name.casefold() not in profiles
@@ -152,7 +160,7 @@ def check_stopped(state):
         try:
             db.execute("SELECT 1 FROM sqlite_schema").fetchone()
         except sqlite3.OperationalError:
-            require(False, "quit ETRA Workbench and check the server ownership lock")
+            require(False, "quit t3etra and check the server ownership lock")
 
 
 def environment(home, ids):
@@ -220,10 +228,10 @@ def bind(home, args, projects):
         path.mkdir()
         try:
             subprocess.run(
-                ["node", args.t3 / CLI, "project", "add", path, "--title", name],
+                [args.app / PROGRAM, args.app / CLI, "project", "add", path, "--title", name],
                 check=True,
                 cwd=path,
-                env=environment(home, ids_for(projects)),
+                env=environment(home, ids_for(projects)) | {"ELECTRON_RUN_AS_NODE": "1"},
                 capture_output=True,
             )
         except BaseException:
@@ -263,20 +271,20 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=DEFAULT_HOME, help="private fork profile")
     parser.add_argument(
-        "--t3",
+        "--app",
         type=Path,
-        default=os.getenv("T3_FORK"),
-        help="built fork checkout (default T3_FORK)",
+        default="/Applications/t3etra.app",
+        help="built app (default %(default)s)",
     )
     commands = parser.add_subparsers(dest="action", required=True)
     select = commands.add_parser("bind", help="select the starting checkpoint for a project")
     select.add_argument("--name", required=True, help="project name in the private profile")
     select.add_argument("--store", type=Path, required=True)
     select.add_argument("--checkpoint", required=True)
-    commands.add_parser("launch", help="start ETRA Workbench with normal providers")
+    commands.add_parser("launch", help="start t3etra with normal providers")
     args = parser.parse_args()
-    require(args.t3, "supply --t3 PATH or set T3_FORK")
-    args.t3 = args.t3.resolve(strict=True)
+    app = args.app / PROGRAM
+    require(app.is_file() and os.access(app, os.X_OK), f"build t3etra first. Missing {args.app}")
     require(
         os.access(BRIDGE, os.X_OK) and os.access(ISOLATE, os.X_OK), "missing bridge or isolator"
     )
@@ -286,7 +294,6 @@ def main():
     if args.action == "bind":
         os.umask(0o077)
         check_name(args.name)
-        require((args.t3 / CLI).is_file(), "build the fork server first")
         args.store = bridge["on_disk"](args.store)
         bridge["ensure_outside"](args.store)
         require(not args.store.is_relative_to(home), "keep the store outside the fork home")
@@ -306,7 +313,7 @@ def main():
     try:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except BlockingIOError:
-        require(False, "quit ETRA Workbench before you bind or launch")
+        require(False, "quit t3etra before you bind or launch")
     if not fresh:
         check_stopped(directory(home / "t3/userdata"))
     projects = {} if fresh else verify(home, binding=args.action == "bind")
@@ -314,10 +321,8 @@ def main():
         return bind(home, args, projects)
     require(
         sys.platform == "darwin" and os.access("/usr/bin/sandbox-exec", os.X_OK),
-        "ETRA Workbench requires macOS with sandbox-exec",
+        "t3etra requires macOS with sandbox-exec",
     )
-    app = args.t3 / APP
-    require(app.is_file() and os.access(app, os.X_OK), "build ETRA Workbench first")
     # The desktop and provider CLIs resolve accounts themselves, as from the owner's shell.
     # Settings of another T3 or Electron process must not reach this one.
     env = environment(home, ids_for(projects)) | {

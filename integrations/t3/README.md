@@ -5,17 +5,17 @@ profile separate. Choose one installation for each trial.
 
 | What you need | Installation | Provider access |
 | --- | --- | --- |
-| Your usual agents and models | [ETRA Workbench](fork/README.md), built on Apple silicon from the `etra` branch of `Anton-M-R/t3code` | Trusted agents use the host's provider sign-in and permissions. |
+| Your usual agents and models | [t3etra](fork/README.md), built on Apple silicon from the `etra` branch of `Anton-M-R/t3code` | Trusted agents use the host's provider sign-in and permissions. |
 | An offline model trial | [Patched web client](setup/README.md), built from pinned upstream source | The ETRA launcher restricts Codex to a local model endpoint and assigned files. |
 
 Both use T3 Code v0.1.18 as their base. Only the fork supports normal
 providers on bound projects. Do not apply the [offline patch](t3-v0.1.18.patch)
-to the fork. Workbench has no public binary or automatic updates. Follow
-the [update and rollback procedure](../../docs/install.md#update-workbench).
+to the fork. t3etra has no public binary or automatic updates. Follow
+the [update and rollback procedure](../../docs/install.md#update-t3etra).
 
 ## Bind a disposable project
 
-In Workbench, use [`etra-fork`](fork/etra-fork) to bind a checkpoint to a
+In t3etra, use [`etra-fork`](fork/etra-fork) to bind a checkpoint to a
 project name of your choice. Repeat with a different name and store for
 another project. Launch with the same helper. Open the named project and
 select your provider and model. You may need to sign in again. An ordinary
@@ -57,7 +57,7 @@ If a save fails through the last retry, T3 shows a warning with the starting
 receipt when available. Keep the files. Stop any surviving provider, shell
 or editor, fix the reported problem and resume the same conversation.
 
-After a completed and saved turn, Workbench keeps the provider open so
+After a completed and saved turn, t3etra keeps the provider open so
 that its background work can report to the next turn. After a stopped or
 failed turn, a failed save, or a change of provider, T3 closes the old
 session before the next resume. The isolated trial closes it after every turn. A pending
@@ -72,7 +72,7 @@ return. See the [recovery cases](bridge/README.md#recovery).
 
 ## Write limits
 
-In Workbench, use only trusted agents. The provider can receive prompts,
+In t3etra, use only trusted agents. The provider can receive prompts,
 briefs, file contents and tool output. The fork sets the working directory
 and requests at most `auto-accept-edits` for bound projects. ETRA does
 not sandbox the provider or its tools. An agent with unrestricted host
@@ -98,7 +98,7 @@ open. Neither setup migrates existing T3 conversations.
 ## Binding checks
 
 Both helpers set `T3_ETRA_BRIDGE`, `T3_ETRA_REGISTRY`, `T3_ETRA_ISOLATE`
-and `T3_ETRA_PROJECT_IDS`. Workbench uses `T3_ETRA_PROVIDER_MODE=normal`.
+and `T3_ETRA_PROJECT_IDS`. t3etra uses `T3_ETRA_PROVIDER_MODE=normal`.
 Only the offline launcher sets `T3_ETRA_MANAGED_ONLY=1`,
 `T3_ETRA_RESPONSES_PORT` and `T3_ETRA_MODEL`.
 
@@ -110,15 +110,15 @@ the records to force a launch. A new installation cannot infer the
 contents of a lost database. A stock T3 binary does not enforce these checks.
 
 The dedicated offline server refuses project creation, deletion, moves
-and extra tracked folders. In Workbench, only a project that both the
+and extra tracked folders. In t3etra, only a project that both the
 bridge and the independent list identify as unmanaged uses its usual folder.
 
 ## Reproduce the trial
 
 These commands test the offline patch. Use upstream T3 Code v0.1.18 at
 `54edf6af83e72fefa86c2977afdd762b9075101c`. Its package manifests still
-say 0.1.17. For the fork, use the [Workbench guide](fork/README.md) and
-[normal provider checks](live/T3.md#normal-providers-in-etra-workbench).
+say 0.1.17. For the fork, use the [t3etra guide](fork/README.md) and
+[normal provider checks](live/T3.md#normal-providers-in-t3etra).
 
 The [journey](trial/ETRAJourney.test.ts) and [fixture](trial/ETRAFixture.ts)
 run real T3 server services in a test process. They close the services,

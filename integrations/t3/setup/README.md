@@ -1,7 +1,7 @@
 # Run the offline T3 trial on a Mac
 
 Use this setup for Codex with a local model. For your usual providers,
-use [ETRA Workbench](../fork/README.md) in a separate profile.
+use [t3etra](../fork/README.md) in a separate profile.
 
 Use [etra-t3-start](etra-t3-start) from the ETRA 0.3.1 source or unpacked
 archive. Keep the directory in place. The launcher uses its service,
