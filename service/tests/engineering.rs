@@ -235,6 +235,35 @@ fn timing() -> Value {
 }
 
 #[test]
+fn all_compares_a_single_occurrence_prediction_only_when_the_input_is_unique() {
+    let mut t = timing();
+    t["document"]["checks"]["delay"]["op"] = json!("all");
+    let r = evaluate(&t).unwrap();
+    let trial = &r["assessments"]["trial"];
+    assert_eq!(trial["agreement"], "contradicted");
+    assert_eq!(trial["criterion"], "met");
+    let mode = &r["checks"]["delay"]["modes"]["reconnect"];
+    assert_eq!(mode["min"], "80");
+    assert_eq!(mode["max"], "90");
+    assert_eq!(mode["comparisons"], json!(["met"]));
+
+    let d = &mut t["document"];
+    d["checks"]["delay"]
+        .as_object_mut()
+        .unwrap()
+        .remove("select");
+    d["checks"]["delay"]["inputs"] = json!(["forecast", "second"]);
+    d["quantities"]["second"] = d["quantities"]["forecast"].clone();
+    d["quantities"]["second"]["min"] = json!("100");
+    d["quantities"]["second"]["max"] = json!("115");
+    let r = evaluate(&t).unwrap();
+    assert_eq!(r["assessments"]["trial"]["agreement"], "unchecked");
+    let mode = &r["checks"]["delay"]["modes"]["reconnect"];
+    assert!(mode["min"].is_null() && mode["max"].is_null());
+    assert_eq!(mode["comparisons"], json!(["met", "met"]));
+}
+
+#[test]
 fn applicability_prediction_and_criterion_are_independent_and_conflicts_survive() {
     let mut t = timing();
     let r = evaluate(&t).unwrap();

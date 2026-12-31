@@ -440,6 +440,11 @@ impl Check {
                 } else if self.op == Op::All {
                     value.resolve();
                     each.push(value.compare(lower, upper));
+                    // Only one occurrence-bound input gives the mode a unique interval.
+                    if s.inputs.len() == 1 && s.evidence_gaps.is_empty() {
+                        row["min"] = json!(value.min.map(|n| unit.display(n)));
+                        row["max"] = json!(value.max.map(|n| unit.display(n)));
+                    }
                 } else {
                     total.add(value, self.op == Op::Difference && i == 1);
                 }

@@ -149,6 +149,9 @@ Record the installations of all contributors. Each contributor, including each e
 must be the root or one of its descendants. A reading on one branch cannot establish the total.
 An `all` check needs an applicable reading on every member. A trial can name only the measured member
 or the complete installed set. Each reading covers only its own measurement point.
+With one input bound to one occurrence, `all` compares the reading with that prediction.
+With several inputs, `all` reports individual criterion results and leaves `agreement` unchecked.
+This also applies when several inputs refer to the same occurrence.
 If an explicit input lacks an occurrence subject, the evidence stays unresolved.
 The report names that input in `uncovered` and keeps the calculation separate.
 Read the mode's `evidence` field for the combined result.
