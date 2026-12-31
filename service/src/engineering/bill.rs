@@ -68,6 +68,10 @@ struct Demand {
     free: u64,
     reserved: Table<u64>,
     stock_issue: Option<&'static str>,
+    /// Recorded orders of this project. Empty means unknown, not none.
+    orders: Vec<Value>,
+    pending: u64,
+    pending_jobs: Table<u64>,
 }
 
 fn increase(n: &mut u64, by: u64) -> Result<()> {
@@ -239,29 +243,72 @@ fn apply_balance(line: &mut Demand, item: &Item, lot: &Value) -> Result<()> {
     Ok(())
 }
 
+/// Pending units prevent a purchase for their own job. They never become free stock.
+fn apply_orders(line: &mut Demand, item: &Item, lot: Option<&Value>) -> Result<()> {
+    let counted = lot.and_then(|l| l["observed_at"].as_i64());
+    for order in &line.orders {
+        let pending = order["pending"].as_u64().context("missing pending units")?;
+        if pending == 0 {
+            continue;
+        }
+        increase(&mut line.pending, pending)?;
+        let job = order["job"].as_str().context("missing order job")?;
+        increase(
+            line.pending_jobs.entry(job.to_owned()).or_default(),
+            pending,
+        )?;
+        // A count at or after a delivery notice could already contain the pending units.
+        let recounted = order["events"]
+            .as_array()
+            .context("missing order events")?
+            .iter()
+            .any(|e| e["state"] == "reported" && e["at"].as_i64() <= counted);
+        if order["location"] != item.location || order["unit"] != item.unit {
+            line.stock_issue.get_or_insert("order_mismatch");
+        } else if order["certain"] != true {
+            line.stock_issue.get_or_insert("order_uncertain");
+        } else if !line.jobs.contains_key(job) {
+            line.stock_issue.get_or_insert("order_unmatched");
+        } else if recounted {
+            line.stock_issue.get_or_insert("receipt_unresolved");
+        }
+    }
+    Ok(())
+}
+
+/// The lookup gives the balance of an item at a location, and this project's orders for it.
 pub(crate) fn bills(
     input: &Value,
-    mut lookup: impl FnMut(&str, &str) -> Result<Option<Value>>,
+    mut lookup: impl FnMut(&str, &str) -> Result<(Option<Value>, Vec<Value>)>,
 ) -> Result<Value> {
     let (mut a, mut report, d) = analyze(input)?;
     let mut plan = collect(&d, &mut a)?;
     let mut lots = Table::new();
+    let mut pending_receipts = vec![];
     for (id, line) in &mut plan.demand {
         let Some(item) = d.items.get(id) else {
             line.stock_issue = Some("missing_item");
             continue;
         };
-        let Some(lot) = lookup(id, &item.location)? else {
-            line.stock_issue = Some("no_matching_lot");
-            continue;
-        };
-        apply_balance(line, item, &lot)?;
+        let (lot, orders) = lookup(id, &item.location)?;
+        line.orders = orders;
+        match &lot {
+            Some(lot) => apply_balance(line, item, lot)?,
+            None => line.stock_issue = Some("no_matching_lot"),
+        }
+        apply_orders(line, item, lot.as_ref())?;
+        if line.pending > 0 {
+            pending_receipts.push(id.clone());
+        }
+        let Some(lot) = lot else { continue };
         lots.insert(lot["lot"].as_str().context("missing lot")?.to_owned(), lot);
     }
     let mut current = price(&d, &mut a, plan)?;
     current["lots"] = json!(lots);
     current["planning_only"] = json!(true);
+    // Records cannot show an order that nobody recorded.
     current["orders_checked"] = json!(false);
+    current["pending_receipts"] = json!(pending_receipts);
     Ok(json!({"snapshot":report["bill"].take(), "current":current}))
 }
 
@@ -279,22 +326,31 @@ fn price(d: &Document, a: &mut Analysis, plan: Plan) -> Result<Value> {
         a.edge(&id, "$bill");
         let mut fitted = 0;
         let mut held = 0;
+        let mut covered = 0;
         for (job, n) in &line.jobs {
             increase(&mut fitted, *n)?;
-            increase(
-                &mut held,
-                (*n).min(line.reserved.get(job).copied().unwrap_or_default()),
-            )?;
+            let own = (*n).min(line.reserved.get(job).copied().unwrap_or_default());
+            increase(&mut held, own)?;
+            let pending = line.pending_jobs.get(job).copied().unwrap_or_default();
+            increase(&mut covered, (*n - own).min(pending))?;
         }
         let missing = (fitted - held).saturating_sub(line.free);
+        let uncovered = (fitted - held - covered).saturating_sub(line.free);
         let item = d.items.get(&id);
         let mut row = json!({"item":item,"paths":line.paths,"fitted":fitted,"held_for_jobs":held});
+        if !line.orders.is_empty() {
+            row["orders"] = json!(line.orders);
+            row["pending"] = json!(line.pending);
+        }
         if let Some(issue) = line.stock_issue {
             incomplete = true;
             row["stock_issue"] = json!(issue);
         } else {
             row["free"] = json!(line.free);
             row["missing"] = json!(missing);
+            if !line.orders.is_empty() {
+                row["covered_by_orders"] = json!(covered);
+            }
         }
         if let Some(item) = item {
             ensure!(
@@ -324,7 +380,7 @@ fn price(d: &Document, a: &mut Analysis, plan: Plan) -> Result<Value> {
             let price = money.ticks(&offer.price)?;
             let fee = money.ticks(offer.fee.as_deref().unwrap_or("0"))?;
             ensure!(price >= 0 && fee >= 0, "negative cost for {id}");
-            let packs = missing.div_ceil(offer.pack);
+            let packs = uncovered.div_ceil(offer.pack);
             let buy = packs.checked_mul(offer.pack).context("purchase overflow")?;
             let cost = price * i128::from(packs) + if packs == 0 { 0 } else { fee };
             let subtotal = scope.get_or_insert(0);

@@ -87,6 +87,14 @@ enum Op {
     StockReserve(stock::Reserve),
     #[serde(rename = "library.stock.settle")]
     StockSettle(stock::Settle),
+    #[serde(rename = "library.stock.order")]
+    StockOrder(stock::Order),
+    #[serde(rename = "library.stock.receive")]
+    StockReceive(stock::Receive),
+    #[serde(rename = "library.stock.cancel")]
+    StockCancel(stock::Cancel),
+    #[serde(rename = "library.stock.correct")]
+    StockCorrect(stock::Correct),
     #[serde(rename = "library.stock.recover")]
     StockRecover { former_writer_retired: bool },
     #[serde(rename = "library.stock.reconcile")]
@@ -256,7 +264,13 @@ impl Project {
             }),
             _ => None,
         };
+        let reserves = matches!(op, Op::StockReserve(_));
         let receipt = library.run(op)?;
+        // Recovery can bring back an action without its request, also in this very write.
+        ensure!(
+            reserves || library.known_action(&request_id)?.is_none(),
+            "action_exists: {request_id} identifies a reservation"
+        );
         tx.execute(
             "INSERT INTO library_request VALUES (?, ?, ?, ?, ?, ?)",
             params![
@@ -328,6 +342,10 @@ impl<'a> Library<'a> {
             Op::StockObserve(observe) => self.stock_observe(observe),
             Op::StockReserve(reserve) => self.stock_reserve(&reserve),
             Op::StockSettle(settle) => self.stock_settle(&settle),
+            Op::StockOrder(order) => self.order_record(&order),
+            Op::StockReceive(receive) => self.order_receive(&receive),
+            Op::StockCancel(cancel) => self.order_cancel(&cancel),
+            Op::StockCorrect(correct) => self.order_correct(&correct),
             Op::StockRecover {
                 former_writer_retired,
             } => self.stock_recover(former_writer_retired),

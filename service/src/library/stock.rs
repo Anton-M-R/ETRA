@@ -1,6 +1,9 @@
 //! One personal store owns each count and every promise against it.
+mod orders;
+
 use super::*;
 use anyhow::bail;
+pub use orders::{Cancel, Correct, Order, Receive};
 use serde::Serialize;
 
 // Far below the range in which SQLite could overflow a sum.
@@ -125,9 +128,11 @@ impl Project {
         );
         let library = Library::new(self, &tx)?;
         let authority = library.reconciled()?;
+        let mut orders = library.project_orders(holder)?;
         let mut result = crate::engineering::bills(input, |item, location| {
+            let orders = orders.remove(item).unwrap_or_default();
             let Some(id) = library.lot_id(item, location)? else {
-                return Ok(None);
+                return Ok((None, orders));
             };
             let mut balance = library.lot(&id, Some(&authority))?;
             balance["project_holds"] = Value::Array(library.values(
@@ -136,8 +141,12 @@ impl Project {
                  WHERE lot=? AND holder=? AND status IN ('held', 'uncertain') ORDER BY action",
                 [&id, holder],
             )?);
-            Ok(Some(balance))
+            Ok((Some(balance), orders))
         })?;
+        // The lookup took the orders of every item in the bill.
+        let mut unmatched: Vec<Value> = orders.into_values().flatten().collect();
+        unmatched.retain(|o| o["pending"] != 0);
+        result["current"]["unmatched_orders"] = json!(unmatched);
         result["current"]["authority"] = json!(self.id());
         result["current"]["generation"] = json!(authority.generation);
         result["current"]["as_of"] = json!(library.now);
@@ -234,6 +243,10 @@ impl Library<'_> {
                 && authority.recovered_at <= o.observed_at,
             "stale_observation"
         );
+        ensure!(
+            !self.received_at(&self.line(&lot)?, o.observed_at)?,
+            "ambiguous_time: a confirmed receipt has the same time. Say which came first"
+        );
         self.tx.execute(
             "INSERT INTO library_count (lot, usable, observed_at, generation, reason, recorded_at)
              VALUES (?, ?, ?, ?, ?, ?)",
@@ -246,7 +259,17 @@ impl Library<'_> {
                 self.now
             ],
         )?;
+        self.check_limit(&lot)?;
         self.lot(&lot, Some(&authority))
+    }
+
+    /// The owner must be able to record the balance as a count.
+    fn check_limit(&self, lot: &str) -> Result<()> {
+        ensure!(
+            self.balance(lot)?.usable.unwrap_or(0) <= MAX,
+            "the balance would exceed the count limit of {MAX}"
+        );
+        Ok(())
     }
 
     fn lot_id(&self, item: &str, location: &str) -> Result<Option<String>> {
@@ -299,7 +322,8 @@ impl Library<'_> {
                      WHERE lot=? AND status='consumed' AND consumed_at>=?",
                     params![lot, at],
                 )?;
-                Some(usable - used.unwrap_or(0))
+                let received = self.received_since(&self.line(lot)?, at)?;
+                Some(usable + received - used.unwrap_or(0))
             }
             None => None,
         };
@@ -586,6 +610,14 @@ impl Library<'_> {
 
     /// An open action returns as uncertain. A closed one returns as history.
     fn restore_action(&self, r: &Receipt) -> Result<()> {
+        // An unknown action with a recorded request belongs to another write.
+        let taken: Option<String> = self.one(
+            "SELECT op FROM library_request WHERE request_id=?",
+            [&r.action],
+        )?;
+        if let Some(op) = taken {
+            bail!("request_exists: {} already identifies {op}", r.action);
+        }
         let open = matches!(r.status, Status::Held | Status::Uncertain);
         let (status, version) = if open {
             (Status::Uncertain, r.version + 1)
@@ -727,6 +759,7 @@ impl Library<'_> {
             "lots": lots.iter().map(|l| self.lot(l, authority.as_ref())).collect::<Result<Vec<_>>>()?,
             "actions": actions.iter().map(|a| self.load(a)).collect::<Result<Vec<_>>>()?,
             "received": received,
+            "orders": self.order_status()?,
         }))
     }
 }

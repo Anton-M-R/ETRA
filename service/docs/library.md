@@ -144,7 +144,7 @@ that you choose. It has the same operations and no access of its own.
 | `library.stock.observe` | `usable`, `observed_at`, and `lot` or `item`, `location`, `unit` | The lot balance. |
 | `library.stock.reserve` | `holder` (project), `purpose`, `lines` of `lot` and `quantity` | `receipt` |
 | `library.stock.settle` | `action`, `expected`, `outcome`, `consumed_at?`, `used?` | `receipt` |
-| `library.stock.status` | | `authority`, `certain`, `generation`, `lots`, `actions`, `received` |
+| `library.stock.status` | | `authority`, `certain`, `generation`, `lots`, `actions`, `received`, `orders` |
 | `library.stock.retain` | `receipt` | Keeps a historic receipt in the holder's project. |
 | `library.stock.recover` | `former_writer_retired` | `generation`, `uncertain` (count) |
 | `library.stock.reconcile` | `all_receipts_supplied`, `holders` (project to receipts) | `generation`, `added`, `uncertain` (actions) |
@@ -184,9 +184,65 @@ rests on your statement that all receipts were supplied. It covers reservations 
 A copied store without a stock authority never gives a conclusive negative.
 
 If a receipt surfaces later, use `library.stock.reinstate`. Its hold can expose a
-`shortage`. One item at one location is one lot. If a recount gave it a new ID, the hold
-moves to that lot. A different unit returns `lot_conflict`. If the receipts come from a newer
-recovery than this copy, reconciliation raises `generation` and you must count again.
+`shortage`. If another write in this store already used its action ID, reconciliation and
+reinstatement return `request_exists`. Leave that receipt out, finish the recovery, then
+reserve the stock again under a new ID. To avoid this, reconcile before other writes. One
+item at one location is one lot. If a recount gave it a new ID, the hold moves to that
+lot. A different unit returns `lot_conflict`. If the receipts come from a newer recovery
+than this copy, reconciliation raises `generation` and you must count again.
+
+## Orders and receipts
+
+These records describe orders that already exist. They do not buy, pay or schedule anything.
+Send them to the stock authority.
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `library.stock.order` | `source`, `holder` (project), `job`, `item`, `location`, `unit`, `quantity`, `ordered?` | `order`, `holder`, `lot` |
+| `library.stock.receive` | `order` (ID), `source`, `state`, `quantity`, `total?`, `at`, and for `confirmed` also `item`, `location`, `unit` | The same fields. |
+| `library.stock.cancel` | `order` (ID), `source`, `quantity`, `total?` | The same fields. |
+| `library.stock.correct` | `order` (ID), and `holder?`, `job?` or `quantity?` | The same fields and `previous`. |
+
+For an order, `source` is the exact supplier order and line. `job` is the root occurrence
+ID. `quantity` counts units for that job, not packs. If one line serves several jobs, record
+each share with the same `source` and give the units of the whole line as `ordered`.
+For a delivery or refund, `source` is its own document or parcel reference. If one parcel
+or refund serves several shares of a line, record each part with the same `source` and
+give the units of that line in the parcel or refund as `total`. Without `total`, the
+`quantity` is all of it. A sum above the total returns `exceeds_source`. Another total
+returns `source_conflict`. A checked total replaces the total of a notice. A rejection takes
+nothing from the total. If a short parcel leaves a share without units, reject its notice.
+That share stays pending.
+
+If you recorded the wrong project, job or quantity, use `library.stock.correct`. It keeps the
+order ID, the deliveries and the refunds, and it records no refund. Its receipt keeps the
+`previous` values and your `reason`. The quantity cannot go below the received and
+cancelled units, and the shares cannot exceed `ordered`.
+
+| `state` | Meaning |
+| --- | --- |
+| `reported` | A notice, or a delivery with an unresolved count or identity. It is not stock. |
+| `confirmed` | You checked the item and count and put the units at the location at time `at`. |
+| `rejected` | The reported units are not usable. The order still waits for the right ones. |
+
+Only `confirmed` adds to `usable`, and only if `at` follows the last count. An earlier
+receipt is already in the count. A later count replaces both. The service refuses a
+receipt and a count with the same time as `ambiguous_time`. A receipt needs a count since the
+last stock recovery. Count the location first, also if it is empty.
+
+A `reported` source can become `confirmed` or `rejected` once, with the checked quantity.
+Every other repeat returns `source_exists` or `order_exists`, also with a new request ID.
+A receipt or refund above the pending units returns `exceeds_order`. A different item,
+location or unit returns `identity_mismatch`. Report such a delivery and state the
+difference in `reason`.
+
+A refund uses `library.stock.cancel` for units that did not arrive. For returned stock,
+record a new count. A confirmed receipt does not reserve stock. Use
+`library.stock.reserve` to keep it for its job.
+
+After a stock recovery, each older order has `certain: false`. Record the receipts and
+refunds that the copy lacks. Then send the same `library.stock.order` fields with a new
+request ID to confirm the order. Do this after reconciliation.
 
 ## Current bill
 
@@ -240,8 +296,31 @@ is incomplete. Check the item, location and unit, record a count or resolve a
 shortage. For `unassigned_hold` or `uncertain_hold`, review the lot's
 `project_holds` before settling the action.
 
-`planning_only` is true and `orders_checked` is false. Even a counted zero can
-coexist with a paid order. Check orders and receipts before deciding to buy.
+If this project has [order records](#orders-and-receipts) for an item, its line has these
+fields. Without `orders` on a line, its orders are unknown.
+
+| Field | Meaning |
+| --- | --- |
+| `orders` | Every recorded order of this project for the item, with its deliveries and refunds. |
+| `pending` | Units of these orders that are neither confirmed nor cancelled. |
+| `covered_by_orders` | Pending units that cover demand of their own job. |
+
+`missing` is still the physical shortage. `buy` and the cost leave out the covered units.
+A surplus covers nothing else. `current.pending_receipts` lists the
+items whose receipt you must check. `current.unmatched_orders` lists this project's pending
+orders for items that the bill does not need. Look there for a wrong item ID. These states give a `stock_issue` and no `buy`:
+
+- `order_mismatch`: a pending order names another location or unit.
+- `order_uncertain`: a pending order predates a stock recovery.
+- `order_unmatched`: a pending order names a job that has no fitted demand for the item in
+  this checkpoint. If the job is wrong, use `library.stock.correct`. If the order serves
+  another plan or a spare, the line stays blocked until the order is received or cancelled.
+- `receipt_unresolved`: a count at or after a delivery notice could already contain the
+  units. Confirm or reject the delivery.
+
+`planning_only` is true. `orders_checked` stays false, because the service cannot see an
+order that nobody recorded. Even a counted zero can coexist with a paid order. Check
+orders and receipts before deciding to buy.
 
 ## Limits
 
@@ -252,6 +331,15 @@ coexist with a paid order. Check orders and receipts before deciding to buy.
   restore that writes into the same files is invisible. So is a raw copy from before the
   first library request, and a former writer that continues to run.
 - A hold whose receipt no project kept, made after the backup, is lost. Nothing can show it.
+- A different `source` text for the same order or parcel looks new. The pending limit is the
+  only protection for a parcel.
+- If you count delivered units before you report or confirm them, the bill cannot see the
+  overlap. Record the delivery first.
+- A bill cannot see an order with the wrong project. Read `orders` in `library.stock.status`.
+- A correction cannot change the item, location, unit or `ordered`. Cancel the pending units
+  with a `source` that says so, and record the line again with a distinct `source`.
+- An order made after a backup is absent from the restored store. Nothing can show it.
+- An older `etrad` ignores order records and leaves receipts out of the balance.
 - Stores from earlier development builds return `unsupported library schema`.
 - If a copied source issues rival revisions, status reports `conflict: true`. The
   history keeps both. The last received one is the head.
