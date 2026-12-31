@@ -1,0 +1,85 @@
+name: T3 compatibility
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    if: github.event_name == 'workflow_dispatch' || vars.T3_COMPATIBILITY_WEEKLY == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      T3CODE_WEB_SOURCEMAP: 'false'
+      VP_REMOTE_CACHE: 'off'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the merge check offline
+        run: bash scripts/test-t3-compatibility.sh
+      - name: Try the latest stable T3 release on etra
+        id: trial
+        shell: bash
+        run: |
+          curl -fsSL --retry 3 https://api.github.com/repos/pingdotgg/t3code/releases/latest |
+            bash scripts/check-t3-compatibility.sh
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: steps.trial.outputs.build == 'true'
+        with:
+          node-version-file: t3/package.json
+          package-manager-cache: false
+      - name: Install the locked T3 dependencies
+        if: steps.trial.outputs.build == 'true'
+        working-directory: t3
+        shell: bash
+        run: |
+          manager=$(jq -er '.packageManager' package.json)
+          [[ "$manager" =~ ^pnpm@[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          npm install --global --ignore-scripts --no-audit --no-fund "$manager"
+          pnpm --filter . --filter 't3...' --filter '@t3tools/desktop...' \
+            --filter '@t3tools/web...' --filter '@t3tools/scripts' \
+            --filter '@t3tools/oxlint-plugin-t3code...' install --frozen-lockfile --ignore-scripts
+      - name: Test ETRA workspaces, providers and desktop behavior
+        if: steps.trial.outputs.build == 'true'
+        working-directory: t3
+        shell: bash
+        run: |
+          tests=(
+            apps/server/stories/EtraWorkspace.story.ts
+            apps/server/src/mcp/McpToolAccess.test.ts
+            apps/server/src/mcp/OrchestratorMcpService.test.ts
+            apps/server/src/mcp/WorktreeMcpService.test.ts
+            apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts
+            apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts
+            apps/server/src/orchestration-v2/ProviderSessionManager.test.ts
+            apps/server/src/orchestration-v2/RuntimePolicy.test.ts
+            apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
+            apps/server/src/persistence/Sqlite.test.ts
+            apps/server/src/project/ProjectService.test.ts
+            apps/server/src/provider/ProviderInstanceRegistry.test.ts
+            apps/desktop/src/app/DesktopCliCommand.test.ts
+            apps/desktop/src/app/DesktopEnvironment.test.ts
+            apps/desktop/src/backend/DesktopBackendConfiguration.test.ts
+            apps/desktop/src/updates/DesktopUpdates.test.ts
+            scripts/build-desktop-artifact.test.ts
+          )
+          # A missing Vitest filter can silently drop a suite when others still match.
+          for file in "${tests[@]}"; do
+            test -s "$file" || { echo "Missing T3 test file $file" >&2; exit 1; }
+          done
+          pnpm exec vp test run --maxWorkers=1 "${tests[@]}"
+      - name: Build the desktop, server and web bundles
+        if: steps.trial.outputs.build == 'true'
+        working-directory: t3
+        run: |
+          pnpm run build:desktop:bundle
+          test -s apps/desktop/dist-electron/main.cjs
+          test -s apps/desktop/dist-electron/boot.cjs
+          test -s apps/server/dist/bin.mjs
+          test -s apps/server/dist/client/index.html
