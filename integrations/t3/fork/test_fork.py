@@ -3,6 +3,7 @@
 import fcntl
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -23,9 +24,7 @@ APP = "release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench"
 DESKTOP = """#!/usr/bin/env -S python3 -I
 import json, os
 from pathlib import Path
-fields = {k: v for k, v in os.environ.items()
-          if k.startswith(("T3CODE_", "T3_ETRA_")) or k == "HOME"}
-Path(os.environ["HOME"], "launch.json").write_text(json.dumps(fields))
+Path(os.environ["HOME"], "launch.json").write_text(json.dumps(dict(os.environ)))
 """
 
 
@@ -46,6 +45,9 @@ class ForkTest(unittest.TestCase):
             "HOME": str(self.root),
             "ETRAD_BIN": str(ETRAD.resolve()),
             "T3_FORK": str(self.fork),
+            "SSH_AUTH_SOCK": "/run/agent",
+            "ELECTRON_RUN_AS_NODE": "1",
+            "VITE_DEV_SERVER_URL": "http://localhost:5173",
             "T3CODE_HOME": str(self.profile),
             "T3CODE_HOST": "0.0.0.0",
             "T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD": "true",
@@ -136,7 +138,7 @@ class ForkTest(unittest.TestCase):
         capture = self.root / "launch.json"
         fields = json.loads(capture.read_text())
         capture.unlink()
-        return dict(fields, PATH=self.env["PATH"])
+        return fields
 
     def test_requires_an_explicit_project_checkpoint_and_private_home(self):
         self.start("launch", error="bind")
@@ -157,13 +159,17 @@ class ForkTest(unittest.TestCase):
         self.start(*self.args, error="Git")
         self.assertFalse(self.home.exists())
 
-    def test_refuses_a_home_inside_the_official_desktop_profile(self):
-        profile = self.root / "Library/Application Support/t3code-v2"
-        profile.mkdir(parents=True)
+    def test_refuses_a_home_inside_an_official_desktop_profile(self):
         alias = self.root / "alias"
-        alias.symlink_to(profile)
-        self.start(*self.args, home=alias / "child", error="home")
-        self.assertEqual(list(profile.iterdir()), [])
+        # The same folders as resolveEtraHome in the fork's etraBuild.ts.
+        for name in ("t3code-v2", "t3code", "T3 Code (Alpha)"):
+            profile = self.root / "Library/Application Support" / name
+            profile.mkdir(parents=True)
+            alias.symlink_to(profile)
+            with self.subTest(name):
+                self.start(*self.args, home=alias / "child", error="home")
+                self.assertEqual(list(profile.iterdir()), [])
+            alias.unlink()
 
     def test_refuses_a_relocated_t3_profile(self):
         destination = self.profile.rename(self.root / "relocated")
@@ -176,6 +182,7 @@ class ForkTest(unittest.TestCase):
         (pid,) = json.loads(self.marker.read_text())
         env = self.launch()
         self.assertEqual(env["HOME"], str(self.root))
+        self.assertEqual(env["SSH_AUTH_SOCK"], "/run/agent")
         self.assertEqual(env["T3CODE_HOME"], str(self.home / "t3"))
         self.assertEqual(env["T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"], "false")
         self.assertEqual(env["T3_ETRA_PROVIDER_MODE"], "normal")
@@ -188,6 +195,8 @@ class ForkTest(unittest.TestCase):
             "T3_ETRA_MODEL",
             "T3_ETRA_RESPONSES_PORT",
             "T3CODE_HOST",
+            "ELECTRON_RUN_AS_NODE",
+            "VITE_DEV_SERVER_URL",
         ):
             self.assertNotIn(key, env)
 
@@ -251,6 +260,44 @@ class ForkTest(unittest.TestCase):
         self.start("launch", error="desktop")
         desktop.unlink()
         self.launch()
+
+    @unittest.skipUnless(FORK, "set ETRA_T3_TEST_FORK to a built checkout")
+    def test_a_failed_second_project_leaves_the_first_usable_and_can_be_retried(self):
+        self.start(*self.args)
+        store, checkpoint = self.adopt("two")
+        second = ["bind", "--name", "Second", "--store", store, "--checkpoint", checkpoint]
+        cli = self.fork / CLI
+        built = cli.rename(cli.with_suffix(".built"))
+        cli.write_text("process.exit(2)")
+        self.start(*second, error="node failed")
+        built.replace(cli)
+        self.launch()
+        self.start(*second)
+        self.assertEqual(len(json.loads(self.launch()["T3_ETRA_PROJECT_IDS"])), 2)
+
+    @unittest.skipUnless(FORK, "set ETRA_T3_TEST_FORK to a built checkout")
+    def test_a_profile_restored_from_copied_files_needs_a_rebind(self):
+        self.start(*self.args)
+        store, checkpoint = self.adopt("two")
+        second = ["bind", "--name", "Second", "--store", store, "--checkpoint", checkpoint]
+        self.start(*second)
+        env = self.launch()
+        pid = json.loads(env["T3_ETRA_PROJECT_IDS"])[0]
+        turn = {"project_id": pid, "thread_id": "first"}
+        writer = Path(self.request([BRIDGE], env, op="prepare", **turn)["cwd"])
+        (writer / "original").write_text("saved")
+        self.request([BRIDGE], env, op="capture", **turn)
+
+        shutil.copytree(self.home.rename(self.root / "kept"), self.home, symlinks=True)
+        self.start("launch", error="repeat bind")
+        self.start(*self.args)
+        self.start("launch", error="Second")
+        self.start(*second)
+        env = self.launch()
+        # The bridge never adopts a copied working folder. It restores the last save instead.
+        writer.rename(self.root / "copied writer")
+        self.assertEqual(self.request([BRIDGE], env, op="prepare", **turn)["cwd"], str(writer))
+        self.assertEqual((writer / "original").read_text(), "saved")
 
     @unittest.skipUnless(FORK, "set ETRA_T3_TEST_FORK to a built checkout")
     def test_missing_or_changed_registration_never_recreates_a_binding(self):

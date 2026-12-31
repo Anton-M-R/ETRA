@@ -198,12 +198,15 @@ it.live("routes an ordinary provider edit to the assigned ETRA writer and saves 
         title: "Other",
         workspaceRoot: unmanaged,
       });
-      yield* projects.create({
-        commandId: CommandId.make("bind"),
-        projectId,
-        title: "Normal trial",
-        workspaceRoot: original,
-      });
+      // The launcher registers a project before its binding applies. T3 refuses it afterwards.
+      yield* projects
+        .create({
+          commandId: CommandId.make("bind"),
+          projectId,
+          title: "Normal trial",
+          workspaceRoot: original,
+        })
+        .pipe(Effect.provideService(HostProcess.Environment, env));
       yield* orchestrator.dispatch({
         type: "thread.create",
         commandId: CommandId.make("create"),

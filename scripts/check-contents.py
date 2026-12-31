@@ -32,6 +32,7 @@ REQUIRED = EXECUTABLES | {
     "integrations/t3/fork/test_fork.py",
     "integrations/t3/isolation/test_isolation.py",
     "integrations/t3/live/ETRALive.test.ts",
+    "integrations/t3/live/ETRANormal.test.ts",
     "integrations/t3/live/local_model.py",
     "integrations/t3/live/test_live.py",
     "integrations/t3/setup/test_setup.py",

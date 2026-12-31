@@ -83,6 +83,9 @@ before you allow a tool call. The [conversation terminal](../isolation/README.md
 has a separate sandbox. It can write to the assigned copy even when the
 agent needs approval. Closing the terminal alone does not save edits.
 
+The `t3` command in a terminal belongs to your existing T3 app. For
+Workbench, run `t3/bin/t3` in its profile folder instead.
+
 Check the opening and save receipts. Verify the changed files in ETRA.
 For a [restart check](../../../docs/testing.md#check-the-saved-edit),
 quit Workbench after the save. Run `"$fork" launch` again from the same
@@ -101,12 +104,32 @@ project. It checks the T3 project ID and folder against `fork.json`, the
 bridge registry and `t3/userdata/etra-required`. The server also remembers
 the IDs and provider mode in its database.
 
+If T3 cannot register an additional project, the launcher removes its empty
+folder and the other projects still open. Fix the cause and repeat the bind.
 If a bind stops midway or the records disagree, keep the files. Do not
 remove a marker, change a database or start stock T3 on this profile.
 For an interrupted first setup, choose a new home. For an existing
-profile, [restore a matching backup](../../../docs/install.md#update-and-recover)
-of the stopped profile and stores. Preserve newer edits separately.
+profile, restore a matching [backup](../../../docs/install.md#update-and-recover)
+of the stopped profile. Preserve newer edits separately.
 See [bridge recovery](../bridge/README.md#recovery) for a failed save.
+
+### Restore a profile
+
+If you only renamed the profile folder, rename it back. You can launch it
+at once.
+
+Copied files get a new folder identity, so ETRA does not trust them until
+you check them. Put the copy at the original profile path and keep the
+original stores in place.
+
+1. Repeat `bind` for each project with the same name and store. The launch
+   stays blocked until you have done this for every project.
+2. Move the copied folder of each existing conversation out of `workspaces/`.
+   ETRA restores the last save at the same path when you resume the
+   conversation. Edits after that save stay in the folder that you moved.
+
+If you also restored a store from a service backup, use a fresh profile
+instead. Bind the restored store there and start new conversations.
 
 ## Verify the launcher
 
