@@ -244,7 +244,7 @@ mod generated_projects {
         p.isolate(&mut cmd);
         cmd.current_dir(&p.root)
             .env_remove("ETRA_BIN")
-            .env_remove("ENGTRACE_BIN")
+            .env("ENGTRACE_BIN", "/usr/bin/false")
             .env("PATH", env::join_paths(dirs).unwrap())
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/create.py"))
             .args(["firmware", "reader"]);

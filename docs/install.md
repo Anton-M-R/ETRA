@@ -101,7 +101,9 @@ Existing projects need no migration. ETRA keeps these names because they are par
 - The project directory is still `.engtrace/`. Saved releases refer to that path in Git history, and `etra verify` reads it from the original commits. Do not rename the directory.
 - Local activity stays in `engtrace/activity-v1/` under the [state directory](activity.md#storage), so earlier history remains available.
 
-`etra report` can refresh an HTML report that `engtrace` wrote. Update the automation around the project:
+`etra report` can refresh an HTML report that `engtrace` wrote. If you switch back to `engtrace`, use a new output filename. The older executable cannot refresh a report that ETRA wrote.
+
+Use the ETRA names in scripts and build jobs.
 
 | Earlier name | ETRA name | Earlier name still works |
 | --- | --- | --- |
@@ -109,5 +111,5 @@ Existing projects need no migration. ETRA keeps these names because they are par
 | `engtrace-VERSION-SUFFIX.tar.gz` | `etra-VERSION-SUFFIX.tar.gz` | No |
 | `Anton-M-R/engineering-trace` | `Anton-M-R/ETRA` | Do not rely on a redirect |
 | `ENGTRACE_LOG`, `ENGTRACE_LOG_DIR`, `ENGTRACE_ACTOR` | `ETRA_LOG`, `ETRA_LOG_DIR`, `ETRA_ACTOR` | Yes, if the `ETRA_` name is unset |
-| `ENGTRACE_BIN` for the examples and tests | `ETRA_BIN` | Yes, if the `ETRA_` name is unset |
+| `ENGTRACE_BIN` for the examples and tests | `ETRA_BIN` | No |
 | `ENGTRACE_BUILD_COMMIT` for source builds | `ETRA_BUILD_COMMIT` | No |

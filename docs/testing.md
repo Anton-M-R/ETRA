@@ -20,7 +20,9 @@ export ETRA_BIN="$work/tools/bin/etra"
 cargo test --locked --test cli
 ```
 
-Use an absolute path for `ETRA_BIN`. Unset the variable to test the binary Cargo builds. To run one group, use a filter such as `cargo test --locked --test cli cases::release`.
+Use an absolute path for `ETRA_BIN`. When it is unset, the tests use the binary Cargo builds and the example generator finds `etra` on PATH. Both ignore `ENGTRACE_BIN`.
+
+To run one group, use a filter such as `cargo test --locked --test cli cases::release`.
 
 ## What the tests cover
 

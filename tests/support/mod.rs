@@ -26,7 +26,6 @@ pub struct Project {
 
 pub fn binary() -> PathBuf {
     std::env::var_os("ETRA_BIN")
-        .or_else(|| std::env::var_os("ENGTRACE_BIN"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_etra")))
         .canonicalize()
