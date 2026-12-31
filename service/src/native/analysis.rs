@@ -1,6 +1,7 @@
 mod cad;
 mod kicad;
 mod readers;
+mod trace;
 use super::scan::Scan;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,6 +65,7 @@ struct Report {
 fn legacy(scan: &Scan, report: &mut Report) {
     let mut pins = BTreeMap::new();
     let mut policies = BTreeMap::new();
+    let mut records = Vec::new();
     for (path, text) in &scan.texts {
         let Some((root, name)) = path.split_once(".engtrace/") else {
             continue;
@@ -85,64 +87,48 @@ fn legacy(scan: &Scan, report: &mut Report) {
             report.gaps.push(format!("{path}: pin collision {pin}"));
         }
         let mut item = json!({"path":path,"root":root,"authority":"historical","sha256":scan.entries[path]["sha256"],"pin":value["pin"],"digest":value["digest"],"state":value["state"],"spec":value["spec"],"inputs":value["inputs"],"hashes":value["hashes"]});
+        let valid = trace::merge_snapshot(&mut item["spec"], value.get("snapshot"));
+        if !valid {
+            report.gaps.push(format!("{path}: invalid trace snapshot"));
+        }
         if name == "project.json" {
             item["policy"] = value;
         }
-        report.records.push(item);
+        records.push((root, path, item, valid));
     }
-    for item in &mut report.records {
-        let root = item["root"].as_str().unwrap().to_owned();
-        if let Some(policy) = policies.get(root.as_str()) {
+    for (root, path, mut item, valid) in records {
+        if let Some(policy) = policies.get(root) {
             item["source_project"] = policy["name"].clone();
         }
-        // Some historical references are not dependencies in a configuration.
-        for key in [
-            "uses",
-            "roots",
-            "choice",
-            "options",
-            "target",
-            "test",
-            "subjects",
-            "decisions",
-            "evidence",
-            "configuration",
-            "basis",
-            "previous",
-            "replacement",
-            "board",
-        ] {
-            let value = &item["spec"][key];
-            for target in value
-                .as_array()
-                .map(Vec::as_slice)
-                .unwrap_or(std::slice::from_ref(value))
-                .iter()
-                .filter_map(Value::as_str)
-            {
-                let pin = target.split(':').next().unwrap();
-                if !pin
-                    .split_once('@')
-                    .is_some_and(|(_, rev)| rev.parse::<u64>().is_ok())
-                    || item["inputs"].get(pin).is_some()
-                {
-                    continue;
-                }
-                if let Some((path, _)) = pins.get(&(root.as_str(), pin.to_owned())) {
-                    report.dependencies.push(json!({"from":path,"to":item["path"],"basis":key,"target":target,"confidence":"historical"}));
-                } else {
-                    report
-                        .missing
-                        .push(json!({"path":item["path"],"target":target,"basis":key}));
-                }
+        let spec = &item["spec"];
+        if spec["kind"] == "configuration"
+            && (spec["variant"].is_string()
+                || spec["compatibility"]
+                    .as_array()
+                    .is_some_and(|c| !c.is_empty()))
+        {
+            report.gaps.push(format!("{path}: selected_inputs do not apply variant filters or board compatibility substitutions"));
+        }
+        let selected = trace::selection(spec, &item["inputs"], |key, target, pin| {
+            if let Some((from, _)) = pins.get(&(root, pin.to_owned())) {
+                report.dependencies.push(json!({"from":from,"to":path,"basis":key,"target":target,"confidence":"historical"}));
+            } else {
+                report
+                    .missing
+                    .push(json!({"path":path,"target":target,"basis":key}));
             }
+        });
+        if valid
+            && item["pin"].is_string()
+            && let Some(selected) = selected
+        {
+            item["selected_inputs"] = json!(selected);
         }
         for field in ["inputs", "hashes"] {
             for (target, expected) in item[field].as_object().into_iter().flatten() {
                 let full = format!("{root}{target}");
                 let actual = if field == "inputs" {
-                    pins.get(&(root.as_str(), target.clone()))
-                        .map(|(p, d)| (*p, d))
+                    pins.get(&(root, target.clone())).map(|(p, d)| (*p, d))
                 } else {
                     scan.entries.get(&full).map(|v| (&full, &v["sha256"]))
                 };
@@ -160,6 +146,7 @@ fn legacy(scan: &Scan, report: &mut Report) {
                 }
             }
         }
+        report.records.push(item);
     }
 }
 
