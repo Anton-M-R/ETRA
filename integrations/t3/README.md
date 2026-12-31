@@ -39,7 +39,16 @@ Run the related T3 suites from `apps/server` with the trial settings unset in th
 ../../node_modules/.bin/vp test run stories/EtraWorkspace.story.ts stories/ProviderTurnStart.story.ts \
   src/orchestration-v2/ProviderTurnStartWorkspace.test.ts src/orchestration-v2/ThreadLaunchService.test.ts \
   src/orchestration-v2/CheckpointCaptureService.test.ts src/orchestration-v2/ProviderSessionManager.test.ts \
+  src/orchestration-v2/EffectWorker.test.ts src/orchestration-v2/RunFinalizationService.test.ts \
   src/terminal/Manager.test.ts src/project/ProjectSetupScriptRunner.test.ts
+```
+
+Check formatting, lint and types from the T3 root. The command uses the paths from the patch.
+
+```sh
+cd "$T3_SOURCE"
+sed -n 's|^+++ b/||p' "$patch_file" | xargs node_modules/.bin/effect-tsgo vp check \
+  apps/server/src/orchestration-v2/ETRAJourney.test.ts
 ```
 
 ## Bind a disposable project
@@ -73,7 +82,8 @@ T3 saves through the checkpoint outbox after a turn finishes or stops. It flags 
 Terminal input changes the writer immediately. Closing the terminal alone does not save it.
 The next preparation or capture saves surviving changes. During a live turn, a terminal leaves
 the save to that turn. ETRA omits [some paths](bridge/README.md#limits), including secrets and
-links. Check the recovery notice on the turn and the server's bridge warnings for exclusions.
+links. Check the recovery notices in the conversation and the terminal. If a save fails after
+the retries, T3 posts a warning. Keep the writer and its files until the next successful save.
 
 After a crash, a terminal cannot replace a missing folder while a turn still appears open.
 Stop any surviving provider, shell or editor first. Keep disconnected folders for comparison.
