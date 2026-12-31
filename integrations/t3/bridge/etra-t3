@@ -1,0 +1,558 @@
+#!/usr/bin/env -S python3 -I
+"""Give each T3 conversation its own ETRA working copy. See README.md."""
+
+import sys
+
+if sys.version_info < (3, 11):
+    sys.exit("etra-t3: Python 3.11 or later is required")
+
+import argparse
+from contextlib import contextmanager
+import errno
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import stat
+import subprocess
+import tempfile
+import time
+import uuid
+
+APPLICATION_ID = 0x45545233
+LOCK_SECONDS = 120
+SCHEMA = f"""
+BEGIN;
+PRAGMA application_id={APPLICATION_ID};
+PRAGMA user_version=2;
+CREATE TABLE project (
+    project_id TEXT PRIMARY KEY, etrad TEXT NOT NULL, store TEXT UNIQUE NOT NULL,
+    store_project TEXT NOT NULL, checkpoint TEXT NOT NULL,
+    workspaces TEXT UNIQUE NOT NULL, workspaces_identity TEXT NOT NULL
+) STRICT;
+-- base is the checkpoint that this generation was forked from.
+-- ready is 0 until etrad confirms that fork.
+-- lost is the checkpoint to restore while a missing folder is replaced.
+-- open is 1 from the prepare of a provider turn until a successful capture.
+CREATE TABLE writer (
+    thread_id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES project(project_id),
+    parent_thread_id TEXT, generation INTEGER NOT NULL, base TEXT NOT NULL,
+    ready INTEGER NOT NULL, lost TEXT, open INTEGER NOT NULL
+) STRICT;
+COMMIT;
+"""
+
+
+class Refused(Exception):
+    pass
+
+
+def need(condition, message):
+    if not condition:
+        raise Refused(message)
+
+
+def identity(info):
+    # A remount can change a device number. Prefer the creation time where it exists.
+    birth = getattr(info, "st_birthtime", None)
+    return f"{info.st_ino}:{birth!r}" if birth else f"{info.st_dev}:{info.st_ino}"
+
+
+def note(message):
+    print(f"etra-t3: {message}", file=sys.stderr)
+
+
+# Registry
+
+
+def registry_path():
+    path = Path(os.environ.get("T3_ETRA_REGISTRY", ""))
+    need(path.is_absolute(), "T3_ETRA_REGISTRY must be an absolute path")
+    return path
+
+
+def open_registry(path):
+    info = os.lstat(path)
+    need(stat.S_ISREG(info.st_mode), "the registry is not a regular file")
+    need(
+        info.st_uid == os.geteuid() and not info.st_mode & 0o022,
+        "the registry must belong to this user, and no one else may write to it",
+    )
+    # mode=rw never creates a missing registry.
+    db = sqlite3.connect(f"{path.as_uri()}?mode=rw", uri=True, timeout=30, isolation_level=None)
+    db.row_factory = sqlite3.Row
+    need(
+        db.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
+        and db.execute("PRAGMA user_version").fetchone()[0] == 2,
+        "the registry is empty or has an unknown format",
+    )
+    need(
+        db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        and not db.execute("PRAGMA foreign_key_check").fetchall(),
+        "the registry is corrupt",
+    )
+    db.execute("PRAGMA foreign_keys=ON")
+    db.execute("PRAGMA synchronous=FULL")
+    db.execute("PRAGMA fullfsync=ON")
+    return db
+
+
+@contextmanager
+def owner_change(path):
+    """Commit one binding. Publish a new registry only after that commit."""
+    if os.path.lexists(path):
+        db = open_registry(path)
+        need_bindings(db)
+        db.execute("BEGIN IMMEDIATE")
+        yield db
+        db.execute("COMMIT")
+        return
+    with tempfile.TemporaryDirectory(prefix=".etra-t3-", dir=path.parent) as stage:
+        new = Path(stage) / "registry"
+        os.close(os.open(new, os.O_CREAT | os.O_EXCL, 0o600))
+        db = sqlite3.connect(new)
+        db.executescript(SCHEMA)
+        db.close()
+        db = open_registry(new)
+        db.execute("BEGIN IMMEDIATE")
+        yield db
+        db.execute("COMMIT")
+        db.close()
+        # An existing file is never replaced.
+        os.link(new, path)
+
+
+def need_bindings(db):
+    need(db.execute("SELECT 1 FROM project").fetchone(), "the registry has no bindings")
+
+
+def find_project(db, project_id):
+    return db.execute("SELECT * FROM project WHERE project_id=?", [project_id]).fetchone()
+
+
+# Service
+
+
+class Service:
+    def __init__(self, etrad, store, project=None):
+        self.etrad, self.store, self.project = etrad, store, project
+
+    def run(self, args, request=None):
+        done = subprocess.run(
+            [self.etrad, *args],
+            input=json.dumps(request).encode() if request else b"",
+            capture_output=True,
+            cwd="/",
+            env={"PATH": "/usr/bin:/bin"},
+        )
+        need(done.returncode == 0, f"etrad: {done.stderr.decode(errors='replace').strip()}")
+        reply = json.loads(done.stdout)
+        need(self.project in (None, reply["project"]), "the ETRA project changed")
+        return reply
+
+    def call(self, op, **fields):
+        if self.project:
+            fields["project"] = self.project
+        return self.run(["api", self.store], {"op": op, **fields})
+
+    def verify(self, checkpoint):
+        # Inspection reads and checks every retained file.
+        return self.call("native.inspect", checkpoint=checkpoint)
+
+    def saved_files(self, checkpoint):
+        entries = self.run(["open", self.store, "show", checkpoint])["entries"]
+        return {e["path"] for e in entries if e["kind"] == "file"}
+
+
+@contextmanager
+def locked(project):
+    """Serialize one project. The lock also pins the workspace root that the owner bound."""
+    root = project["workspaces"]
+    need(os.path.realpath(root) == root, "the workspace root moved or became a link")
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        need(
+            identity(os.fstat(fd)) == project["workspaces_identity"],
+            "the workspace root was replaced: check it, then repeat bind",
+        )
+        deadline = time.monotonic() + LOCK_SECONDS
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                need(time.monotonic() < deadline, "another ETRA operation is still running")
+                time.sleep(0.05)
+        yield
+    finally:
+        os.close(fd)
+
+
+# Writers
+
+
+class Lost(Exception):
+    """The working folder is missing or empty, so a restore cannot overwrite anything."""
+
+
+class Writers:
+    def __init__(self, db, project):
+        self.db, self.project = db, project
+        self.service = Service(project["etrad"], project["store"], project["store_project"])
+
+    def get(self, thread):
+        return self.db.execute("SELECT * FROM writer WHERE thread_id=?", [thread]).fetchone()
+
+    def update(self, thread, **values):
+        names = ",".join(f"{name}=?" for name in values)
+        self.db.execute(f"UPDATE writer SET {names} WHERE thread_id=?", [*values.values(), thread])
+        return self.get(thread)
+
+    def key(self, writer):
+        # Derive names from the conversation. A damaged row then cannot name another writer.
+        # A fixed name also makes etrad refuse a second start if the registry was lost.
+        source = json.dumps([self.project["project_id"], writer["thread_id"]])
+        return hashlib.sha256(source.encode()).hexdigest()[:32]
+
+    def folder(self, writer):
+        return os.path.join(self.project["workspaces"], self.key(writer))
+
+    def request_id(self, writer, step):
+        return f"{self.proposal(writer)}-{step}"
+
+    def proposal(self, writer):
+        return f"t3-{self.key(writer)}-{writer['generation']}"
+
+    def add(self, thread, parent, base):
+        # Bind moves a workspace folder only while the project has no writers.
+        self.db.execute("BEGIN IMMEDIATE")
+        same_binding(self.db, self.project)
+        self.db.execute(
+            "INSERT INTO writer VALUES(?,?,?,0,?,0,NULL,0)",
+            [thread, self.project["project_id"], parent, base],
+        )
+        self.db.execute("COMMIT")
+        return self.get(thread)
+
+    def status(self, writer, op="native.status", **fields):
+        view = self.service.call(op, proposal=self.proposal(writer), **fields)
+        need(
+            view["proposal"] == self.proposal(writer)
+            and view["destination"] == self.folder(writer),
+            "the registry and the ETRA project disagree about this working copy",
+        )
+        return view
+
+    def readable(self, writer, op="native.status", **fields):
+        # A running tool can change a file during a scan. Try again before stopping.
+        for attempt in range(3):
+            view = self.status(writer, op, **fields)
+            if view["unsettled"] is not None:
+                return view
+            time.sleep(0.2)
+        raise Refused("; ".join(view["gaps"]))
+
+    def save(self, writer, interrupted=False, ended=False, terminal=False):
+        """Save the surviving edits. Return a checkpoint with verified retained files.
+
+        Edits from an open turn that has not ended are partial work. A terminal cannot tell
+        whether that turn still runs, so it leaves those edits for the next provider call.
+        """
+        folder = self.folder(writer)
+        if not os.path.lexists(folder):
+            raise Lost(f"the working copy is missing: {folder}")
+        if not os.path.islink(folder) and os.path.isdir(folder) and not os.listdir(folder):
+            if self.service.saved_files(self.status(writer)["checkpoint"]):
+                raise Lost(f"the working copy is empty: {folder}")
+        view = self.readable(writer)
+        changes = view["changes"]
+        if changes:
+            saved = self.service.saved_files(view["checkpoint"])
+            need(
+                not saved or any(is_file(os.path.join(folder, path)) for path in saved),
+                f"every saved file is gone: check {folder}, then move it away to restore",
+            )
+        unfinished = bool(changes and writer["open"] and not ended)
+        if terminal and unfinished:
+            note("edits from the open turn are not saved yet")
+        elif changes or interrupted:
+            view = self.readable(writer, "native.rescan", interrupted=interrupted or unfinished)
+        for gap in view["gaps"]:
+            note(gap)
+        for item in view.get("excluded", []):
+            note(f"not saved: {item['path']} ({item['reason']})")
+        self.service.verify(view["checkpoint"])
+        return view["checkpoint"]
+
+    def fork(self, writer):
+        # etrad returns the first receipt for a repeated request and never replaces a folder.
+        remove_empty(self.folder(writer))
+        self.service.call(
+            "native.fork",
+            checkpoint=writer["base"],
+            proposal=self.proposal(writer),
+            destination=self.folder(writer),
+            request_id=self.request_id(writer, "fork"),
+            auto_sync=False,
+        )
+        return self.update(writer["thread_id"], ready=1)
+
+    def returned(self, writer):
+        # After a crash, the original folder can come back before etrad detached it.
+        try:
+            return self.status(writer)["unsettled"] is not None
+        except Refused:
+            return False
+
+    def restore(self, writer):
+        """Fork the last saved checkpoint again at the same path. Each step can be repeated."""
+        thread = writer["thread_id"]
+        if writer["lost"] is None:
+            writer = self.update(thread, lost=self.status(writer)["checkpoint"])
+        remove_empty(self.folder(writer))
+        try:
+            self.service.call(
+                "native.detach",
+                proposal=self.proposal(writer),
+                expected=writer["lost"],
+                request_id=self.request_id(writer, "detach"),
+            )
+        except Refused:
+            # The folder came back. If etrad still manages it, the next call starts afresh.
+            self.status(writer)
+            self.update(thread, lost=None)
+            raise
+        writer = self.update(
+            thread, generation=writer["generation"] + 1, base=writer["lost"], lost=None, ready=0
+        )
+        writer = self.fork(writer)
+        note(f"restored the last saved files from {writer['base']}")
+        return writer
+
+    def start(self, thread, parent):
+        base = self.project["checkpoint"]
+        if parent:
+            source = self.get(parent)
+            need(source and source["ready"] and not source["lost"], "the parent has no saved work")
+            base = self.save(source)
+        return self.add(thread, parent, base)
+
+    def prepare(self, thread, parent, interrupted, terminal):
+        writer = self.get(thread) or self.start(thread, parent)
+        # A running provider can still use the folder. Only its own next call can replace it.
+        fixed = terminal and writer["open"]
+        need(
+            not fixed or (writer["ready"] and not writer["lost"]),
+            "the open turn must restore its working copy before a terminal can use it",
+        )
+        if writer["lost"] and self.returned(writer):
+            writer = self.update(thread, lost=None)
+        if writer["lost"]:
+            writer = self.restore(writer)
+        if not writer["ready"]:
+            writer = self.fork(writer)
+        try:
+            checkpoint = self.save(writer, interrupted, terminal=terminal)
+        except Lost:
+            if fixed:
+                raise
+            writer = self.restore(writer)
+            checkpoint = self.save(writer, interrupted, terminal=terminal)
+        if not terminal:
+            self.update(thread, open=1)
+        return self.folder(writer), checkpoint
+
+    def capture(self, thread, interrupted):
+        writer = self.get(thread)
+        need(writer and writer["ready"] and not writer["lost"], "prepare this conversation first")
+        checkpoint = self.save(writer, interrupted, ended=True)
+        self.update(thread, open=0)
+        return self.folder(writer), checkpoint
+
+
+def is_file(path):
+    try:
+        return stat.S_ISREG(os.lstat(path).st_mode)
+    except (FileNotFoundError, NotADirectoryError):
+        return False
+
+
+def remove_empty(folder):
+    # rmdir cannot remove a file, a link or a folder with content.
+    try:
+        os.rmdir(folder)
+    except OSError as error:
+        if error.errno not in (errno.ENOENT, errno.ENOTEMPTY, errno.EEXIST, errno.ENOTDIR):
+            raise
+
+
+# T3 requests
+
+
+def same_binding(db, project):
+    current = find_project(db, project["project_id"])
+    need(current and tuple(current) == tuple(project), "the binding changed: repeat the call")
+
+
+def unique(pairs):
+    result = dict(pairs)
+    need(len(result) == len(pairs), "duplicate key in the request")
+    return result
+
+
+def read_request():
+    request = json.load(sys.stdin.buffer, object_pairs_hook=unique)
+    need(isinstance(request, dict), "expected a request object")
+    known = {"op", "project_id", "thread_id", "parent_thread_id", "interrupted", "terminal"}
+    need(request.keys() <= known, "unknown field in the request")
+    need(request.get("op") in ("prepare", "capture"), "unknown operation")
+    for name in ("project_id", "thread_id", "parent_thread_id"):
+        value = request.get(name)
+        optional = name == "parent_thread_id" and name not in request
+        need(optional or (isinstance(value, str) and value.strip()), f"missing or invalid {name}")
+    for name in ("interrupted", "terminal"):
+        need(isinstance(request.get(name, False), bool), f"invalid {name}")
+    need(
+        not request.get("terminal")
+        or (request["op"] == "prepare" and not request.get("interrupted")),
+        "terminal applies only to an uninterrupted prepare",
+    )
+    need(request.get("parent_thread_id") != request["thread_id"], "a thread cannot be its parent")
+    return request
+
+
+def serve():
+    request = read_request()
+    thread, parent = request["thread_id"], request.get("parent_thread_id")
+    interrupted = request.get("interrupted", False)
+    db = open_registry(registry_path())
+    need_bindings(db)
+    project = find_project(db, request["project_id"])
+    if project is None:
+        known = db.execute("SELECT 1 FROM writer WHERE thread_id IN (?,?)", [thread, parent])
+        need(known.fetchone() is None, "this conversation belongs to another managed project")
+        return {"managed": False}
+    with locked(project):
+        same_binding(db, project)
+        writers = Writers(db, project)
+        for name in filter(None, (thread, parent)):
+            row = writers.get(name)
+            need(
+                row is None or row["project_id"] == project["project_id"],
+                "this conversation belongs to another managed project",
+            )
+        writer = writers.get(thread)
+        need(
+            not (writer and parent) or writer["parent_thread_id"] == parent,
+            "the parent of this conversation changed",
+        )
+        if request["op"] == "prepare":
+            cwd, checkpoint = writers.prepare(
+                thread, parent, interrupted, request.get("terminal", False)
+            )
+        else:
+            cwd, checkpoint = writers.capture(thread, interrupted)
+    return {"managed": True, "cwd": cwd, "checkpoint": checkpoint}
+
+
+# Owner setup
+
+
+def on_disk(path):
+    """Resolve links and use the stored spelling, as etrad does on a case-insensitive disk."""
+    path = Path(path).resolve(strict=True)
+    if not hasattr(fcntl, "F_GETPATH"):
+        return path
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        return Path(os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024)).rstrip(b"\0")))
+    finally:
+        os.close(fd)
+
+
+def ensure_outside(path, *others):
+    for folder in (path, *path.parents):
+        need(folder not in others, f"{path} is inside {folder}")
+        need(not os.path.lexists(folder / ".git"), f"{path} is inside a Git repository")
+
+
+def bind(argv):
+    parser = argparse.ArgumentParser(prog="etra-t3 bind")
+    for name in ("project-id", "store", "checkpoint", "workspaces", "etrad"):
+        parser.add_argument(f"--{name}", required=True)
+    args = parser.parse_args(argv)
+    need(args.project_id.strip(), "empty project ID")
+    registry = registry_path()
+    registry = on_disk(registry.parent) / registry.name
+    store = on_disk(args.store)
+    root = Path(args.workspaces).absolute()
+    root = on_disk(root.parent) / root.name
+    # Keep a link as it is, so that the path check refuses it.
+    if root.is_dir() and not root.is_symlink():
+        root = on_disk(root)
+    etrad = Path(args.etrad).absolute()
+    need(etrad.is_file() and os.access(etrad, os.X_OK), "etrad is not an executable file")
+    ensure_outside(root, store)
+    ensure_outside(store, root)
+    ensure_outside(registry, store, root)
+    service = Service(str(etrad), str(store))
+    # Check both paths against every original that this store adopted, before any write.
+    for path in (registry, root):
+        need(service.call("native.check_path", path=str(path))["allowed"] is True, "unsafe path")
+    found = service.verify(args.checkpoint)
+    with owner_change(registry) as db:
+        values = change_binding(db, args, store, root, etrad, found["project"])
+    return {"bound": True, "registry": str(registry), **values}
+
+
+def change_binding(db, args, store, root, etrad, store_project):
+    old = find_project(db, args.project_id)
+    used = db.execute("SELECT 1 FROM writer WHERE project_id=?", [args.project_id]).fetchone()
+    moved = old and Path(old["workspaces"]).parent != root
+    need(
+        old is None or (old["store"], old["store_project"]) == (str(store), store_project),
+        "this T3 project is already bound to another store",
+    )
+    need(not (moved and used), "this T3 project already has conversations in another folder")
+    other = db.execute(
+        "SELECT 1 FROM project WHERE store=? AND project_id<>?", [str(store), args.project_id]
+    )
+    need(other.fetchone() is None, "another T3 project already uses this store")
+    # A recreated workspace folder lacks this random name, even if its inode number is reused.
+    folder = Path(old["workspaces"]) if old and not moved else root / f"etra-{uuid.uuid4().hex}"
+    for path in (root, folder):
+        path.mkdir(mode=0o700, exist_ok=True)
+        need(not path.is_symlink(), "the workspace folder is a link")
+    values = {
+        "project_id": args.project_id,
+        "etrad": str(etrad),
+        "store": str(store),
+        "store_project": store_project,
+        "checkpoint": args.checkpoint,
+        "workspaces": str(folder),
+        "workspaces_identity": identity(folder.stat()),
+    }
+    db.execute(
+        f"INSERT INTO project({','.join(values)}) VALUES({','.join('?' * len(values))}) "
+        "ON CONFLICT(project_id) DO UPDATE SET "
+        "etrad=excluded.etrad, checkpoint=excluded.checkpoint, workspaces=excluded.workspaces, "
+        "workspaces_identity=excluded.workspaces_identity",
+        list(values.values()),
+    )
+    return values
+
+
+def main():
+    argv = sys.argv[1:]
+    need(not argv or argv[0] == "bind", "usage: etra-t3 bind --help, or one request on stdin")
+    result = bind(argv[1:]) if argv else serve()
+    print(json.dumps(result), flush=True)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (Refused, Lost, OSError, sqlite3.Error, ValueError, KeyError) as error:
+        sys.exit(f"etra-t3: {error}")
