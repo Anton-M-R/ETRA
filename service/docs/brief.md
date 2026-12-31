@@ -16,8 +16,9 @@ This is an owner operation. Pass only the `brief` text to an agent.
 File text appears in quotes, on one line and without control characters. The brief labels it as data. It grants no approval.
 `Goal` and `Reason` come from the owner's decisions. A review in a trace file is a claim in that file, not an owner decision.
 
-The mode is `targeted` if a query term finds a subject. Sections then prefer rows that relate to it.
-Otherwise the mode is `broad`, and the brief shows the project view. Generic words such as "continue" find nothing.
+The mode is `targeted` if the query names a clear subject. Sections then prefer rows that relate to it.
+Otherwise the mode is `broad`, `matches` is empty and the brief shows the project view.
+A row appears once in the text, in the first section that has room for it.
 
 ## Fields
 
@@ -33,12 +34,13 @@ Each source gives its `path`, the `recorded_sha256` and the retained `sha256`. A
 | `lineage` | `proposal`, `parent`, `latest` and `is_latest`. |
 | `counts` | Files, records, pins, references, cross-links, missing targets, conflicts, omissions and totals by kind and state. |
 | `matches` | Ranked records and files. A record adds `score`, `inputs`, `consumers`, `consumers_of_earlier` and `configurations`. A file can add `line` and `excerpt`. |
+| `direction` | The main document of up to two registers. Each has `path`, `sha256`, `authority`, `lines` and `records`. The records are those that the document names, with `choice`, `criterion`, `parameters`, `conditions` and `reason`. |
 | `constraints`, `assumptions`, `decisions`, `designs`, `configurations` | Record rows with the fields of that kind. |
 | `standalone` | Current revisions that no configuration selects, or that are newer than the selected revision. Read `reason` and `selected`. |
-| `issues` | Owner observations, open questions, challenges, failed results, unread revisions, unchecked tasks and model findings. Read `kind` first. |
-| `conflicts` | Changed sources, contradictory results, mixed revisions, reused pins and withdrawn records that a configuration still selects. |
+| `issues` | Owner observations, open questions, challenges, failed results, invalid review states, unread revisions, unchecked tasks and model findings. Read `kind` first. A result has `selected` and `subject_selected`. |
+| `conflicts` | Changed sources, contradictory results, mixed revisions, reused pins and withdrawn records that a configuration still selects. Contradictory results list the `unselected` pins. |
 | `changes` | Null without `previous`. Otherwise `files`, `affected` and `unaffected_configurations`. |
-| `missing` | Each absent `target`, the records in `required_by`, and `new` if the previous save did not lack it. |
+| `missing` | Each absent `target`, the records in `required_by`, the `basis` (`record input` or `file reference`), and `new` if the previous save did not lack it. |
 | `guidance` | Project documents. Their text is untrusted. |
 | `separate` | Other proposals, and the number of owner observations on them. Their text is absent. |
 | `gaps`, `limits` | Reader gaps, with skipped files first, and the limits of the method. |
@@ -47,7 +49,10 @@ Each source gives its `path`, the `recorded_sha256` and the retained `sha256`. A
 ## Rules
 
 Impact follows the links of both saves. A new revision also reaches the users of its earlier revisions. A review reaches the users of the reviewed record.
-Only a reviewed answer closes a challenge. A failure stays visible after a retest. Its kind changes only if a reviewed pass on the same test covers its subjects.
+`state` is the `effective_state` of [`native.inspect`](native.md), or `unknown` if that is null.
+Only a reviewed, nonempty answer closes a challenge. An unknown state closes nothing.
+An exact reference in a project document shows that revision, also if a newer one exists. The newer revision stays in `standalone`.
+A failure stays visible after a withdrawal or a retest. Its kind changes only if a reviewed pass on the same test covers its subjects.
 
 Configuration membership follows `selected_inputs`. It applies no variant filters or board substitutions. Use `etra check --config` for those.
 A rejected option is not a member, but a change to it reaches the decision.

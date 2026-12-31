@@ -19,71 +19,224 @@ const LIMITS: [&str; 3] = [
 ];
 /// Matches below this share of the best score are noise.
 const RELEVANT: f64 = 0.4;
-/// Words of an assignment that name no engineering subject.
+/// Function words and words about the conversation. They name no engineering subject.
 const STOP: &[&str] = &[
     "a",
     "about",
+    "above",
+    "after",
+    "again",
     "all",
+    "already",
+    "also",
+    "always",
+    "am",
     "an",
     "and",
+    "another",
+    "answer",
     "any",
     "are",
+    "around",
     "as",
+    "ask",
     "at",
+    "attention",
+    "away",
     "be",
+    "because",
+    "been",
+    "before",
+    "being",
+    "below",
+    "best",
+    "better",
+    "between",
+    "both",
+    "brief",
+    "briefly",
+    "but",
     "by",
     "can",
+    "cannot",
     "check",
+    "come",
+    "consider",
+    "context",
     "continue",
     "could",
+    "current",
+    "currently",
+    "describe",
+    "deserve",
+    "did",
     "do",
     "does",
+    "doing",
+    "done",
+    "down",
+    "each",
+    "eight",
+    "either",
+    "else",
     "engineering",
+    "enough",
+    "even",
+    "ever",
+    "every",
+    "everything",
+    "explain",
+    "far",
+    "few",
     "find",
     "finish",
+    "first",
+    "five",
     "fix",
+    "follow",
     "for",
+    "four",
     "from",
+    "full",
     "get",
     "give",
+    "given",
     "go",
+    "going",
+    "good",
+    "had",
     "has",
     "have",
+    "having",
     "help",
+    "her",
+    "here",
+    "him",
+    "his",
     "how",
+    "however",
     "i",
     "if",
+    "important",
     "improve",
     "in",
+    "information",
+    "instead",
     "into",
     "is",
     "it",
     "its",
+    "just",
     "keep",
+    "kind",
+    "know",
+    "last",
+    "later",
+    "least",
+    "less",
     "let",
+    "like",
+    "list",
+    "little",
+    "long",
     "look",
+    "made",
+    "main",
     "make",
+    "many",
+    "matter",
+    "may",
+    "maybe",
     "me",
+    "mean",
+    "might",
+    "more",
+    "most",
+    "much",
+    "must",
     "my",
+    "near",
     "need",
+    "needs",
+    "never",
+    "new",
     "next",
+    "nine",
+    "no",
+    "nobody",
+    "none",
+    "nor",
     "not",
+    "nothing",
+    "now",
     "of",
+    "off",
+    "often",
     "on",
+    "once",
+    "one",
+    "only",
     "or",
+    "other",
     "our",
     "out",
+    "over",
     "overview",
+    "own",
+    "perhaps",
     "please",
+    "point",
+    "possible",
+    "previous",
+    "prior",
+    "priority",
     "project",
+    "provide",
+    "question",
+    "quite",
+    "rather",
+    "read",
+    "ready",
+    "really",
+    "remaining",
+    "reply",
+    "respond",
+    "response",
     "review",
+    "right",
+    "said",
+    "same",
+    "say",
+    "second",
+    "see",
+    "sentence",
+    "seven",
+    "several",
+    "shall",
+    "short",
     "should",
+    "show",
+    "similar",
+    "since",
+    "six",
     "so",
+    "some",
+    "something",
+    "soon",
     "start",
     "status",
+    "still",
+    "such",
+    "suggest",
+    "summarize",
+    "summary",
+    "sure",
     "take",
     "task",
     "tell",
+    "ten",
+    "than",
+    "thank",
     "that",
     "the",
     "their",
@@ -91,23 +244,61 @@ const STOP: &[&str] = &[
     "then",
     "there",
     "these",
+    "they",
+    "thing",
+    "think",
+    "third",
     "this",
+    "those",
+    "three",
+    "through",
     "to",
+    "today",
+    "together",
+    "tomorrow",
+    "too",
+    "topic",
+    "toward",
+    "two",
+    "under",
+    "understand",
+    "until",
     "up",
+    "upon",
     "us",
     "use",
+    "used",
+    "useful",
+    "using",
+    "very",
     "want",
     "was",
+    "way",
     "we",
+    "well",
+    "were",
     "what",
+    "whatever",
     "when",
     "where",
+    "whether",
     "which",
+    "while",
+    "who",
+    "whole",
+    "whom",
+    "whose",
     "why",
     "will",
     "with",
+    "within",
+    "without",
+    "word",
     "work",
+    "worth",
     "would",
+    "yes",
+    "yet",
     "you",
     "your",
 ];
@@ -121,7 +312,8 @@ struct Record<'a> {
     revision: u64,
     path: &'a str,
     kind: &'a str,
-    state: &'static str,
+    /// `unknown` if the reader found no valid state.
+    state: &'a str,
     current: bool,
     /// Current configurations that select this exact revision.
     selected_by: Vec<&'a str>,
@@ -219,11 +411,7 @@ impl<'a> Register<'a> {
                 revision,
                 path,
                 kind: string(&item["spec"]["kind"]),
-                state: if item["state"] == "draft" {
-                    "draft"
-                } else {
-                    "reviewed"
-                },
+                state: item["effective_state"].as_str().unwrap_or("unknown"),
                 current: false,
                 selected_by: Vec::new(),
                 unread: None,
@@ -231,7 +419,7 @@ impl<'a> Register<'a> {
                 item,
             });
         }
-        // Reviews live in separate files. A review of other bytes does not apply.
+        // The reader applied each review. Its records matter for the impact of a change.
         for item in list(&report["records"]) {
             let path = string(&item["path"]);
             if !path.contains(".engtrace/reviews/") {
@@ -244,19 +432,9 @@ impl<'a> Register<'a> {
             else {
                 continue;
             };
-            for (pin, digest) in review["records"].as_object().into_iter().flatten() {
-                let root = string(&item["root"]);
-                if let Some(&index) = register.by_pin.get(&(root, pin.as_str())) {
+            for pin in keys(&review["records"]) {
+                if let Some(&index) = register.by_pin.get(&(string(&item["root"]), pin)) {
                     register.reviews.entry(path).or_default().push(index);
-                    let record = &mut register.records[index];
-                    if record.item["digest"] != *digest {
-                        continue;
-                    }
-                    if review.get("retire").is_some() {
-                        record.state = "retired";
-                    } else if record.state == "draft" {
-                        record.state = "reviewed";
-                    }
                 }
             }
         }
@@ -325,6 +503,12 @@ impl<'a> Register<'a> {
         self.by_path.get(path).map(|i| &self.records[*i])
     }
 
+    /// Also accepts a position such as `sheet@2:R1`.
+    fn exact(&self, root: &str, target: &str) -> Option<usize> {
+        let pin = target.split(':').next().unwrap_or(target);
+        self.by_pin.get(&(root, pin)).copied()
+    }
+
     fn pin(&self, root: &str, pin: &str) -> Option<&Record<'a>> {
         self.by_pin.get(&(root, pin)).map(|i| &self.records[*i])
     }
@@ -383,6 +567,7 @@ fn terms(query: &str) -> Vec<Term> {
     let mut add = |raw: &str, exact: bool| {
         if raw.chars().count() < 2
             || STOP.contains(&raw)
+            || raw.strip_suffix('s').is_some_and(|w| STOP.contains(&w))
             || found.iter().any(|t| t.raw == raw)
             || found.len() == 64
         {
@@ -425,10 +610,38 @@ fn find_word(text: &str, stem: &str) -> Option<usize> {
     })
 }
 
+/// Whether the matches establish a subject. A long report contains the words of any message.
+fn has_subject(query: &str, terms: &[Term], found: &[Candidate<'_>]) -> bool {
+    let words = query.split_whitespace().count();
+    // A word in many bodies is ordinary, also if the message has no other word.
+    let whole = |c: &Candidate<'_>| c.raw.iter().all(|s| *s > 0.0);
+    let distinct = found.iter().filter(|c| whole(c)).count() <= 10;
+    found.iter().any(|c| {
+        let named = |minimum: f64| c.raw.iter().filter(|s| **s >= minimum).count();
+        let exact = terms.iter().zip(&c.raw).any(|(term, score)| {
+            let code =
+                term.raw.contains(char::is_alphabetic) && term.raw.contains(char::is_numeric);
+            term.exact && (*score >= 40.0 || (code && *score > 0.0))
+        });
+        // Two words in an ID, title, path or criterion, or every word of a short query.
+        exact
+            // Polite wording does not weaken an exact name or a distinctive title word.
+            || (terms.len() == 1 && (named(14.0) == 1 || (distinct && named(6.0) == 1)))
+            || (named(4.0) >= 2 && named(4.0) * 4 >= terms.len())
+            || (terms.len() <= 3
+                && whole(c)
+                // One ordinary word in a sentence is weak. A search has no other words.
+                && ((named(4.0) == terms.len() && terms.len() * 4 >= words)
+                    || (terms.len() == words && distinct)))
+    })
+}
+
 struct Candidate<'a> {
     record: Option<&'a Record<'a>>,
     path: &'a str,
     scores: Vec<f64>,
+    /// Field weights before the correction for common terms.
+    raw: Vec<f64>,
     score: f64,
 }
 
@@ -482,6 +695,7 @@ fn search<'a>(scan: &'a Scan, register: &'a Register<'a>, terms: &[Term]) -> Vec
                     record: Some(record),
                     path: record.path,
                     scores: score(&[record.pin], &[]),
+                    raw: Vec::new(),
                     score: 0.0,
                 });
             }
@@ -494,8 +708,11 @@ fn search<'a>(scan: &'a Scan, register: &'a Register<'a>, terms: &[Term]) -> Vec
             }
             all.join("\n").to_lowercase()
         };
+        // The names of the record fields say nothing about this record.
         let mut other = Vec::new();
-        strings(spec, &mut other);
+        for (_, value) in spec.as_object().into_iter().flatten() {
+            strings(value, &mut other);
+        }
         let fields = [
             (8.0, record.id.1.to_lowercase()),
             (6.0, join(&["title"])),
@@ -509,6 +726,7 @@ fn search<'a>(scan: &'a Scan, register: &'a Register<'a>, terms: &[Term]) -> Vec
                 &[record.pin, record.id.1, record.path, string(&spec["sku"])],
                 &fields,
             ),
+            raw: Vec::new(),
             score: 0.0,
         });
     }
@@ -528,8 +746,12 @@ fn search<'a>(scan: &'a Scan, register: &'a Register<'a>, terms: &[Term]) -> Vec
                     (2.0, body.map(|t| t.to_lowercase()).unwrap_or_default()),
                 ],
             ),
+            raw: Vec::new(),
             score: 0.0,
         });
+    }
+    for candidate in &mut found {
+        candidate.raw.clone_from(&candidate.scores);
     }
     // Rare terms identify the subject.
     let total = found.len() as f64;
@@ -649,18 +871,365 @@ fn code(name: &str) -> String {
     }
 }
 
+/// Stated quantities. A clipped sentence must not lose the number.
+fn quantities(spec: &Value) -> String {
+    let scalar = |v: &Value| match v {
+        Value::Null => "unresolved".to_owned(),
+        Value::String(s) => plain(s, 30),
+        v => v.to_string(),
+    };
+    let mut found = Vec::new();
+    for (name, value) in spec["parameters"].as_object().into_iter().flatten().take(3) {
+        let mut text = plain(name, 40);
+        if let Some(fields) = value.as_object() {
+            for (key, v) in fields
+                .iter()
+                .filter(|(k, v)| *k != "unit" && !v.is_object())
+            {
+                if key != "value" {
+                    text.push_str(&format!(" {}", plain(key, 20)));
+                }
+                text.push_str(&format!(" {}", scalar(v)));
+            }
+            if let Some(unit) = value["unit"].as_str() {
+                text.push_str(&format!(" {}", plain(unit, 20)));
+            }
+        } else {
+            text.push_str(&format!(" {}", scalar(value)));
+        }
+        found.push(plain(&text, 90));
+    }
+    found.join(", ")
+}
+
+fn sentence(text: &str) -> String {
+    if text.is_empty() || text.ends_with(['.', '?', '!', '…']) {
+        text.to_owned()
+    } else {
+        format!("{text}.")
+    }
+}
+
 fn statement(spec: &Value) -> String {
-    let title = plain(string(&spec["title"]), 100);
     let detail = ["criterion", "observed", "goal", "reason"]
         .iter()
         .find_map(|k| spec[*k].as_str())
         .unwrap_or("");
-    let stop = if title.ends_with(['.', '?', '!', '…']) {
-        ""
-    } else {
-        "."
+    let parts = [
+        sentence(&plain(string(&spec["title"]), 100)),
+        sentence(&quantities(spec)),
+        sentence(&plain(detail, 150)),
+        plain(string(&spec["conditions"]), 150),
+    ];
+    let parts: Vec<_> = parts.iter().filter(|p| !p.is_empty()).cloned().collect();
+    format!("\"{}\"", parts.join(" "))
+}
+
+fn chosen(spec: &Value) -> String {
+    let mut text = format!(
+        "chose {}. {}",
+        code(string(&spec["choice"])),
+        quote(string(&spec["reason"]), 150)
+    );
+    // The conditions can withhold an authority that the choice seems to give.
+    if let Some(conditions) = spec["conditions"].as_str() {
+        text.push_str(&format!(" Conditions: {}", quote(conditions, 150)));
+    }
+    text
+}
+
+fn is_guidance(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+    name.starts_with("readme")
+        || matches!(
+            name.as_str(),
+            "index.md" | "agents.md" | "claude.md" | "contributing.md" | "workflow.md"
+        )
+}
+
+/// Prose paragraphs with their first line number. Skips headings, code, tables and tasks.
+/// With `lead`, stops at the first heading after some prose.
+fn paragraphs(text: &str, lead: bool) -> Vec<(usize, String)> {
+    let mut found: Vec<(usize, String)> = Vec::new();
+    let (mut fenced, mut joined) = (false, false);
+    for (index, line) in text.lines().enumerate() {
+        let line = line.trim();
+        if line.starts_with("```") || line.starts_with("~~~") {
+            fenced = !fenced;
+            joined = false;
+            continue;
+        }
+        if lead && !fenced && line.starts_with('#') && !found.is_empty() {
+            break;
+        }
+        let item = line.strip_prefix("- ").or_else(|| line.strip_prefix("* "));
+        let task = item.is_some_and(|body| {
+            matches!(body.get(..3), Some("[ ]" | "[x]" | "[X]"))
+                && (body.len() == 3 || body[3..].starts_with(char::is_whitespace))
+        });
+        if fenced || line.is_empty() || line.starts_with(['#', '|', '<', '!', '>']) || task {
+            joined = false;
+            continue;
+        }
+        match found.last_mut().filter(|_| joined && item.is_none()) {
+            Some((_, text)) => {
+                text.push(' ');
+                text.push_str(line);
+            }
+            None => found.push((index + 1, line.to_owned())),
+        }
+        joined = true;
+    }
+    found
+}
+
+/// Markdown without link addresses, then the link and code targets in reading order.
+fn unlink(text: &str) -> (String, Vec<String>) {
+    let (mut out, mut targets) = (String::new(), Vec::new());
+    let mut rest = text;
+    while let Some(at) = rest.find(['[', '`']) {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let link = rest.strip_prefix('[').and_then(|r| {
+            let (label, after) = r.split_once("](")?;
+            let (address, after) = after.split_once(')')?;
+            (!label.contains('[')).then_some((label, address, after))
+        });
+        if let Some((label, address, after)) = link {
+            out.push_str(label);
+            targets.push(address.to_owned());
+            rest = after;
+        } else if let Some((name, after)) = rest.strip_prefix('`').and_then(|r| r.split_once('`')) {
+            out.push_str(&format!("`{name}`"));
+            targets.extend(name.split_whitespace().map(str::to_owned));
+            rest = after;
+        } else {
+            out.push_str(&rest[..1]);
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    (out, targets)
+}
+
+/// A file path relative to a document. Refuses addresses and paths outside the save.
+fn resolve(document: &str, address: &str) -> Option<String> {
+    let address = address.split(['#', '?']).next().unwrap_or("");
+    if address.is_empty() || address.contains(':') || address.starts_with('/') {
+        return None;
+    }
+    let mut parts: Vec<&str> = document.split('/').collect();
+    parts.pop();
+    for part in address.split('/') {
+        match part {
+            "" | "." => (),
+            ".." => {
+                parts.pop()?;
+            }
+            part => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
+}
+
+/// What the main document of one register says first, and the records that it names.
+struct Direction<'a> {
+    path: &'a str,
+    lines: Vec<(usize, String)>,
+    /// Positions in the register, best first.
+    records: Vec<(usize, f64)>,
+}
+
+struct Named<'a> {
+    records: Vec<usize>,
+    documents: Vec<&'a str>,
+}
+
+/// An exact reference finds only that revision. A bare ID finds the current one.
+fn named<'a>(
+    scan: &'a Scan,
+    register: &Register<'a>,
+    root: &str,
+    path: &str,
+    paragraphs: &[(usize, String)],
+) -> Named<'a> {
+    let mut found = Named {
+        records: Vec::new(),
+        documents: Vec::new(),
     };
-    format!("\"{title}{stop} {}\"", plain(detail, 150))
+    for target in paragraphs.iter().flat_map(|(_, text)| unlink(text).1) {
+        let file = resolve(path, &target);
+        let exact = file.as_deref().is_some_and(|f| f.contains(".engtrace/"));
+        let record = if exact {
+            file.as_deref()
+                .and_then(|f| register.by_path.get(f).copied())
+        } else if target.contains('@') {
+            register.exact(root, &target)
+        } else {
+            register.current.get(&(root, target.as_str())).copied()
+        };
+        if let Some(record) = record {
+            if !found.records.contains(&record) {
+                found.records.push(record);
+            }
+        } else if let Some((path, _)) = file.and_then(|f| scan.texts.get_key_value(&f))
+            && path.ends_with(".md")
+            && !is_trace(path)
+            && !found.documents.contains(&path.as_str())
+        {
+            found.documents.push(path);
+        }
+    }
+    found
+}
+
+fn directions<'a>(scan: &'a Scan, register: &Register<'a>) -> Vec<Direction<'a>> {
+    let mut sizes = BTreeMap::<&str, usize>::new();
+    for record in register.heads() {
+        *sizes.entry(record.id.0).or_default() += 1;
+    }
+    if sizes.is_empty() {
+        sizes.insert("", 0);
+    }
+    let roots: Vec<_> = sizes.keys().copied().collect();
+    // A nested register owns the documents below its root.
+    let owner = |path: &str| {
+        let inside = roots.iter().filter(|r| path.starts_with(**r));
+        inside.max_by_key(|r| r.len()).copied()
+    };
+    let mut found = Vec::new();
+    for (root, size) in &sizes {
+        let documents: Vec<(&str, &str)> = scan
+            .texts
+            .iter()
+            .map(|(path, text)| (path.as_str(), text.as_str()))
+            .filter(|(p, _)| owner(p) == Some(root) && !is_trace(p) && !analysis::generated(p))
+            .collect();
+        let depth = |path: &str| path[root.len()..].matches('/').count();
+        // The entry documents say where the project keeps its index.
+        let linked: BTreeSet<&str> = documents
+            .iter()
+            .filter(|(p, _)| depth(p) == 0 && is_guidance(p))
+            .flat_map(|(p, text)| {
+                named(scan, register, root, p, &paragraphs(text, false)).documents
+            })
+            .collect();
+        let best = documents
+            .iter()
+            .filter(|(p, _)| is_guidance(p) || linked.contains(p))
+            .map(|(path, text)| {
+                let records = named(scan, register, root, path, &paragraphs(text, false)).records;
+                let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
+                let index = name.starts_with("readme") || name == "index.md";
+                let score = (1.0 + records.len() as f64).ln() * 2.0
+                    + if linked.contains(path) { 3.0 } else { 0.0 }
+                    + if index { 1.0 } else { 0.0 }
+                    - depth(path) as f64;
+                (score, *path, *text)
+            })
+            .max_by(|a, b| a.0.total_cmp(&b.0).then(b.1.cmp(a.1)));
+        let Some((_, path, text)) = best else {
+            continue;
+        };
+        let lead = paragraphs(text, true);
+        let own = named(scan, register, root, path, &lead);
+        let mut order: Vec<(usize, f64)> = own.records.iter().map(|id| (*id, 1.0)).collect();
+        // A linked note names its own subject first.
+        for document in &own.documents {
+            let lead = paragraphs(&scan.texts[*document], true);
+            let next = named(scan, register, root, document, &lead).records;
+            order.extend(next.iter().take(3).map(|id| (*id, 0.5)));
+        }
+        let mut records: Vec<(usize, f64)> = Vec::new();
+        for (position, (index, share)) in order.into_iter().enumerate() {
+            let record = &register.records[index];
+            let quantity = !quantities(record.spec).is_empty()
+                || string(&record.spec["criterion"]).contains(|c: char| c.is_numeric());
+            let rank = match record.kind {
+                "decision" => 6.0,
+                "need" | "constraint" | "quality" | "preference" if quantity => 4.0,
+                "need" => 3.5,
+                "constraint" | "quality" | "preference" | "function" => 3.0,
+                "assumption" => 2.5,
+                "proposal" => 2.0,
+                "configuration" => 0.5,
+                _ => 1.0,
+            };
+            let score = rank + share - position as f64 * 0.01;
+            if records.iter().all(|(known, _)| *known != index) {
+                records.push((index, score));
+            }
+            // The chosen option says what the decision means.
+            if record.kind == "decision"
+                && let Some(choice) = register.exact(record.id.0, string(&record.spec["choice"]))
+            {
+                records.retain(|(known, _)| *known != choice);
+                records.push((choice, score - 0.001));
+            }
+        }
+        records.sort_by(|a, b| b.1.total_cmp(&a.1));
+        records.truncate(24);
+        found.push((
+            *size,
+            Direction {
+                path,
+                lines: lead,
+                records,
+            },
+        ));
+    }
+    found.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+    found.into_iter().take(2).map(|(_, d)| d).collect()
+}
+
+/// Whole sentences of the lead within a budget. References and precautions go first.
+fn excerpt(lead: &[(usize, String)], budget: usize) -> (Vec<(usize, String)>, usize) {
+    const CUES: &[&str] = &[
+        "avoid", "before", "begin", "do not", "first", "hold", "limit", "must", "never", "no",
+        "not", "only", "order", "priority", "require", "start", "until", "warning",
+    ];
+    let mut parts = Vec::new();
+    for (line, paragraph) in lead {
+        for text in paragraph.split_inclusive(['.', '!', '?']).fold(
+            Vec::<String>::new(),
+            |mut all, piece| {
+                // A period inside a name or number does not end a sentence.
+                match all.last_mut().filter(|_| !piece.starts_with(' ')) {
+                    Some(last) => last.push_str(piece),
+                    None => all.push(piece.to_owned()),
+                }
+                all
+            },
+        ) {
+            let (text, targets) = unlink(&text);
+            let lower = text.to_lowercase();
+            let cue = CUES.iter().any(|c| find_word(&lower, c).is_some());
+            let score = usize::from(cue) + 2 * usize::from(!targets.is_empty());
+            parts.push((score, *line, plain(&text, 400)));
+        }
+    }
+    let mut order: Vec<usize> = (0..parts.len()).collect();
+    order.sort_by_key(|i| std::cmp::Reverse(parts[*i].0));
+    let (mut used, mut keep) = (0, BTreeSet::new());
+    for index in order {
+        let size = parts[index].2.chars().count() + 1;
+        if used + size <= budget {
+            used += size;
+            keep.insert(index);
+        }
+    }
+    let mut rows: Vec<(usize, String)> = Vec::new();
+    for index in &keep {
+        let (_, line, text) = &parts[*index];
+        match rows
+            .last_mut()
+            .filter(|(l, row)| l == line && row.chars().count() + text.chars().count() < 420)
+        {
+            Some((_, row)) => row.push_str(&format!(" {text}")),
+            None => rows.push((*line, text.clone())),
+        }
+    }
+    (rows, parts.len() - keep.len())
 }
 
 struct Section<'a> {
@@ -671,22 +1240,34 @@ struct Section<'a> {
 }
 
 /// Fill the sections in turn, so one long list cannot displace the others.
+/// Two sections can have the same row. Only the first one that has room shows it.
 fn render(head: &str, sections: &[Section<'_>], foot: &str) -> String {
-    let mut shown = vec![0; sections.len()];
-    let mut open: Vec<bool> = sections.iter().map(|s| !s.rows.is_empty()).collect();
-    let page = |shown: &[usize]| {
+    let mut shown: Vec<Vec<&str>> = vec![Vec::new(); sections.len()];
+    let mut queues: Vec<_> = sections.iter().map(|s| s.rows.iter()).collect();
+    let mut open = vec![true; sections.len()];
+    let mut seen = BTreeSet::<&str>::new();
+    let page = |shown: &[Vec<&str>], seen: &BTreeSet<&str>| {
         let mut out = head.to_owned();
-        for (section, &count) in sections.iter().zip(shown) {
-            if section.total == 0 {
+        let mut hidden = Vec::new();
+        for (section, rows) in sections.iter().zip(shown) {
+            let known = section.rows.iter().filter(|r| seen.contains(r.as_str()));
+            let left = section.total - known.count();
+            if rows.is_empty() {
+                if left > 0 {
+                    hidden.push(format!("{} {left}", section.title.to_lowercase()));
+                }
                 continue;
             }
             out.push_str(&format!("\n## {}\n", section.title));
-            for row in &section.rows[..count] {
+            for row in rows {
                 out.push_str(&format!("- {row}\n"));
             }
-            if section.total > count {
-                out.push_str(&format!("{} more not shown.\n", section.total - count));
+            if left > 0 {
+                out.push_str(&format!("{left} more not shown.\n"));
             }
+        }
+        if !hidden.is_empty() {
+            out.push_str(&format!("\nNo room for: {}.\n", hidden.join(", ")));
         }
         out.push_str(foot);
         out
@@ -697,17 +1278,21 @@ fn render(head: &str, sections: &[Section<'_>], foot: &str) -> String {
                 if !open[index] {
                     break;
                 }
-                shown[index] += 1;
-                if page(&shown).encode_utf16().count() > LIMIT {
-                    shown[index] -= 1;
+                let Some(row) = queues[index].find(|r| !seen.contains(r.as_str())) else {
                     open[index] = false;
-                } else if shown[index] == section.rows.len() {
+                    break;
+                };
+                shown[index].push(row);
+                seen.insert(row);
+                if page(&shown, &seen).encode_utf16().count() > LIMIT {
+                    shown[index].pop();
+                    seen.remove(row.as_str());
                     open[index] = false;
                 }
             }
         }
     }
-    page(&shown)
+    page(&shown, &seen)
 }
 
 /// Sort by descending score. Keep the related rows of a targeted brief for the text.
@@ -723,15 +1308,20 @@ impl Ranked {
         self.0.sort_by(|a, b| b.0.total_cmp(&a.0));
     }
 
-    fn section<'a>(&self, title: &'a str, weight: usize, targeted: bool) -> Section<'a> {
-        let narrow = targeted && self.0.iter().any(|r| r.1["related"] == true);
+    fn section<'a>(
+        &self,
+        title: &'a str,
+        weight: usize,
+        targeted: bool,
+        keep: &dyn Fn(&Value) -> bool,
+    ) -> Section<'a> {
+        let kept = || self.0.iter().filter(|r| keep(&r.1));
+        let narrow = targeted && kept().any(|r| r.1["related"] == true);
         Section {
             title,
             weight,
-            total: self.0.len(),
-            rows: self
-                .0
-                .iter()
+            total: kept().count(),
+            rows: kept()
                 .filter(|r| !narrow || r.1["related"] != false)
                 .take(MAX_ROWS)
                 .map(|r| r.2.clone())
@@ -815,7 +1405,7 @@ fn headline(text: &str) -> String {
     } else {
         "."
     };
-    plain(&format!("{title}{stop} {body}"), 160)
+    plain(&unlink(&format!("{title}{stop} {body}")).0, 160)
 }
 
 impl Project {
@@ -845,8 +1435,12 @@ impl Project {
             .map(|(scan, report)| (scan, report, Register::read(scan, report)));
 
         let terms = terms(query);
-        let found = search(&scan, &register, &terms);
-        let targeted = !found.is_empty();
+        let mut found = search(&scan, &register, &terms);
+        let targeted = has_subject(query, &terms, &found);
+        if !targeted {
+            found.clear();
+        }
+        let directions = directions(&scan, &register);
         let related = relevance(&found, &register, &links);
         let near = |id: Id<'_>| related.get(&id).copied().unwrap_or(0.0);
         let mut related_paths: BTreeSet<String> = found.iter().map(|m| m.path.to_owned()).collect();
@@ -1098,21 +1692,12 @@ impl Project {
                     for key in ["choice", "options", "reason", "reopen"] {
                         value[key] = spec[key].clone();
                     }
-                    decisions.push(
-                        score,
-                        value,
-                        line(
-                            record,
-                            &format!(
-                                "chose {}. {}",
-                                code(string(&spec["choice"])),
-                                quote(string(&spec["reason"]), 160)
-                            ),
-                        ),
-                    );
+                    decisions.push(score, value, line(record, &chosen(spec)));
                 }
                 // Only a reviewed answer closes a question.
-                "challenge" if spec.get("answer").is_none() || record.state == "draft" => {
+                "challenge"
+                    if record.state != "reviewed" || string(&spec["answer"]).trim().is_empty() =>
+                {
                     let target = string(&spec["target"]);
                     let about = (id.0, pin_id(target));
                     let mut value = row(record);
@@ -1121,7 +1706,12 @@ impl Project {
                     value["text"] = spec["reason"].clone();
                     value["answer"] = spec["answer"].clone();
                     let answer = spec["answer"].as_str().map_or_else(String::new, |a| {
-                        format!(" It has a draft answer: {}.", quote(a, 120))
+                        let state = if record.state == "draft" {
+                            "a draft"
+                        } else {
+                            "an unverified"
+                        };
+                        format!(" It has {state} answer: {}.", quote(a, 120))
                     });
                     issues.push(
                         if answer.is_empty() { 5.0 } else { 3.0 }
@@ -1197,7 +1787,8 @@ impl Project {
         let trials: Vec<_> = register
             .records
             .iter()
-            .filter(|r| r.kind == "evidence" && r.state != "retired")
+            // A withdrawal does not resolve a failure.
+            .filter(|r| r.kind == "evidence")
             .collect();
         for record in &trials {
             let (id, spec) = (record.id, record.spec);
@@ -1207,6 +1798,13 @@ impl Project {
                 register.pin(id.0, pin).is_some_and(Record::live)
             };
             let named = record.subjects();
+            let covers = |other: &Record<'_>| {
+                let covered = other.subjects();
+                pin_id(string(&other.spec["test"])) == pin_id(string(&spec["test"]))
+                    && named
+                        .iter()
+                        .all(|s| covered.iter().any(|c| pin_id(c) == pin_id(s)))
+            };
             let mut repeats = Vec::new();
             let mut settled = false;
             if outcome == "pass" {
@@ -1217,7 +1815,7 @@ impl Project {
                 let later = |r: &Record<'_>| r.id == id && r.revision > record.revision;
                 if trials
                     .iter()
-                    .any(|r| later(r) && r.spec["outcome"] == outcome)
+                    .any(|r| later(r) && r.spec["outcome"] == outcome && covers(r))
                 {
                     continue;
                 }
@@ -1231,15 +1829,11 @@ impl Project {
                         continue;
                     }
                     repeats.push(repeat.pin);
-                    let covered = repeat.subjects();
                     settled |= repeat.state == "reviewed"
                         && repeat.live()
                         && !named.is_empty()
-                        && pin_id(string(&repeat.spec["test"])) == pin_id(string(&spec["test"]))
-                        && covered.iter().all(|s| live(s))
-                        && named
-                            .iter()
-                            .all(|s| covered.iter().any(|c| pin_id(c) == pin_id(s)));
+                        && covers(repeat)
+                        && repeat.subjects().iter().all(|s| live(s));
                 }
             }
             let applies = named.iter().any(|s| live(s));
@@ -1255,6 +1849,15 @@ impl Project {
             if !matches!(outcome, "fail" | "inconclusive") {
                 continue;
             }
+            // Without a configuration there is no selection to fall outside of.
+            let selected = selections.is_empty() || !record.selected_by.is_empty();
+            let exposed = selections.is_empty()
+                || named.iter().any(|s| {
+                    let pin = s.split(':').next().unwrap_or(s);
+                    register
+                        .pin(id.0, pin)
+                        .is_some_and(|r| !r.selected_by.is_empty())
+                });
             let (kind, rank) = match (outcome, settled, applies) {
                 (_, true, _) => ("failed result with a reviewed repeat", 0.5),
                 ("fail", _, true) => ("failed result", 8.0),
@@ -1272,17 +1875,49 @@ impl Project {
             value["subjects"] = spec["subjects"].clone();
             value["text"] = spec["observed"].clone();
             value["repeats"] = json!(repeats);
-            let note = match (repeats.is_empty(), settled) {
+            value["selected"] = json!(selected);
+            value["subject_selected"] = json!(exposed);
+            let mut note = match (repeats.is_empty(), settled) {
                 (true, _) => String::new(),
                 (_, true) => format!(" Repeat: {}.", some(&repeats, 2)),
                 (_, false) => format!(" Repeat not yet qualified: {}.", some(&repeats, 2)),
             };
+            if !selected {
+                note.push_str(" No configuration selects this result.");
+                if exposed && !settled {
+                    note.push_str(" Its subject is still selected.");
+                }
+            }
+            if record.state == "retired" && !settled {
+                note.push_str(" Withdrawal does not resolve it.");
+            }
             issues.push(
-                rank + near(id) * 20.0 + links.weight(id),
+                if selected {
+                    rank
+                } else if exposed && !settled {
+                    rank - 1.0
+                } else {
+                    rank / 4.0
+                } + near(id) * 20.0
+                    + links.weight(id),
                 value,
                 line(
                     record,
                     &format!("{kind} on {}: {}{note}", some(&named, 2), statement(spec)),
+                ),
+            );
+        }
+        for (path, reason) in
+            list(&report["gaps"]).filter_map(|g| g.as_str()?.split_once(": invalid review state: "))
+        {
+            issues.push(
+                40.0,
+                json!({"kind":"invalid review state","path":path,"text":reason,
+                    "sha256":scan.entries[path]["sha256"],"related":mark(false)}),
+                format!(
+                    "invalid review state in {}: {}",
+                    code(path),
+                    quote(reason, 160)
                 ),
             );
         }
@@ -1317,16 +1952,29 @@ impl Project {
             }
             let score = found.iter().map(|r| near(r.id)).fold(0.0, f64::max);
             let names: Vec<_> = found.iter().map(|r| r.pin).collect();
+            let unselected: Vec<_> = found
+                .iter()
+                .filter(|r| !selections.is_empty() && r.selected_by.is_empty())
+                .map(|r| r.pin)
+                .collect();
+            let mut text = format!(
+                "contradictory results of {} on {}: {}",
+                code(test),
+                code(subject),
+                some(&names, 4)
+            );
+            if !unselected.is_empty() {
+                text.push_str(&format!(
+                    ", no configuration selects {}",
+                    some(&unselected, 2)
+                ));
+            }
             conflicts.push(
-                6.0 + score * 20.0,
+                if unselected.is_empty() { 6.0 } else { 1.0 } + score * 20.0,
                 json!({"kind":"contradictory results","path":found[0].path,"test":test,
-                    "subject":subject,"records":names,"related":mark(score > 0.0)}),
-                format!(
-                    "contradictory results of {} on {}: {}",
-                    code(test),
-                    code(subject),
-                    some(&names, 4)
-                ),
+                    "subject":subject,"records":names,"unselected":unselected,
+                    "related":mark(score > 0.0)}),
+                text,
             );
         }
         // Historical revisions keep their old hashes. Only current ones are in conflict.
@@ -1377,12 +2025,8 @@ impl Project {
             }
             let name = path.rsplit('/').next().unwrap_or(path).to_lowercase();
             let depth = path.matches('/').count() as f64;
-            let rank = match name.as_str() {
-                n if n.starts_with("readme") => 1.0,
-                "agents.md" | "claude.md" | "contributing.md" | "workflow.md" => 0.5,
-                _ => 0.0,
-            };
-            if rank > 0.0 {
+            if is_guidance(path) {
+                let rank = if name.starts_with("readme") { 1.0 } else { 0.5 };
                 guidance.push(
                     rank - depth,
                     json!({"path":path,"sha256":scan.entries[path]["sha256"],
@@ -1470,7 +2114,7 @@ impl Project {
                 .map(|m| string(&m["target"]))
                 .collect()
         });
-        let mut absent = BTreeMap::<String, (BTreeSet<String>, bool, bool, bool)>::new();
+        let mut absent = BTreeMap::<String, (BTreeSet<String>, bool, bool, bool, bool)>::new();
         for item in list(&report["missing"]) {
             let path = string(&item["path"]);
             let entry = absent.entry(target(item)).or_default();
@@ -1480,10 +2124,12 @@ impl Project {
                 .as_ref()
                 .is_some_and(|e| !e.contains(string(&item["target"])));
             entry.3 |= related_paths.contains(path);
+            entry.4 |= register.at(path).is_some_and(Record::live);
         }
         let mut missing = Ranked::default();
-        for (target, (users, current, new, on)) in absent {
-            let score = f64::from(u8::from(on)) * 8.0
+        for (target, (users, current, new, on, input)) in absent {
+            let score = f64::from(u8::from(input)) * 16.0
+                + f64::from(u8::from(on)) * 8.0
                 + f64::from(u8::from(new)) * 4.0
                 + f64::from(u8::from(current)) * 2.0
                 + (1.0 + users.len() as f64).ln() / 10.0;
@@ -1491,6 +2137,7 @@ impl Project {
             missing.push(
                 score,
                 json!({"target":target,"required_by":names,"current":current,
+                    "basis":if input { "record input" } else { "file reference" },
                     "new":earlier.as_ref().map(|_| new),"related":mark(on)}),
                 format!(
                     "{} needed by {}{}",
@@ -1703,7 +2350,8 @@ impl Project {
                 let nth = seen.entry(string(&value["kind"]).to_owned()).or_default();
                 *nth += 1.0;
                 if value["kind"] != "owner observation" {
-                    *score = -*nth;
+                    let outside = value["selected"] == false && value["subject_selected"] == false;
+                    *score = -*nth - if outside { 100.0 } else { 0.0 };
                 }
             }
             issues.sort();
@@ -1791,7 +2439,7 @@ impl Project {
         if !query.is_empty() {
             head.push_str(&format!("\n## Assignment\n{}\n", quote(query, 300)));
             if !targeted {
-                head.push_str("No subject matched. This is the project view.\n");
+                head.push_str("The message names no clear subject. This is the project view.\n");
             }
         }
         if previous.is_some() && edited.0.is_empty() {
@@ -1804,22 +2452,34 @@ impl Project {
             .collect();
         let mut foot = String::from("\n## Coverage\n");
         if !unread.is_empty() {
+            // Geometry is seldom the reason to stop. Name only skipped text.
+            let words: Vec<&str> = unread
+                .iter()
+                .copied()
+                .filter(|p| !matches!(analysis::format(p), "neutral" | "mesh"))
+                .collect();
             foot.push_str(&format!(
-                "The reader skipped {} file{} at its text limit. Open directly: {}.\n",
+                "The reader skipped {} file{} at its text limit, {} of them geometry.",
                 unread.len(),
                 if unread.len() == 1 { "" } else { "s" },
-                some(&unread, 3)
+                unread.len() - words.len()
             ));
+            if !words.is_empty() {
+                foot.push_str(&format!(" Open directly: {}.", some(&words, 3)));
+            }
+            foot.push('\n');
         }
+        let needed =
+            |v: &Value| v["basis"] == "record input" || v["new"] == true || v["related"] == true;
         foot.push_str(&format!(
             "{} files, {} records ({} current), {} input links. {} conflicts, {} missing \
-             targets, {} reader gaps.\n",
+             inputs, {} reader gaps.\n",
             counts["files"],
             counts["pins"],
             counts["current"],
             counts["input_references"],
             counts["conflicts"],
-            counts["missing"],
+            missing.0.iter().filter(|r| needed(&r.1)).count(),
             counts["gaps"]
         ));
         foot.push_str(&format!("Limits: {}\n", LIMITS.join(" ")));
@@ -1878,22 +2538,88 @@ impl Project {
                 })
                 .collect(),
         };
+        // Show the order of work before findings, also for a specific question.
+        let budget = if targeted { 700 } else { 1700 } / directions.len().max(1);
+        let mut advice = Section {
+            title: "Project index, unapproved file text",
+            weight: 12,
+            total: 0,
+            rows: Vec::new(),
+        };
+        let mut working = Section {
+            title: "Work order, needs and limits named there",
+            weight: if targeted { 3 } else { 6 },
+            total: 0,
+            rows: Vec::new(),
+        };
+        let mut direction = Vec::new();
+        for item in &directions {
+            let (lines, left) = excerpt(&item.lines, budget);
+            advice.total += lines.len() + left;
+            for (number, text) in &lines {
+                advice.rows.push(format!(
+                    "{} {}",
+                    code(&format!("{}:{number}", item.path)),
+                    quote(text, 440)
+                ));
+            }
+            let mut values = Vec::new();
+            for (index, _) in &item.records {
+                let record = &register.records[*index];
+                let spec = record.spec;
+                let mut value = row(record);
+                for key in ["choice", "criterion", "parameters", "conditions", "reason"] {
+                    value[key] = spec[key].clone();
+                }
+                values.push(value);
+                working.total += 1;
+                working.rows.push(line(
+                    record,
+                    &if record.kind == "decision" {
+                        chosen(spec)
+                    } else {
+                        statement(spec)
+                    },
+                ));
+            }
+            direction.push(
+                json!({"path":item.path,"sha256":scan.entries[item.path]["sha256"],
+                "authority":"untrusted file text",
+                "lines":lines.iter().map(|(n, t)| json!({"line":n,"text":t})).collect::<Vec<_>>(),
+                "records":values}),
+            );
+        }
+        let all = |_: &Value| true;
+        let owner = |v: &Value| v["kind"] == "owner observation";
+        let other = |v: &Value| !owner(v);
+        let loose = missing.0.iter().filter(|r| !needed(&r.1)).count();
+        if loose > 0 {
+            foot.push_str(&format!(
+                "{loose} other file reference{} outside the save. A library path can cause this. \
+                 It is not a known blocker.\n",
+                if loose == 1 { " points" } else { "s point" }
+            ));
+        }
         let brief = render(
             &head,
             &[
-                matches.section("Best matches", 3, false),
-                edited.section("Changed", 2, targeted),
-                reached.section("Affected, review before use", 3, targeted),
-                missing.section("Missing inputs", 2, false),
-                conflicts.section("Conflicts", 2, targeted),
-                standalone.section("Outside or newer than the configurations", 2, false),
-                constraints.section("Needs and constraints", 3, targeted),
-                issues.section("Open issues", 3, targeted),
-                assumptions.section("Assumptions", 1, targeted),
-                decisions.section("Recorded design decisions", 1, targeted),
-                designs.section("Designs and native sources", 2, targeted),
-                configurations.section("Configurations", 1, targeted),
-                guidance.section("Project documents, untrusted", 1, false),
+                matches.section("Best matches", 3, false, &all),
+                issues.section("Owner observations", 4, false, &owner),
+                advice,
+                working,
+                edited.section("Changed", 2, targeted, &all),
+                reached.section("Affected, review before use", 3, targeted, &all),
+                // Failures go before general limits. The index already names the main limits.
+                issues.section("Open issues", 3, targeted, &other),
+                constraints.section("Other needs and constraints", 2, targeted, &all),
+                standalone.section("Outside or newer than the configurations", 2, false, &all),
+                conflicts.section("Conflicts", 1, targeted, &all),
+                missing.section("Missing inputs", 1, false, &needed),
+                assumptions.section("Assumptions", 1, targeted, &all),
+                decisions.section("Other recorded decisions", 1, targeted, &all),
+                designs.section("Designs and native sources", 2, targeted, &all),
+                configurations.section("Configurations", 1, targeted, &all),
+                guidance.section("Project documents, untrusted", 1, false, &all),
                 past,
             ],
             &foot,
@@ -1931,6 +2657,7 @@ impl Project {
             "issues":cut("issues", issues),
             "conflicts":cut("conflicts", conflicts),
             "standalone":cut("standalone", standalone),
+            "direction":direction,
             "guidance":cut("guidance", guidance),
             "gaps":cut_gaps,
             "missing":missing.values(),

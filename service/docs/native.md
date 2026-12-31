@@ -155,6 +155,17 @@ snapshot into the reported `spec`. An invalid snapshot leaves the original
 specification in place and adds a gap. When present, `selected_inputs`
 lists the record's direct pin links without configuration context. It
 does not apply variant filters or board compatibility substitutions.
+Each record with a pin has the raw `state` from its file and an
+`effective_state` of `draft`, `reviewed`, `retired` or null. Use
+`effective_state` for display and decisions. The reader applies the review
+files of the same register. A review counts only if its file name equals its
+digest, it names a reviewer or a reason, and it matches the record digest. A
+withdrawal overrides an approval. It cannot close a reviewed challenge, need,
+function, quality or constraint. Null means that the recorded state and
+reviewer do not agree, so the state is unknown. Each invalid state or review
+adds an `invalid review state` gap. If the reader skipped a review file, its
+effect is absent and `gaps` names the file. An effective state is a claim in
+the project files. It is not an owner decision.
 No legacy actor, selection or release grants local approval. Include
 engineering indexes and standalone records explicitly. A partial import
 can leave many unresolved links.

@@ -695,6 +695,100 @@ fn a_constraint_read_from_a_source_keeps_its_limit_and_question() {
 }
 
 #[test]
+fn brief_context_keeps_a_named_subject_in_a_polite_question() {
+    let c = Case::new();
+    c.cart();
+    c.record(
+        "input",
+        "valve@1",
+        json!({"kind":"mechanical","title":"Shutoff valve","uses":["load@1"]}),
+        &["load@1"],
+        &[],
+    );
+    // Other options mention the same word. Only one record has that exact ID.
+    for n in 0..10 {
+        c.record(
+            "input",
+            &format!("valve-{n}@1"),
+            json!({"kind":"proposal","title":format!("Valve design {n}"),"goal":"Test wear"}),
+            &[],
+            &[],
+        );
+    }
+    let one = c.adopt();
+    for query in [
+        "Please check the valve",
+        "Can you check the valve?",
+        "Can you check the shutoff?",
+    ] {
+        let v = c.brief(json!({"checkpoint":one,"query":query}));
+        assert_eq!(v["mode"], "targeted", "{query}");
+        assert_eq!(v["matches"][0]["pin"], "valve@1");
+        assert!(text(&v).contains("At most 2 mm"));
+        assert!(!text(&v).contains("Lamp brightness"));
+    }
+}
+
+#[test]
+fn brief_context_keeps_a_general_question_broad_despite_a_matching_failure_title() {
+    let c = Case::new();
+    c.cart();
+    c.record(
+        "input",
+        "old@1",
+        json!({"kind":"evidence","title":"Needs attention","outcome":"fail",
+            "observed":"Too dim","subjects":["lamp@1"]}),
+        &["lamp@1"],
+        &[],
+    );
+    let v = c.brief(json!({"checkpoint":c.adopt(),"query":"What needs attention?"}));
+    assert_eq!(v["mode"], "broad");
+    assert_eq!(v["matches"], json!([]));
+    assert!(text(&v).contains("Does the weld crack?"));
+}
+
+#[test]
+fn brief_context_keeps_conditions_with_each_numeric_limit() {
+    let c = Case::new();
+    c.record(
+        "input",
+        "pressure@1",
+        json!({"kind":"constraint","title":"Pressure limit","criterion":"Stay below the maximum",
+            "parameters":{"maximum":{"value":8,"unit":"bar"}},
+            "conditions":"Bench only. In the field use at most 1 bar."}),
+        &[],
+        &[],
+    );
+    let v = c.brief(json!({"checkpoint":c.adopt(),"query":"pressure@1"}));
+    let brief = text(&v);
+    assert!(brief.contains("8 bar"));
+    for line in brief.lines().filter(|l| l.contains("8 bar")) {
+        assert!(
+            line.contains("Bench only. In the field use at most 1 bar."),
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn brief_context_reads_bulleted_index_links_and_skips_checkboxes() {
+    let c = Case::new();
+    c.cart();
+    c.write(
+        "input/README.md",
+        "# Cart\n\n- [Limit](.engtrace/records/load/000000001.json). Hold all installation.\n\
+         * [Goal](.engtrace/records/carry/000000001.json). Keep the crate dry.\n\
+         - [ ] Check `glow@1`\n* [X] Ordered `frame@1`\n",
+    );
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+    assert!(text(&v).contains("Hold all installation."));
+    assert!(text(&v).contains("Keep the crate dry."));
+    let named = pins(&v["direction"][0]["records"]);
+    assert!(named.contains(&"load@1") && named.contains(&"carry@1"));
+    assert_eq!(named.len(), 2, "{named:?}");
+}
+
+#[test]
 fn a_review_reaches_the_consumers_of_the_reviewed_record() {
     let c = Case::new();
     c.cart();
@@ -858,4 +952,445 @@ fn a_large_register_stays_within_the_limit_and_keeps_every_affected_row() {
     assert!(v["omitted"]["issues"].as_u64().unwrap() > 0);
     assert!(text(&v).contains("Hold 35 kg"));
     assert!(text(&v).contains("more not shown"));
+}
+
+/// A nested register whose index names the order of work, a limit and a linked study.
+fn garden(c: &Case) {
+    let r =
+        |pin: &str, spec: Value, inputs: &[&str]| c.record("input/copy", pin, spec, inputs, &[]);
+    c.write(
+        "input/copy/.engtrace/project.json",
+        r#"{"name":"garden","format":1}"#,
+    );
+    c.write(
+        "input/copy/README.md",
+        "# Garden\n\nStart at the [project index](notes/README.md).\n",
+    );
+    c.write(
+        "input/copy/notes/README.md",
+        "# Project index\n\nThe product waters one bed. See [`grow@1`](../.engtrace/records/grow/000000001.json).\n\n\
+         Begin with the [first step](steps/first.md). Use `show order@1`. Read the [season study](steps/season.md).\n\
+         The mains pump remains on hold. Do not connect it.\n\n\
+         For new work use the [spending limit](../.engtrace/records/spend/000000001.json).\n\n\
+         ## Commands\n\n```sh\nshow noise-3@1\n```\n\n| Table | `noise-4@1` |\n",
+    );
+    c.write(
+        "input/copy/notes/steps/first.md",
+        "# First step\n\nThe owner picked the tank. See `order@1`.\n",
+    );
+    c.write(
+        "input/copy/notes/steps/season.md",
+        "# Season\n\nUse `season@1` for the target.\n\n## Detail\n\nCompare `noise-5@1`.\n",
+    );
+    r(
+        "grow@1",
+        json!({"kind":"need","title":"Grow herbs","criterion":"Keep one bed alive"}),
+        &[],
+    );
+    r(
+        "spend@1",
+        json!({"kind":"constraint","title":"Total spending","criterion":"Stay below the ceiling",
+            "parameters":{"ceiling":{"value":350,"unit":"EUR"}}}),
+        &[],
+    );
+    r(
+        "season@1",
+        json!({"kind":"quality","title":"Season length","criterion":"Meet the target",
+            "parameters":{"duration":{"min":12,"unit":"week"}}}),
+        &[],
+    );
+    r(
+        "tank-first@1",
+        json!({"kind":"proposal","title":"Prove the tank before the valves","goal":"Find leaks early"}),
+        &[],
+    );
+    r(
+        "valve-first@1",
+        json!({"kind":"proposal","title":"Build valves early","goal":"Test control"}),
+        &[],
+    );
+    r(
+        "order@1",
+        json!({"kind":"decision","title":"Order of work","choice":"tank-first@1",
+            "options":["tank-first@1","valve-first@1"],"reason":"A leak would stop every later test",
+            "conditions":"Gives no permission to buy"}),
+        &["tank-first@1", "valve-first@1"],
+    );
+    // Many other records and a long report with the words of an ordinary message.
+    let filler = "Another long and ordinary statement about a different part. ".repeat(4);
+    for n in 0..40 {
+        let kind = ["constraint", "decision", "proposal", "evidence"][n % 4];
+        r(
+            &format!("noise-{n}@1"),
+            json!({"kind":kind,"title":format!("Alternative {n}"),"criterion":filler,
+                "reason":filler,"choice":"grow@1","outcome":"fail","subjects":["grow@1"],
+                "open":[filler]}),
+            &["grow@1"],
+        );
+    }
+    c.write(
+        "input/copy/report.md",
+        "The context already gives two sentences. This matter deserves attention first.\n\
+         An answer without opening files is brief. Which topic is worth the effort?\n",
+    );
+}
+
+#[test]
+fn a_general_question_gets_the_order_of_work_and_limits_from_the_project_index() {
+    let c = Case::new();
+    garden(&c);
+    let one = c.adopt();
+    for query in [
+        None,
+        Some(
+            "What should we do next, and why? Answer in two sentences from the context you already have.",
+        ),
+        Some("Which matter deserves attention first? Reply without opening files."),
+        Some("Summarize the topic that is worth the effort."),
+        Some("Please carry on with whatever seems most important; an alternative is fine."),
+    ] {
+        let mut body = json!({"checkpoint":one});
+        if let Some(query) = query {
+            body["query"] = json!(query);
+        }
+        let v = c.brief(body);
+        assert_eq!(v["mode"], "broad", "{query:?}");
+        assert_eq!(v["matches"], json!([]), "{query:?}");
+        assert_eq!(v["direction"][0]["path"], "copy/notes/README.md");
+        let named = pins(&v["direction"][0]["records"]);
+        assert_eq!(named[..2], ["order@1", "tank-first@1"], "{named:?}");
+        for pin in ["spend@1", "season@1", "grow@1"] {
+            assert!(named.contains(&pin), "{pin} {named:?}");
+        }
+        assert!(!named.iter().any(|p| p.starts_with("noise")), "{named:?}");
+        for part in [
+            "chose `tank-first@1`",
+            "A leak would stop every later test",
+            "Gives no permission to buy",
+            "Prove the tank before the valves",
+            "ceiling 350 EUR",
+            "duration min 12 week",
+            "The mains pump remains on hold. Do not connect it.",
+            "`copy/notes/README.md:5`",
+            "[decision, draft]",
+        ] {
+            assert!(text(&v).contains(part), "missing {part}\n{}", text(&v));
+        }
+        // The addresses of links cost space and add nothing.
+        assert!(!text(&v).contains("000000001.json)."));
+    }
+}
+
+#[test]
+fn a_specific_question_still_leads_with_its_subject() {
+    let c = Case::new();
+    garden(&c);
+    let one = c.adopt();
+    for query in [
+        "season length",
+        "Can you tell me how far the season length could be reduced?",
+    ] {
+        let v = c.brief(json!({"checkpoint":one,"query":query}));
+        assert_eq!(v["mode"], "targeted", "{query}");
+        assert_eq!(v["matches"][0]["pin"], "season@1", "{query}");
+        // The order of work and the holds still apply.
+        assert!(text(&v).contains("chose `tank-first@1`"), "{}", text(&v));
+        assert!(text(&v).contains("remains on hold"), "{}", text(&v));
+    }
+}
+
+#[test]
+fn unselected_results_and_loose_file_references_do_not_look_like_blockers() {
+    let c = Case::new();
+    c.cart();
+    let trial = |pin: &str, outcome: &str| {
+        c.record(
+            "input",
+            pin,
+            json!({"kind":"evidence","title":format!("Trial {outcome}"),"outcome":outcome,
+                "test":"pull@1","observed":"Reading","subjects":["frame@1"]}),
+            &["frame@1"],
+            &[],
+        );
+    };
+    trial("pull-ok@1", "pass");
+    trial("pull-old@1", "fail");
+    trial("tilt@1", "fail");
+    c.record(
+        "input",
+        "kit@2",
+        json!({"kind":"configuration","title":"First cart","roots":["frame@1","slope@1"],
+            "evidence":["pull-ok@1","tilt@1"]}),
+        &["frame@1", "slope@1", "pull-ok@1", "tilt@1"],
+        &[],
+    );
+    c.write("input/fw/extra.c", "#include \"vendor/shape.h\"\n");
+    fs::remove_file(c.root().join("input/fw/lamp.c")).unwrap();
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+
+    let order: Vec<_> = pins(&v["issues"]);
+    let at = |pin: &str| order.iter().position(|p| *p == pin).unwrap();
+    assert!(at("tilt@1") < at("pull-old@1"), "{order:?}");
+    assert_eq!(row(&v["issues"], "pin", "tilt@1")["selected"], true);
+    assert_eq!(row(&v["issues"], "pin", "pull-old@1")["selected"], false);
+    let both = row(&v["conflicts"], "kind", "contradictory results");
+    assert_eq!(both["unselected"], json!(["pull-old@1"]));
+    assert!(text(&v).contains("no configuration selects `pull-old@1`"));
+
+    let input = row(&v["missing"], "target", "fw/lamp.c");
+    assert_eq!(input["basis"], "record input");
+    let loose = v["missing"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["target"].as_str().unwrap().ends_with("vendor/shape.h"))
+        .unwrap();
+    assert_eq!(loose["basis"], "file reference");
+    assert!(text(&v).contains("`fw/lamp.c`"));
+    assert!(!text(&v).contains("vendor/shape.h"), "{}", text(&v));
+    assert!(text(&v).contains("1 other file reference points outside the save"));
+}
+
+#[test]
+fn a_withdrawn_failure_stays_open_until_a_qualified_repeat() {
+    let c = Case::new();
+    c.cart();
+    c.review("input", "x", "retire", "bend@1");
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+    let failure = row(&v["issues"], "pin", "bend@1");
+    assert_eq!(
+        (&failure["kind"], &failure["state"]),
+        (&json!("failed result"), &json!("retired"))
+    );
+    assert!(text(&v).contains("Withdrawal does not resolve it"));
+    assert!(text(&v).contains("Its subject is still selected"));
+}
+
+#[test]
+fn an_invalid_state_or_review_never_closes_a_question() {
+    for (state, reviewer) in [
+        (Value::Null, Value::Null),
+        (json!("accepted"), json!("A")),
+        (json!("reviewed"), Value::Null),
+        (json!("reviewed"), json!(" ")),
+        (json!("draft"), json!("A")),
+    ] {
+        let c = Case::new();
+        c.cart();
+        c.write(
+            "input/.engtrace/records/weld-doubt/000000002.json",
+            &json!({"pin":"weld-doubt@2","digest":"d","state":state,"reviewer":reviewer,
+                "inputs":{},"hashes":{},"spec":{"kind":"challenge","id":"weld-doubt",
+                "target":"frame@1","title":"Does the weld crack?","reason":"Unknown",
+                "answer":"It holds"}})
+            .to_string(),
+        );
+        let v = c.brief(json!({"checkpoint":c.adopt()}));
+        let open = row(&v["issues"], "kind", "challenge");
+        assert_eq!(
+            (&open["pin"], &open["state"]),
+            (&json!("weld-doubt@2"), &json!("unknown")),
+            "{state} {reviewer}"
+        );
+        assert_eq!(
+            row(&v["issues"], "kind", "invalid review state")["path"],
+            ".engtrace/records/weld-doubt/000000002.json"
+        );
+        assert!(v["gaps"].to_string().contains("invalid review state"));
+    }
+}
+
+#[test]
+fn an_invalid_review_file_changes_no_state() {
+    let c = Case::new();
+    c.cart();
+    // Another name than its digest, no reviewer, and a withdrawal of a reviewed question.
+    c.review("input", "x", "reviewer", "load@1");
+    fs::rename(
+        c.root().join("input/.engtrace/reviews/x.json"),
+        c.root().join("input/.engtrace/reviews/other.json"),
+    )
+    .unwrap();
+    c.write(
+        "input/.engtrace/reviews/y.json",
+        &json!({"digest":"y","reviewer":"","records":{"carry@1":"d:carry@1"}}).to_string(),
+    );
+    c.review("input", "a", "reviewer", "weld-doubt@1");
+    c.review("input", "b", "retire", "weld-doubt@1");
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+    for pin in ["load@1", "carry@1"] {
+        assert_eq!(row(&v["constraints"], "pin", pin)["state"], "draft");
+    }
+    let question = row(&v["issues"], "pin", "weld-doubt@1");
+    assert_eq!(question["state"], "reviewed");
+    let invalid = v["issues"].as_array().unwrap().iter();
+    let invalid = invalid.filter(|i| i["kind"] == "invalid review state");
+    assert_eq!(invalid.count(), 3);
+}
+
+#[test]
+fn the_index_keeps_exact_revisions_and_the_warning_about_newer_ones() {
+    for index in [
+        "Begin with `order@1`.",
+        "Begin with [the order](.engtrace/records/order/000000001.json).",
+        "Begin with `order@1`. See `first@2`.",
+    ] {
+        let c = Case::new();
+        c.write("input/README.md", &format!("# Project index\n\n{index}\n"));
+        for (revision, scope) in [(1, "Bench only"), (2, "Field installation")] {
+            let first = format!("first@{revision}");
+            c.record(
+                "input",
+                &first,
+                json!({"kind":"proposal","title":"First step","goal":scope}),
+                &[],
+                &[],
+            );
+            c.record(
+                "input",
+                &format!("order@{revision}"),
+                json!({"kind":"decision","title":"Order","choice":first,"options":[first],
+                    "reason":format!("Reason {revision}")}),
+                &[&first],
+                &[],
+            );
+        }
+        c.record(
+            "input",
+            "kit@1",
+            json!({"kind":"configuration","title":"Kit","decisions":["order@1"]}),
+            &["order@1"],
+            &[],
+        );
+        let v = c.brief(json!({"checkpoint":c.adopt()}));
+        let named = pins(&v["direction"][0]["records"]);
+        assert_eq!(named[..2], ["order@1", "first@1"], "{index}");
+        assert!(!named.contains(&"order@2"), "{named:?}");
+        for part in [
+            "chose `first@1`",
+            "Bench only",
+            "`kit@1` still selects `first@1`",
+            "`kit@1` still selects `order@1`",
+        ] {
+            assert!(text(&v).contains(part), "{index} {part}\n{}", text(&v));
+        }
+    }
+}
+
+#[test]
+fn a_record_in_the_index_does_not_hide_the_same_pin_in_another_register() {
+    let c = Case::new();
+    c.write("input/a/README.md", "# Index\n\nObey `load@1`.\n");
+    for (dir, limit) in [("input/a", "Carry 5 N"), ("input/b", "Never carry a load")] {
+        c.record(
+            dir,
+            "load@1",
+            json!({"kind":"constraint","title":"Load","criterion":limit}),
+            &[],
+            &[],
+        );
+    }
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+    assert_eq!(pins(&v["direction"][0]["records"]), ["load@1"]);
+    for limit in ["Carry 5 N", "Never carry a load"] {
+        assert!(text(&v).contains(limit), "{limit}\n{}", text(&v));
+    }
+}
+
+#[test]
+fn a_link_to_a_record_in_another_register_finds_only_that_record() {
+    let c = Case::new();
+    c.write(
+        "input/a/README.md",
+        "# Index\n\nObey [`load@1`](../b/.engtrace/records/load/000000001.json).\n",
+    );
+    for (dir, limit) in [("input/a", "Carry 5 N"), ("input/b", "Carry 9 N")] {
+        c.record(
+            dir,
+            "load@1",
+            json!({"kind":"constraint","title":"Load","criterion":limit}),
+            &[],
+            &[],
+        );
+    }
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+    let named = v["direction"][0]["records"].as_array().unwrap();
+    assert_eq!(named.len(), 1);
+    assert_eq!(named[0]["path"], "b/.engtrace/records/load/000000001.json");
+    assert_eq!(named[0]["criterion"], "Carry 9 N");
+}
+
+#[test]
+fn a_long_index_does_not_hide_a_related_constraint() {
+    let c = Case::new();
+    let mut index = "# Index\n\n".to_owned();
+    let long = "An unrelated and long reason for this choice of material. ".repeat(3);
+    for n in 0..20 {
+        let pin = format!("choice-{n}@1");
+        index.push_str(&format!("Read `{pin}`.\n"));
+        c.record(
+            "input",
+            &pin,
+            json!({"kind":"decision","title":"Choice","choice":"none","reason":long,
+                "conditions":long}),
+            &[],
+            &[],
+        );
+    }
+    c.write("input/README.md", &format!("{index}Read `nozzle@1`.\n"));
+    c.record(
+        "input",
+        "nozzle@1",
+        json!({"kind":"constraint","title":"Nozzle","criterion":"Bore of 2 mm"}),
+        &[],
+        &[],
+    );
+    c.record(
+        "input",
+        "valve@1",
+        json!({"kind":"mechanical","title":"Valve","uses":["nozzle@1"]}),
+        &["nozzle@1"],
+        &[],
+    );
+    let v = c.brief(json!({"checkpoint":c.adopt(),"query":"valve@1"}));
+    assert_eq!(text(&v).matches("Bore of 2 mm").count(), 1, "{}", text(&v));
+}
+
+#[test]
+fn a_long_index_and_many_constraints_do_not_displace_a_failure() {
+    let c = Case::new();
+    let long = "A long statement about the material and its use in the frame. ".repeat(8);
+    let mut index = "# Index\n\n".to_owned();
+    for n in 0..16 {
+        let pin = format!("limit-{n}@1");
+        if n < 8 {
+            index.push_str(&format!("Obey `{pin}`. {long}\n\n"));
+        }
+        c.record(
+            "input",
+            &pin,
+            if n < 8 {
+                json!({"kind":"constraint","title":long,"criterion":long,"conditions":long})
+            } else {
+                json!({"kind":"constraint","title":"Other limit","criterion":long})
+            },
+            &[],
+            &[],
+        );
+    }
+    c.write("input/README.md", &index);
+    c.record(
+        "input",
+        "trial@1",
+        json!({"kind":"evidence","title":"Leak trial","outcome":"fail","test":"leak@1",
+            "observed":format!("The seal leaks. {long}"),"subjects":["limit-0@1"]}),
+        &["limit-0@1"],
+        &[],
+    );
+    let v = c.brief(json!({"checkpoint":c.adopt()}));
+    assert!(
+        text(&v).contains("failed result on `limit-0@1`"),
+        "{}",
+        text(&v)
+    );
 }
