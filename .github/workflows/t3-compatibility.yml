@@ -26,8 +26,12 @@ jobs:
       - name: Try the latest stable T3 release on etra
         id: trial
         shell: bash
+        env:
+          # GitHub refuses many anonymous requests from its shared runners.
+          GH_TOKEN: ${{ github.token }}
         run: |
-          curl -fsSL --retry 3 https://api.github.com/repos/pingdotgg/t3code/releases/latest |
+          curl -fsSL --retry 3 -H "Authorization: Bearer $GH_TOKEN" \
+            https://api.github.com/repos/pingdotgg/t3code/releases/latest |
             bash scripts/check-t3-compatibility.sh
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         if: steps.trial.outputs.build == 'true'
