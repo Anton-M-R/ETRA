@@ -1,0 +1,32 @@
+{
+  "schema": "etra.engineering/1",
+  "definitions": {"receiver": {"roles": ["timed-input"]}},
+  "occurrences": {"port": {"definition": "receiver"}},
+  "installations": {
+    "installed-1": {"unit": "serial-01", "occurrence": "port", "configuration": "build-1", "at": "2026-12-01T10:00Z"}
+  },
+  "quantities": {
+    "forecast": {"kind": "latency", "mode": "reconnect", "subject": "port", "basis": "estimate", "unit": "ms", "min": "80", "max": "90", "reference": "receiver-input", "clock": "scope-A", "conditions": {"rate": "10 Hz"}},
+    "reading": {"kind": "latency", "mode": "reconnect", "subject": "port", "basis": "measurement", "unit": "ms", "min": "105", "max": "111", "reference": "receiver-input", "clock": "scope-A", "conditions": {"rate": "10 Hz"}}
+  },
+  "checks": {
+    "delay": {
+      "kind": "latency", "modes": ["reconnect"], "basis": "estimate", "unit": "ms", "op": "sum", "upper": "120",
+      "select": {"roles": ["timed-input"], "expected": ["port"]},
+      "reference": "receiver-input", "clock": "scope-A", "conditions": {"rate": "10 Hz"},
+      "method": "arrival@1", "policy": "bench@1"
+    }
+  },
+  "methods": {
+    "arrival@1": {"controls": ["input-seen", "clock-aligned"]},
+    "alternative@1": {"controls": ["input-seen"]}
+  },
+  "observations": {
+    "trial": {
+      "check": "delay", "quantity": "reading", "method": "arrival@1", "compare_method": "alternative@1",
+      "policy": "bench@1", "subjects": {"port": {"design_sha256": "4914bb3ffc4c207ce3d169f8d1dbb50b0027096da7f0d7bb34cd707a99e9dc47", "installation": "installed-1", "unit": "serial-01", "configuration": "build-1"}}, "captured_at": "2026-12-01T11:00Z",
+      "setup": "scope-A at receiver input, synthetic trace", "status": "complete",
+      "controls": ["input-seen", "clock-aligned"], "files": {"trace.csv": "56781c5fb569361213511de63abbf91b926032f63d9e6d3c5c87b667a4b9b4a6"}
+    }
+  }
+}

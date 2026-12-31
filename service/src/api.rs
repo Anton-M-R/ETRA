@@ -38,7 +38,9 @@ impl Project {
         let mut response = match text(request, "op")? {
             "status" => {
                 fields(request, &[])?;
-                self.status()?
+                let mut status = self.status()?;
+                status["evidence"] = self.evidence_status(&status)?;
+                status
             }
             "overview" => {
                 fields(request, &[])?;
@@ -51,6 +53,8 @@ impl Project {
             "goal" | "select" | "pause" | "undo" | "observe" | "resolve" | "check" | "release" => {
                 self.decide(request)?
             }
+            op if op.starts_with("evidence.") => self.evidence_api(request)?,
+            "engineering" => self.assess_checkpoint(request)?,
             op => bail!("unsupported operation: {op}"),
         };
         response["project"] = json!(self.id());
@@ -104,7 +108,7 @@ impl Project {
     }
 }
 
-fn by_path(manifest: &Value) -> Result<BTreeMap<&str, &Value>> {
+pub(crate) fn by_path(manifest: &Value) -> Result<BTreeMap<&str, &Value>> {
     let mut index = BTreeMap::new();
     for entry in manifest["entries"].as_array().context("missing entries")? {
         let path = entry["path"].as_str().context("missing path")?;

@@ -1,0 +1,28 @@
+{
+  "schema": "etra.engineering/1",
+  "definitions": {
+    "jig": {"parts": {"stud": 4}},
+    "bridge": {"parts": {"stud": 8, "pad": 2}},
+    "gauge": {"parts": {"stud": 6}}
+  },
+  "occurrences": {
+    "job-A": {"definition": "jig"},
+    "job-B": {"definition": "bridge"},
+    "option": {"definition": "bridge", "usage": "alternative"},
+    "spare": {"definition": "gauge", "usage": "spare"},
+    "tool": {"definition": "jig", "usage": "tooling"}
+  },
+  "items": {
+    "stud": {
+      "unit": "each", "variant": "M4", "location": "bin-4",
+      "offer": {"date": "2026-12-01", "pack": 4, "price": "1.25", "fee": "0.40", "currency": "EUR", "tax": "included"}
+    },
+    "pad": {"unit": "each", "location": "bin-2"}
+  },
+  "lots": {
+    "box": {"item": "stud", "location": "bin-4", "usable": 6, "observed_at": "2026-12-01"}
+  },
+  "reservations": {
+    "hold-a": {"lot": "box", "job": "job-A", "quantity": 4, "state": "held"}
+  }
+}

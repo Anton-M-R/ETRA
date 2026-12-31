@@ -1,0 +1,31 @@
+{
+  "schema": "etra.engineering/1",
+  "definitions": {
+    "controller": {},
+    "sensor": {"roles": ["load"]}
+  },
+  "occurrences": {
+    "hub": {"definition": "controller"},
+    "A": {"definition": "sensor", "parent": "hub"},
+    "B": {"definition": "sensor", "parent": "hub"},
+    "C": {"definition": "sensor", "parent": "hub"}
+  },
+  "quantities": {
+    "allocated": {"subject": "sensor", "kind": "power", "basis": "allocation", "mode": "normal", "reference": "rail", "statistic": "peak", "unit": "W", "value": "2"},
+    "load": {"subject": "sensor", "kind": "power", "basis": "estimate", "mode": "normal", "reference": "rail", "statistic": "peak", "unit": "mW", "value": "1650"},
+    "loss": {"subject": "hub", "kind": "loss", "basis": "estimate", "mode": "normal", "reference": "rail", "statistic": "peak", "unit": "W", "value": "0.04"}
+  },
+  "checks": {
+    "plan": {
+      "select": {"root": "hub", "roles": ["load"], "expected": ["A", "B", "C"]},
+      "kind": "power", "basis": "allocation", "modes": ["normal"],
+      "reference": "rail", "statistic": "peak", "unit": "W", "op": "sum", "upper": "5"
+    },
+    "budget": {
+      "select": {"root": "hub", "roles": ["load"], "expected": ["A", "B", "C"]},
+      "kind": "power", "basis": "estimate", "modes": ["normal"],
+      "reference": "rail", "statistic": "peak", "unit": "W", "op": "sum", "upper": "5",
+      "inputs": ["loss"], "include_kinds": ["loss"]
+    }
+  }
+}

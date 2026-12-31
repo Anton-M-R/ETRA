@@ -1,6 +1,9 @@
 //! Single-owner local history. A Project holds the store lock until its connection closes.
 mod api;
+mod assessment;
 mod decisions;
+pub mod engineering;
+mod evidence;
 mod paths;
 mod tree;
 
