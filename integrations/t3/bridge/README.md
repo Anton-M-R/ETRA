@@ -1,13 +1,17 @@
 # T3 bridge
 
-`etra-t3` gives each T3 conversation its own ETRA working copy. T3 calls it
-before a turn or terminal starts and after a turn ends. The bridge never writes
-to the original project. It needs Python 3.11 or later on `PATH` and an `etrad`
-with `native.check_path` and the `auto_sync` field of `native.fork`.
+`etra-t3` gives each T3 conversation its own working copy. It returns an
+engineering brief before a provider turn and a save receipt after the turn.
+It never uses the original project as a fallback. Use Python 3.11 or later on
+`PATH`, the [patched T3 server](../README.md) and the matching 0.3.0
+`etrad`. Bind checks for `native.brief`. An older service cannot supply it.
 
 ## Set up
 
-Choose a saved checkpoint in an existing ETRA project. Then bind the T3 project:
+For the managed macOS trial, follow the [T3 setup](../README.md).
+The [launcher](../setup/etra-t3-start) creates the independent project
+records as well as the bridge binding. The command below creates only a
+bridge binding. Use it with the owner account to test the bridge separately.
 
 ```sh
 export T3_ETRA_REGISTRY=/abs/owner/registry.sqlite
@@ -26,25 +30,55 @@ Repeat bind to change `--checkpoint` or `--etrad`. A new checkpoint applies only
 to new conversations. Bind refuses a different store. It accepts a
 different workspace folder only before the first conversation starts.
 
+Before an upgrade, stop T3 and back up the registry and store together.
+The first managed request upgrades a version 2 registry to version 3 in one
+transaction. Existing writers use their last fork as the comparison base.
+An unmanaged lookup leaves the registry unchanged. An older bridge cannot
+read version 3. To roll back, restore the matching backup and binaries.
+Keep newer working copies separate so you can recover later edits.
+
 ## T3 contract
 
-T3 runs the bridge without arguments and sends one JSON object on stdin:
+T3 runs the bridge without arguments and sends one JSON object on stdin.
 
 ```json
-{"op":"prepare","project_id":"P","thread_id":"T","parent_thread_id":"PARENT","interrupted":false}
+{"op":"prepare","project_id":"P","thread_id":"T","query":"Check the wheel spacing"}
 ```
 
 `op` is `prepare` or `capture`. `parent_thread_id`, `interrupted`, `terminal`
-and `resume` are optional. Omit an absent field. At most one of the last three can
-be `true`. `terminal` and `resume` apply only to `prepare`. The reply is
-`{"managed":true,"cwd":"/abs/path","checkpoint":"UUID"}`, or `{"managed":false}` for a project without a binding. Each failure has a nonzero
-exit, a message on stderr and no stdout. T3 must then stop the work.
+and `resume` are optional. Omit an absent field. At most one of the last three
+can be `true`. Only a provider `prepare` can include the optional `query`
+string. The bridge uses up to 500 characters to focus the brief. It sends
+them to the local service on stdin. It does not log or save the query.
+
+Every managed reply includes `managed`, `cwd` and `checkpoint`. The checkpoint
+identifies the last verified save. A provider `prepare`, including a resume,
+also returns `brief`. A terminal lookup receives no brief. A capture returns
+the number of paths that changed during the turn, up to eight relative path
+examples and the interruption state of the saved checkpoint.
+
+```jsonl
+{"managed":true,"cwd":"/abs/path","checkpoint":"UUID","brief":"…"}
+{"managed":true,"cwd":"/abs/path","checkpoint":"UUID","changed":["cad/frame.py"],"changedCount":1,"interrupted":false}
+```
+
+Pass the brief to the provider as untrusted project data. Quote path names
+when displaying them. Keep owner settings, the registry and the full
+service response out of the provider environment and conversation.
+The brief can contain excerpts from retained files and owner decisions.
+Only send it to a provider authorized to read that project.
+
+An unbound project gets `{"managed":false}`. Check the
+[independent project records](#lost-configuration) before using its usual path.
+Each failure has a nonzero exit, a message on stderr and no stdout. T3 must
+stop the work. Never substitute the original project or another folder.
 
 A successful call can also write a short summary to stderr. A line that starts
 with `etra-t3: not saved:` has the number of paths that ETRA cannot restore and up
 to three examples. Show it to the user. A line that starts with `etra-t3: check:`
 does the same for gaps in the saved files. Long names are shortened. Each line
-names the proposal. For the complete `excluded` and `gaps` lists, run:
+names the proposal. The owner can get the complete `excluded` and `gaps` lists
+from the service.
 
 ```sh
 echo '{"op":"native.status","proposal":"PROPOSAL"}' | etrad api /abs/STORE
@@ -54,6 +88,9 @@ echo '{"op":"native.status","proposal":"PROPOSAL"}' | etrad api /abs/STORE
   earlier turn left behind and marks them as interrupted. A new child starts
   from its parent's present files, which are saved first. If the parent's turn
   is still open, new edits in that save are marked as interrupted.
+  The brief compares the saved work with the checkpoint bound when this
+  conversation started. Children inherit that comparison base. A restored
+  copy keeps it. A new binding affects only new independent conversations.
 - **`prepare` with `resume: true`** settles the previous turn before a new provider
   starts. It saves or restores in the same way as `prepare`, but does not start a
   turn. Send it only from the server, and only if no provider process runs for
@@ -66,11 +103,24 @@ echo '{"op":"native.status","proposal":"PROPOSAL"}' | etrad api /abs/STORE
   folder.
 - **`capture`** saves the files. Send `interrupted: true` after an incomplete
   turn. This marks new edits only. An identical retry adds no checkpoint.
+  The change count compares the start and end of the turn, even if a child
+  already saved some of the work or the first reply went missing. An
+  interrupted turn without edits keeps the previous checkpoint and its mark.
 
 Each successful call verifies all retained files of the returned checkpoint. The
 Mac application's automatic sync does not save these working copies.
+The bridge checks the owner's pause state before preparing a writer or terminal.
+A pause blocks new starts. It does not terminate running processes or prevent
+capture of their edits.
 
 ## Recovery
+
+If capture fails, keep the working copy. The warning gives the last verified
+receipt when the registry is readable. A later save could have reached the
+store before a reply failed. Stop any surviving provider, shell or editor.
+Correct the problem and resume the same conversation. ETRA saves surviving
+edits from the open turn as interrupted. Check the new receipt and exclusions
+before you remove any other copy.
 
 | Condition | Result |
 | --- | --- |
@@ -80,6 +130,7 @@ Mac application's automatic sync does not save these working copies.
 | No saved file remains at its path, but something else does | All calls fail. Check the folder and move it away to restore. |
 | Retained bytes in the store are damaged | All calls that use that checkpoint fail. Recover the store from a backup. |
 | A saved path became a link or is unreadable | All calls fail. Correct the path in the working copy. |
+| The writer folder lost read, write or search access | Restore access to the same folder before retrying. |
 | The workspace folder is missing or was replaced | All calls fail. Reconnect its disk, or repeat the same bind to accept the new folder. |
 | The registry is missing or damaged | All calls fail. Restore a current copy. Files and saved work remain. |
 
@@ -94,14 +145,12 @@ The bridge fails if the registry is missing, damaged or without bindings. A vali
 registry can still lack one of its projects, for example after an old backup is
 restored. The bridge then returns `{"managed":false}` for that project.
 
-The patched T3 server closes this gap. Set `T3_ETRA_BRIDGE`, `T3_ETRA_REGISTRY`
-and `T3_ETRA_PROJECT_IDS` for the server. The last one is a JSON array of every
-bound T3 project ID, such as `["P1","P2"]`. T3 stops if only some of the three are
-set, or if the list and the bridge disagree about a project. The bridge does not
-read the list. Update it with each bind, and keep a copy with the registry backup.
-
-Nothing detects the loss if all three variables are absent, or if a project is
-absent from both the list and the registry. T3 can then use the original.
+Follow the [server setup](../README.md). Keep
+`T3_ETRA_PROJECT_IDS` and the server's persistent project records independent
+of the registry. The bridge reads only `T3_ETRA_REGISTRY`. T3 must stop on
+missing settings or a disagreement. Back up these records together. If every
+record of a binding disappears, the bridge cannot distinguish that project
+from one that was never managed.
 
 If no backup exists, stop T3 and bind every project again before T3 starts. Start
 new conversations. Earlier conversations stay blocked if their workspace folder
@@ -116,9 +165,9 @@ A changed start checkpoint or turn state can go undetected.
 
 ## Limits
 
-- The registry, the store and the bridge belong to the same user as T3. An agent
-  with a shell can change them. This is protection against mistakes and lost
-  folders. It is not a security boundary.
+- The bridge runs with owner access. Its folder checks cannot restrict an
+  agent with unrestricted access to the same account. See the
+  [T3 isolation limits](../README.md).
 - ETRA does not save Git metadata, links, caches, `.env` files or new names that
   look sensitive, such as names containing `password`. The bridge lists them on
   stderr. A restored folder or a child does not contain them. See the
@@ -152,7 +201,7 @@ A changed start checkpoint or turn state can go undetected.
 
 ## Check
 
-The tests run the executable against a real `etrad` with temporary projects:
+The tests run the executable against a real `etrad` with temporary projects.
 
 ```sh
 cargo build --locked --manifest-path service/Cargo.toml

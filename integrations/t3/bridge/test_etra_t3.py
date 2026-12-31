@@ -19,8 +19,8 @@ ETRAD = Path(os.environ.get("ETRAD_BIN", HERE.parents[2] / "service/target/debug
 TEXT = b"first\n"
 BINARY = bytes(range(256)) * 40
 
-# An etrad stand-in that stops the bridge at one exact call. All other calls reach the real one.
-CRASH = """#!{python} -I
+# Interrupt one exact call. All other calls reach the real service.
+INTERRUPT = """#!{python} -I
 import json, os, signal, subprocess, sys
 body = sys.stdin.buffer.read()
 op = json.loads(body).get("op") if body else None
@@ -32,7 +32,7 @@ if hit and "{when}" == "before":
     sys.exit(1)
 done = subprocess.run(["{etrad}", *sys.argv[1:]], input=body, capture_output=True)
 if hit:
-    os.kill(os.getppid(), signal.SIGKILL)
+    {after}
 sys.stdout.buffer.write(done.stdout)
 sys.stderr.buffer.write(done.stderr)
 sys.exit(done.returncode)
@@ -113,12 +113,21 @@ class BridgeTest(unittest.TestCase):
         body = {"op": op, "project_id": project, "thread_id": thread, **extra}
         return self.run_bridge(stdin=json.dumps(body).encode())
 
-    def ok(self, op, thread="t1", **extra):
+    def result(self, op, thread="t1", **extra):
         done = self.request(op, thread, **extra)
         self.assertEqual(done.returncode, 0, done.stderr)
         reply = json.loads(done.stdout)
-        self.assertEqual(set(reply), {"managed", "cwd", "checkpoint"})
         self.assertIs(reply["managed"], True)
+        fields = {"managed", "cwd", "checkpoint"}
+        if op == "capture":
+            fields.update({"changed", "changedCount", "interrupted"})
+        elif not extra.get("terminal"):
+            fields.add("brief")
+        self.assertEqual(set(reply), fields)
+        return reply
+
+    def ok(self, op, thread="t1", **extra):
+        reply = self.result(op, thread, **extra)
         return Path(reply["cwd"]), reply["checkpoint"]
 
     def refused(self, op="prepare", thread="t1", **extra):
@@ -135,11 +144,13 @@ class BridgeTest(unittest.TestCase):
                 item.write_bytes(content[::-1])
                 item.chmod(0o400)
 
-    def crashing(self, op, when):
+    def interrupt(self, op, when, after="os.kill(os.getppid(), signal.SIGKILL)"):
         wrapper = self.root / f"etrad-{op}-{when}"
         once = f"{wrapper}.once"
         wrapper.write_text(
-            CRASH.format(python=sys.executable, op=op, when=when, once=once, etrad=ETRAD)
+            INTERRUPT.format(
+                python=sys.executable, op=op, when=when, once=once, etrad=ETRAD, after=after
+            )
         )
         wrapper.chmod(0o755)
         return wrapper
@@ -148,6 +159,123 @@ class BridgeTest(unittest.TestCase):
         return self.etrad(op="native.inspect", checkpoint=checkpoint)["interrupted"]
 
     # Normal turns
+
+    def test_turn_briefs_compare_to_the_start_even_after_a_restore(self):
+        first = self.result("prepare")
+        self.assertTrue(first["brief"].strip())
+        cwd = Path(first["cwd"])
+        (cwd / "notes.txt").write_text("Changed target\n")
+        (cwd / "control.c").write_text('#include "absent.h"\n')
+        (cwd / ".env").write_text("DO_NOT_DISCLOSE=owner-private-value\n")
+        saved = self.result("capture")
+        self.assertEqual(saved["changedCount"], 2)
+        self.assertEqual(saved["changed"], ["control.c", "notes.txt"])
+        self.assertFalse(saved["interrupted"])
+        self.assertNotIn("brief", self.result("prepare", terminal=True))
+        shutil.rmtree(cwd)
+        query = "Check control.c " + "x" * 500 + "outside-query-limit"
+        resumed = self.request("prepare", resume=True, query=query)
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        reply = json.loads(resumed.stdout)
+        self.assertEqual(reply["cwd"], first["cwd"])
+        brief = reply["brief"]
+        report = self.etrad(
+            op="native.brief", checkpoint=reply["checkpoint"], previous=self.base, query=query[:500]
+        )
+        self.assertEqual(brief, report["brief"])
+        self.assertIn("control.c", brief)
+        self.assertIn("absent.h", brief)
+        self.assertIn("notes.txt", self.result("prepare")["brief"])
+        self.assertNotIn("outside-query-limit", brief)
+        self.assertNotIn(query.encode(), resumed.stderr)
+        for private in (self.registry, self.store, self.source, ETRAD, "owner-private-value"):
+            self.assertNotIn(str(private), brief + resumed.stderr.decode())
+
+    def test_capture_counts_the_whole_turn_including_a_child_save_and_retry(self):
+        left, right = (self.result("prepare", name) for name in ("left", "right"))
+        a, b = Path(left["cwd"]), Path(right["cwd"])
+        git = {"HOME": str(self.root), "PATH": os.defpath, "GIT_CONFIG_NOSYSTEM": "1"}
+        subprocess.run(["git", "init", "-q"], cwd=a, env=git, check=True)
+        (a / ".git/info/exclude").write_text("*.bin\n")
+        subprocess.run(["git", "check-ignore", "-q", "cad/part.bin"], cwd=a, env=git, check=True)
+        (a / "notes.txt").write_text("left")
+        (a / "cad/part.bin").write_bytes(BINARY[::-1])
+        (b / "notes.txt").write_text("right")
+        owner = self.root / "owner-copy/notes.txt"
+        owner.write_text("owner")
+        child = self.result("prepare", "child", parent_thread_id="left")
+        c = Path(child["cwd"])
+        self.assertEqual((c / "cad/part.bin").read_bytes(), BINARY[::-1])
+        self.assertEqual((c / "notes.txt").read_text(), "left")
+        self.assertFalse((c / ".git").exists())
+        self.assertIn("notes.txt", child["brief"])
+        self.assertIn("interrupt", child["brief"].lower())
+        (c / "notes.txt").write_text("child")
+        for n in range(10):
+            (a / f"new-{n}.txt").write_text("added")
+        with ThreadPoolExecutor(2) as pool:
+            save_child = pool.submit(self.result, "capture", "child")
+            saved = self.result("capture", "left", interrupted=True)
+            self.assertEqual(save_child.result()["changed"], ["notes.txt"])
+        self.assertTrue(saved["interrupted"])
+        self.assertEqual(saved["changedCount"], 12)
+        self.assertEqual(len(saved["changed"]), 8)
+        self.assertIn("cad/part.bin", saved["changed"])
+        self.assertEqual(self.result("capture", "left", interrupted=True), saved)
+        shutil.rmtree(a)
+        self.result("prepare", "left", resume=True)
+        self.assertEqual((a / "cad/part.bin").read_bytes(), BINARY[::-1])
+        self.assertEqual((a / "notes.txt").read_text(), "left")
+        self.assertEqual((c / "notes.txt").read_text(), "child")
+        self.assertEqual(owner.read_text(), "owner")
+        self.assertEqual(self.result("capture", "right")["changed"], ["notes.txt"])
+        self.assertEqual((b / "notes.txt").read_text(), "right")
+
+    def test_failed_save_reports_receipt_and_resumes_surviving_work(self):
+        first = self.result("prepare")
+        cwd = Path(first["cwd"])
+        (cwd / "notes.txt").write_text("first edit")
+        saved = self.result("capture")
+        self.result("prepare")
+        (cwd / "notes.txt").write_text("unsaved edit")
+        offline = self.root / "offline"
+        self.store.rename(offline)
+        for _ in range(2):
+            message = self.refused("capture")
+            self.assertIn(saved["checkpoint"], message)
+            self.assertIn("resume", message.lower())
+            self.assertNotIn(str(self.store), message)
+        self.refused(terminal=True)
+        offline.rename(self.store)
+        recovered = self.result("prepare", resume=True)
+        self.assertTrue(self.interrupted(recovered["checkpoint"]))
+        self.assertIn("interrupt", recovered["brief"].lower())
+        self.assertEqual((cwd / "notes.txt").read_text(), "unsaved edit")
+
+    def test_owner_configuration_is_not_in_t3_errors(self):
+        self.registry.rename(self.root / "moved")
+        self.assertNotIn(str(self.registry), self.refused())
+
+    def test_owner_pause_blocks_new_work_but_keeps_existing_edits(self):
+        def pause(paused):
+            self.etrad(
+                op="pause",
+                paused=paused,
+                reason="Review the new files",
+                expected_revision=self.etrad(op="overview")["revision"],
+                request_id=f"pause-{paused}",
+            )
+
+        cwd, _ = self.ok("prepare")
+        (cwd / "notes.txt").write_text("pending")
+        pause(True)
+        _, saved = self.ok("capture")
+        for extra in ({}, {"terminal": True}, {"resume": True}, {"thread": "another"}):
+            with self.subTest(extra):
+                self.assertIn("paused", self.refused(**extra))
+        pause(False)
+        self.assertEqual(self.ok("prepare"), (cwd, saved))
+        self.assertEqual((cwd / "notes.txt").read_text(), "pending")
 
     def test_turn_saves_ordinary_edits_and_keeps_one_folder(self):
         cwd, _ = self.ok("prepare")
@@ -162,8 +290,10 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(self.interrupted(saved))
 
     def test_unbound_project_is_unmanaged(self):
-        done = self.request("prepare", project="other", thread="x")
+        before = self.registry.read_bytes()
+        done = self.request("prepare", project="other", thread="x", query="write notes")
         self.assertEqual((done.returncode, json.loads(done.stdout)), (0, {"managed": False}))
+        self.assertEqual(self.registry.read_bytes(), before)
 
     def test_managed_conversation_cannot_become_unmanaged(self):
         self.ok("prepare")
@@ -229,7 +359,10 @@ class BridgeTest(unittest.TestCase):
         (cwd / "notes.txt").write_bytes(b"complete")
         _, saved = self.ok("capture")
         self.ok("prepare")
-        self.assertEqual(self.ok("capture", interrupted=True), (cwd, saved))
+        captured = self.result("capture", interrupted=True)
+        self.assertEqual((Path(captured["cwd"]), captured["checkpoint"]), (cwd, saved))
+        self.assertFalse(captured["interrupted"])
+        self.assertEqual((captured["changedCount"], captured["changed"]), (0, []))
         self.assertFalse(self.interrupted(saved))
 
     def test_restart_saves_partial_work_and_marks_it(self):
@@ -273,16 +406,39 @@ class BridgeTest(unittest.TestCase):
         shutil.copytree(moved, cwd)
         (cwd / "notes.txt").write_bytes(b"foreign\n")
         self.refused()
+        self.refused(terminal=True)
         self.refused("capture")
         self.assertEqual((cwd / "notes.txt").read_bytes(), b"foreign\n")
         shutil.rmtree(cwd)
         cwd.symlink_to(self.source)
         self.refused()
+        self.refused(terminal=True)
         self.refused("capture")
         self.assertTrue(cwd.is_symlink())
         cwd.unlink()
         moved.rename(cwd)
         self.ok("prepare")
+
+    def test_writer_replaced_after_status_is_never_returned(self):
+        cwd, _ = self.ok("prepare", terminal=True)
+        moved = self.root / "moved"
+        after = f"os.rename({str(cwd)!r}, {str(moved)!r}); os.mkdir({str(cwd)!r})"
+        self.bind(etrad=self.interrupt("native.status", "after", after))
+        self.refused(terminal=True)
+        self.assertEqual(list(cwd.iterdir()), [])
+        self.assertEqual(files(moved), self.original)
+
+    @unittest.skipIf(os.geteuid() == 0, "root can bypass file permissions")
+    def test_prepare_stops_when_writer_access_is_revoked(self):
+        cwd, saved = self.ok("prepare", terminal=True)
+        previous = cwd.stat().st_mode
+        cwd.chmod(0o500)
+        try:
+            self.refused(terminal=True)
+            self.refused()
+        finally:
+            cwd.chmod(previous)
+        self.assertEqual(self.ok("prepare", terminal=True), (cwd, saved))
 
     def test_folder_without_any_saved_file_is_not_saved(self):
         cwd, _ = self.ok("prepare")
@@ -351,7 +507,7 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual((cwd.stat().st_ino, list(cwd.iterdir())), (inode, []))
         # The provider call can restore. A crash there must not let a terminal finish it.
         for op in ("native.detach", "native.fork"):
-            self.bind(etrad=self.crashing(op, "before"))
+            self.bind(etrad=self.interrupt(op, "before"))
             self.assertEqual(self.request("prepare").returncode, -9)
             self.refused(terminal=True)
         self.ok("prepare")
@@ -414,7 +570,7 @@ class BridgeTest(unittest.TestCase):
             with self.subTest(edit=thread_edit):
                 cwd.rename(moved)
                 (self.root / "etrad-native.detach-before.once").unlink(missing_ok=True)
-                self.bind(etrad=self.crashing("native.detach", "before"))
+                self.bind(etrad=self.interrupt("native.detach", "before"))
                 self.assertEqual(self.request("prepare").returncode, -9)
                 if thread_edit:
                     (moved / "notes.txt").write_bytes(thread_edit)
@@ -451,11 +607,12 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual((cwd / "notes.txt").read_bytes(), b"two")
 
     def test_replaced_workspace_root_is_refused_until_the_owner_binds_again(self):
-        cwd, _ = self.ok("prepare")
+        cwd, saved = self.ok("prepare")
         # Keep the first folder, so the file system cannot reuse its inode number.
         kept = self.root / "kept-workspaces"
         self.workspaces.rename(kept)
         self.refused()
+        self.assertIn(saved, self.refused("capture"))
         self.workspaces.symlink_to(kept)
         self.refused()
         self.workspaces.unlink()
@@ -484,7 +641,7 @@ class BridgeTest(unittest.TestCase):
     def test_bind_cannot_move_a_working_copy_during_its_restore(self):
         cwd, _ = self.ok("prepare")
         shutil.rmtree(cwd)
-        self.bind(etrad=self.crashing("native.fork", "before"))
+        self.bind(etrad=self.interrupt("native.fork", "before"))
         self.assertEqual(self.request("prepare").returncode, -9)
         self.bind(fails=True, workspaces=self.root / "elsewhere")
         self.assertEqual(self.ok("prepare")[0], cwd)
@@ -510,7 +667,7 @@ class BridgeTest(unittest.TestCase):
         ]
         for n, (op, when) in enumerate(steps):
             with self.subTest(op=op, when=when):
-                thread, wrapper = f"crash{n}", self.crashing(op, when)
+                thread, wrapper = f"crash{n}", self.interrupt(op, when)
                 expected = dict(self.original)
                 if op != "native.fork":
                     cwd, _ = self.ok("prepare", thread)
@@ -563,6 +720,7 @@ class BridgeTest(unittest.TestCase):
         content = self.registry.read_bytes()
         for statement in (
             "UPDATE project SET store_project='00000000-0000-0000-0000-000000000000'",
+            "UPDATE writer SET base='00000000-0000-0000-0000-000000000000'",
             "UPDATE writer SET generation=1 WHERE thread_id='t1'",
             "UPDATE writer SET project_id='p9' WHERE thread_id='t1'",
             "DELETE FROM writer WHERE thread_id='t1'; UPDATE writer SET thread_id='t1', "
@@ -576,6 +734,7 @@ class BridgeTest(unittest.TestCase):
                 finally:
                     db.close()
                 self.refused()
+                self.refused(terminal=True)
                 self.registry.write_bytes(content)
 
     def test_renamed_writer_record_cannot_reach_another_folder(self):
@@ -627,6 +786,9 @@ class BridgeTest(unittest.TestCase):
             json.dumps({**good, "resume": True, "terminal": True}).encode(),
             json.dumps({**good, "resume": True, "interrupted": True}).encode(),
             json.dumps({**good, "op": "capture", "resume": True}).encode(),
+            json.dumps({**good, "query": ["not a string"]}).encode(),
+            json.dumps({**good, "query": "text", "terminal": True}).encode(),
+            json.dumps({**good, "op": "capture", "query": "text"}).encode(),
         ):
             with self.subTest(body):
                 done = self.run_bridge(stdin=body)
@@ -674,7 +836,7 @@ class BridgeTest(unittest.TestCase):
         self.refused()
 
     def test_bind_cannot_strand_a_fork_that_was_not_confirmed(self):
-        self.bind(etrad=self.crashing("native.fork", "after"))
+        self.bind(etrad=self.interrupt("native.fork", "after"))
         self.assertEqual(self.request("prepare").returncode, -9)
         self.bind(fails=True, workspaces=self.root / "elsewhere")
         self.assertTrue(self.ok("prepare")[0].is_relative_to(self.workspaces))

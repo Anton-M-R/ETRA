@@ -7,7 +7,7 @@ if sys.version_info < (3, 11):
     sys.exit("etra-t3: Python 3.11 or later is required")
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 import errno
 import fcntl
 import hashlib
@@ -96,7 +96,7 @@ def open_registry(path):
     db.row_factory = sqlite3.Row
     need(
         db.execute("PRAGMA application_id").fetchone()[0] == APPLICATION_ID
-        and db.execute("PRAGMA user_version").fetchone()[0] == 2,
+        and db.execute("PRAGMA user_version").fetchone()[0] in (2, 3),
         "the registry is empty or has an unknown format",
     )
     need(
@@ -108,6 +108,19 @@ def open_registry(path):
     db.execute("PRAGMA synchronous=FULL")
     db.execute("PRAGMA fullfsync=ON")
     return db
+
+
+def enable_handoff(db):
+    """Upgrade the local trial registry only when a managed writer needs it."""
+    if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+        db.execute("BEGIN IMMEDIATE")
+        # Another project may have upgraded the registry while we waited.
+        if db.execute("PRAGMA user_version").fetchone()[0] == 2:
+            for name in ("origin", "started", "receipt"):
+                db.execute(f"ALTER TABLE writer ADD COLUMN {name} TEXT")
+            db.execute("UPDATE writer SET origin=base")
+            db.execute("PRAGMA user_version=3")
+        db.execute("COMMIT")
 
 
 @contextmanager
@@ -158,7 +171,17 @@ class Service:
             cwd="/",
             env={"PATH": "/usr/bin:/bin"},
         )
-        need(done.returncode == 0, f"etrad: {done.stderr.decode(errors='replace').strip()}")
+        if done.returncode:
+            error = done.stderr.decode(errors="replace").strip()
+            if "unknown native operation" in error:
+                raise Refused("incompatible etrad. Use the service with native.brief from 0.3.0.")
+            if self.project:
+                # Service diagnostics can contain owner paths and private data.
+                for reason in ("integrity failure", "store busy", "project mismatch", "paused"):
+                    if reason in error:
+                        raise Refused(f"etrad: {reason}")
+                raise Refused("etrad failed. Check the service, store and writer binding.")
+            raise Refused(f"etrad: {error}")
         reply = json.loads(done.stdout)
         need(self.project in (None, reply["project"]), "the ETRA project changed")
         return reply
@@ -168,9 +191,26 @@ class Service:
             fields["project"] = self.project
         return self.run(["api", self.store], {"op": op, **fields})
 
-    def verify(self, checkpoint):
-        # Inspection reads and checks every retained file.
-        return self.call("native.inspect", checkpoint=checkpoint)
+    def verify(self, checkpoint, *, previous=None, query=None):
+        # Both operations read and check every retained file. Only forward the brief.
+        fields = {}
+        if previous:
+            fields["previous"] = previous
+        if query:
+            fields["query"] = query
+        brief = query is not None
+        op = "native.brief" if brief else "native.inspect"
+        report = self.call(op, checkpoint=checkpoint, **fields)
+        need(
+            report.get("checkpoint") == checkpoint and isinstance(report.get("interrupted"), bool),
+            "etrad did not verify the requested checkpoint",
+        )
+        if brief:
+            need(
+                isinstance(report.get("brief"), str) and report["brief"].strip(),
+                "etrad returned no engineering brief",
+            )
+        return report
 
     def saved_files(self, checkpoint):
         entries = self.run(["open", self.store, "show", checkpoint])["entries"]
@@ -210,6 +250,7 @@ class Lost(Exception):
 
 class Writers:
     def __init__(self, db, project):
+        enable_handoff(db)
         self.db, self.project = db, project
         self.service = Service(project["etrad"], project["store"], project["store_project"])
 
@@ -236,13 +277,13 @@ class Writers:
     def proposal(self, writer):
         return f"t3-{self.key(writer)}-{writer['generation']}"
 
-    def add(self, thread, parent, base):
+    def add(self, thread, parent, base, origin):
         # Bind moves a workspace folder only while the project has no writers.
         self.db.execute("BEGIN IMMEDIATE")
         same_binding(self.db, self.project)
         self.db.execute(
-            "INSERT INTO writer VALUES(?,?,?,0,?,0,NULL,0)",
-            [thread, self.project["project_id"], parent, base],
+            "INSERT INTO writer VALUES(?,?,?,0,?,0,NULL,0,?,NULL,NULL)",
+            [thread, self.project["project_id"], parent, base, origin],
         )
         self.db.execute("COMMIT")
         return self.get(thread)
@@ -263,29 +304,35 @@ class Writers:
             if view["unsettled"] is not None:
                 return view
             time.sleep(0.2)
-        raise Refused(
-            "; ".join(gap for gap in view["gaps"] if gap.startswith("Capture unavailable"))
-        )
+        cause = next((gap for gap in view["gaps"] if gap.startswith("Capture unavailable")), "")
+        if "integrity failure" in cause:
+            raise Refused("checkpoint integrity failure")
+        raise Refused("capture unavailable. Check the working copy, its files and permissions.")
 
-    def save(self, writer, interrupted=False, ended=False, terminal=False):
+    def save(self, writer, interrupted=False, ended=False, terminal=False, query=None):
         """Save the surviving edits. Return a checkpoint with verified retained files.
 
         Edits from an open turn that has not ended are partial work. A terminal cannot tell
         whether that turn still runs, so it leaves those edits for the next provider call.
         """
         folder = self.folder(writer)
-        if not os.path.lexists(folder):
-            raise Lost(f"the working copy is missing: {folder}")
-        if not os.path.islink(folder) and os.path.isdir(folder) and not os.listdir(folder):
-            if self.service.saved_files(self.status(writer)["checkpoint"]):
-                raise Lost(f"the working copy is empty: {folder}")
+        try:
+            original = os.lstat(folder)
+        except FileNotFoundError as error:
+            raise Lost("the working copy is missing") from error
+        need(
+            stat.S_ISDIR(original.st_mode) and os.access(folder, os.R_OK | os.W_OK | os.X_OK),
+            "the working copy must be a readable and writable directory",
+        )
+        if not os.listdir(folder) and self.service.saved_files(self.status(writer)["checkpoint"]):
+            raise Lost("the working copy is empty")
         view = self.readable(writer)
         changes = view["changes"]
         if changes:
             saved = self.service.saved_files(view["checkpoint"])
             need(
                 not saved or any(is_file(os.path.join(folder, path)) for path in saved),
-                f"every saved file is gone: check {folder}, then move it away to restore",
+                "every saved file is gone. Check the working copy, then move it away to restore.",
             )
         unfinished = bool(changes and writer["open"] and not ended)
         if terminal and unfinished:
@@ -299,8 +346,34 @@ class Writers:
         gaps = [json.dumps(gap, ensure_ascii=False) for gap in view["gaps"]]
         summarize(f"not saved: {len(excluded)} paths", excluded, self.proposal(writer))
         summarize(f"check: {len(gaps)} gaps", gaps, self.proposal(writer))
-        self.service.verify(view["checkpoint"])
-        return view["checkpoint"]
+        checkpoint = view["checkpoint"]
+        result = {"cwd": folder, "checkpoint": checkpoint}
+        previous = writer["origin"] if query is not None else None
+        # A fresh fork of the comparison checkpoint has exactly the same files.
+        if previous == writer["base"] and view["request_id"] == self.request_id(writer, "fork"):
+            previous = None
+        report = self.service.verify(checkpoint, previous=previous, query=query)
+        if query is not None:
+            result["brief"] = report["brief"]
+        if ended:
+            # A child or a lost capture reply can advance the head during the turn.
+            # The last rescan then describes only part of the change, or none of it.
+            start = writer["started"]
+            changes = view["changes"]
+            if start == checkpoint:
+                changes = []
+            elif start and (not view["saved"] or view["parent"] != start):
+                changes = self.service.call("compare", left=start, right=checkpoint)["changes"]
+            result.update(
+                changed=[item["path"] for item in changes[:8]],
+                changedCount=len(changes),
+                interrupted=report["interrupted"],
+            )
+        # A long inspection must not let a replacement take over the verified path.
+        need(identity(os.lstat(folder)) == identity(original), "the working copy changed")
+        if writer["receipt"] != checkpoint:
+            self.update(writer["thread_id"], receipt=checkpoint)
+        return result
 
     def fork(self, writer):
         # etrad returns the first receipt for a repeated request and never replaces a folder.
@@ -348,15 +421,30 @@ class Writers:
         return writer
 
     def start(self, thread, parent):
-        base = self.project["checkpoint"]
+        base = origin = self.project["checkpoint"]
         if parent:
             source = self.get(parent)
             need(source and source["ready"] and not source["lost"], "the parent has no saved work")
-            base = self.save(source)
-        return self.add(thread, parent, base)
+            base = self.save(source)["checkpoint"]
+            origin = source["origin"]
+        return self.add(thread, parent, base, origin)
 
-    def prepare(self, thread, parent, interrupted, terminal, resume):
-        writer = self.get(thread) or self.start(thread, parent)
+    def prepare(self, thread, parent, interrupted, terminal, resume, query):
+        overview = self.service.call("overview")
+        need(overview["paused"] is False, "the owner paused work on this project")
+        writer = self.get(thread)
+        source = writer or (self.get(parent) if parent else None)
+        if source and source["ready"]:
+            fork = self.request_id(source, "fork")
+            need(
+                any(
+                    row["request_id"] == fork and row["parent"] == source["base"]
+                    for row in overview["drafts"]
+                ),
+                "the writer base does not match the saved fork",
+            )
+        if not writer:
+            writer = self.start(thread, parent)
         # A running provider can still use the folder. Only its own next call can replace it.
         fixed = terminal and writer["open"]
         need(
@@ -370,23 +458,25 @@ class Writers:
         if not writer["ready"]:
             writer = self.fork(writer)
         try:
-            checkpoint = self.save(writer, interrupted, terminal=terminal)
+            result = self.save(writer, interrupted, terminal=terminal, query=query)
         except Lost:
             if fixed:
                 raise
             writer = self.restore(writer)
-            checkpoint = self.save(writer, interrupted, terminal=terminal)
+            result = self.save(writer, interrupted, terminal=terminal, query=query)
         if not terminal:
             # Resume settles the previous turn. The next ordinary prepare starts one.
-            self.update(thread, open=0 if resume else 1)
-        return self.folder(writer), checkpoint
+            self.update(
+                thread, open=0 if resume else 1, started=None if resume else result["checkpoint"]
+            )
+        return result
 
     def capture(self, thread, interrupted):
         writer = self.get(thread)
         need(writer and writer["ready"] and not writer["lost"], "prepare this conversation first")
-        checkpoint = self.save(writer, interrupted, ended=True)
+        result = self.save(writer, interrupted, ended=True)
         self.update(thread, open=0)
-        return self.folder(writer), checkpoint
+        return result
 
 
 def is_file(path):
@@ -430,6 +520,7 @@ def read_request():
         "interrupted",
         "terminal",
         "resume",
+        "query",
     }
     need(request.keys() <= known, "unknown field in the request")
     need(request.get("op") in ("prepare", "capture"), "unknown operation")
@@ -446,15 +537,44 @@ def read_request():
         request["op"] == "prepare" or not {"terminal", "resume"}.intersection(flags),
         "terminal and resume apply only to prepare",
     )
+    if "query" in request:
+        need(
+            request["op"] == "prepare"
+            and "terminal" not in flags
+            and isinstance(request["query"], str),
+            "query must be text for a provider prepare",
+        )
+        request["query"] = request["query"][:500].strip()
     need(request.get("parent_thread_id") != request["thread_id"], "a thread cannot be its parent")
     return request
 
 
 def serve():
     request = read_request()
+    db = None
+    try:
+        db = open_registry(registry_path())
+        return dispatch(db, request)
+    except Exception:
+        if request["op"] == "capture":
+            # The disk with the workspace or store may already be offline.
+            if db is not None:
+                with suppress(sqlite3.Error, ValueError):
+                    row = db.execute(
+                        "SELECT receipt FROM writer WHERE project_id=? AND thread_id=?",
+                        [request["project_id"], request["thread_id"]],
+                    ).fetchone()
+                    if row and row["receipt"]:
+                        note(f"Last verified checkpoint: {uuid.UUID(row['receipt'])}.")
+            note(
+                "Save not confirmed. Keep the files, fix the problem and resume this conversation."
+            )
+        raise
+
+
+def dispatch(db, request):
     thread, parent = request["thread_id"], request.get("parent_thread_id")
     interrupted = request.get("interrupted", False)
-    db = open_registry(registry_path())
     need_bindings(db)
     project = find_project(db, request["project_id"])
     if project is None:
@@ -476,16 +596,18 @@ def serve():
             "the parent of this conversation changed",
         )
         if request["op"] == "prepare":
-            cwd, checkpoint = writers.prepare(
+            terminal = request.get("terminal", False)
+            result = writers.prepare(
                 thread,
                 parent,
                 interrupted,
-                request.get("terminal", False),
+                terminal,
                 request.get("resume", False),
+                None if terminal else request.get("query", ""),
             )
         else:
-            cwd, checkpoint = writers.capture(thread, interrupted)
-    return {"managed": True, "cwd": cwd, "checkpoint": checkpoint}
+            result = writers.capture(thread, interrupted)
+    return {"managed": True, **result}
 
 
 # Owner setup
@@ -532,7 +654,7 @@ def bind(argv):
     # Check both paths against every original that this store adopted, before any write.
     for path in (registry, root):
         need(service.call("native.check_path", path=str(path))["allowed"] is True, "unsafe path")
-    found = service.verify(args.checkpoint)
+    found = service.verify(args.checkpoint, query="")
     with owner_change(registry) as db:
         values = change_binding(db, args, store, root, etrad, found["project"])
     return {"bound": True, "registry": str(registry), **values}
@@ -579,11 +701,15 @@ def main():
     argv = sys.argv[1:]
     need(not argv or argv[0] == "bind", "usage: etra-t3 bind --help, or one request on stdin")
     result = bind(argv[1:]) if argv else serve()
-    print(json.dumps(result), flush=True)
+    print(json.dumps(result, ensure_ascii=False), flush=True)
 
 
 if __name__ == "__main__":
     try:
         main()
-    except (Refused, Lost, OSError, sqlite3.Error, ValueError, KeyError) as error:
+    except (Refused, Lost) as error:
         sys.exit(f"etra-t3: {error}")
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
+        if sys.argv[1:]:
+            sys.exit(f"etra-t3: {error}")
+        sys.exit("etra-t3: Check the owner registry, workspace access and etrad version.")
