@@ -557,6 +557,233 @@ fn stock(store: &Store) -> Value {
     store.read(json!({"op":"library.stock.status"}))["lots"][0].clone()
 }
 
+fn run_bill(project: &Store, checkpoint: &str, stock: &Store) -> Output {
+    etrad(
+        &project.dir,
+        &[
+            "open",
+            &project.name,
+            "bill",
+            checkpoint,
+            "--stock",
+            &stock.name,
+        ],
+        "",
+    )
+}
+
+fn bill(project: &Store, checkpoint: &str, stock: &Store) -> Value {
+    let out = run_bill(project, checkpoint, stock);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).unwrap()
+}
+
+const WORKSHOP: &[u8] = include_bytes!("../examples/engineering/workshop/etra.json");
+
+#[test]
+fn current_bill_reprices_the_exact_workshop_checkpoint_without_changing_either_store() {
+    let world = World::new();
+    let (a, b, me) = (world.store("a"), world.store("b"), world.store("personal"));
+    let checkpoint = a.capture("workshop", &[("etra.json", WORKSHOP)]);
+    a.capture("other", &[("note", b"no bill here")]);
+    let original = || a.read(json!({"op":"engineering", "checkpoint":checkpoint}));
+    let saved = original();
+    assert_eq!(saved["bill"]["lines"]["stud"]["buy"], 8);
+
+    me.write(json!({"op":"library.stock.open"}));
+    let counted = now() - 10;
+    let lot = me.write(
+        json!({"op":"library.stock.observe", "item":"stud", "location":"bin-4",
+        "unit":"each", "usable":6, "observed_at":counted}),
+    )["lot"]
+        .clone();
+    let held = me.read(reserve(&b, &lot, 5));
+    me.refuse(reserve(&a, &lot, 2), "insufficient_stock");
+    me.write(
+        json!({"op":"library.stock.settle", "action":held["receipt"]["action"],
+        "expected":"held", "outcome":"consumed", "consumed_at":now(),
+        "used":[{"lot":lot, "quantity":3}]}),
+    );
+    let status = || me.read(json!({"op":"library.stock.status"}));
+    let before = status();
+    assert_eq!(before["lots"][0]["available"], 3);
+    assert_eq!(original()["bill"]["lines"]["stud"]["buy"], 8);
+
+    let start = now();
+    let report = bill(&a, &checkpoint, &me);
+    assert_eq!(report["project"], a.id);
+    assert_eq!(report["checkpoint"], checkpoint);
+    assert_eq!(report["manifest"], saved["manifest"]);
+    assert_eq!(report["snapshot"], saved["bill"]);
+    let current = &report["current"];
+    assert_eq!(current["planning_only"], true);
+    assert_eq!(current["orders_checked"], false);
+    assert_eq!(current["authority"], me.id);
+    assert_eq!(current["generation"], 1);
+    assert!((start..=now()).contains(&current["as_of"].as_u64().unwrap()));
+    assert_eq!(
+        current["lots"][lot.as_str().unwrap()]["observed_at"],
+        counted
+    );
+    let line = &current["lines"]["stud"];
+    assert_eq!(line["fitted"], 12);
+    assert_eq!(line["free"], 3);
+    assert_eq!(line["held_for_jobs"], 0);
+    assert_eq!(line["missing"], 9);
+    assert_eq!(line["packs"], 3);
+    assert_eq!(line["buy"], 12);
+    assert_eq!(line["cost"], "4.15");
+    assert_eq!(current["subtotal"]["EUR"], "4.15");
+    assert_eq!(current["unpriced"], json!(["pad"]));
+    assert_eq!(current["excluded"], saved["bill"]["excluded"]);
+    assert_eq!(current["incomplete"], true);
+    assert_eq!(current["lines"]["pad"]["stock_issue"], "no_matching_lot");
+    assert_eq!(status(), before);
+    assert_eq!(original(), saved);
+
+    me.read(reserve(&b, &lot, 2));
+    assert_eq!(
+        bill(&a, &checkpoint, &me)["current"]["lines"]["stud"]["free"],
+        1
+    );
+    me.refuse(reserve(&a, &lot, 3), "insufficient_stock");
+}
+
+#[test]
+fn current_bill_requires_matching_stock_and_a_reconciled_count() {
+    let world = World::new();
+    let (a, me) = (world.store("a"), world.store("personal"));
+    let checkpoint = a.capture("workshop", &[("etra.json", WORKSHOP)]);
+    let rejected = |store: &Store, reason: &str| {
+        let out = run_bill(&a, &checkpoint, store);
+        assert!(!out.status.success() && out.stdout.is_empty());
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(reason),
+            "{out:?}"
+        );
+    };
+    let unknown = |store: &Store, reason: &str| {
+        let report = bill(&a, &checkpoint, store);
+        let line = &report["current"]["lines"]["stud"];
+        assert_eq!(line["stock_issue"], reason);
+        assert!(line["missing"].is_null() && line["buy"].is_null());
+        assert!(report["current"]["subtotal"]["EUR"].is_null());
+        assert_eq!(report["snapshot"]["lines"]["stud"]["buy"], 8);
+    };
+    rejected(&me, "stock_authority_required");
+    me.write(json!({"op":"library.stock.open"}));
+    let count = |item: &str, location: &str, unit: &str| {
+        me.write(
+            json!({"op":"library.stock.observe", "item":item, "location":location,
+            "unit":unit, "usable":12, "observed_at":now()}),
+        )["lot"]
+            .clone()
+    };
+    count("stud", "elsewhere", "each");
+    count("bolt", "bin-4", "each");
+    unknown(&me, "no_matching_lot");
+    let copy = me.copy("copy", false);
+    count("stud", "bin-4", "pack");
+    unknown(&me, "unit_mismatch");
+    rejected(&copy, "stock_uncertain");
+    recover(&copy);
+    rejected(&copy, "reconciliation_required");
+    copy.write(reconcile(json!({})));
+    let lot = copy.write(
+        json!({"op":"library.stock.observe", "item":"stud", "location":"bin-4",
+        "unit":"each", "usable":12, "observed_at":now()}),
+    )["lot"]
+        .clone();
+    let hold = copy.read(reserve(&a, &lot, 4));
+    unknown(&copy, "unassigned_hold");
+    let restored = copy.copy("restored", false);
+    recover(&restored);
+    restored.write(reconcile(json!({a.id.clone():[hold["receipt"]]})));
+    unknown(&restored, "count_required");
+    restored.write(json!({"op":"library.stock.observe","lot":lot,"usable":2,"observed_at":now()}));
+    unknown(&restored, "shortage");
+}
+
+#[test]
+fn current_bill_keeps_mixed_tax_scopes_separate_before_and_after_a_zero_count() {
+    let world = World::new();
+    let (a, me) = (world.store("a"), world.store("personal"));
+    let mut plan: Value = serde_json::from_slice(WORKSHOP).unwrap();
+    plan["items"]["pad"]["offer"] = json!({
+        "date":"2026-12-01", "pack":1, "price":"2.00", "currency":"EUR", "tax":"excluded"
+    });
+    let checkpoint = a.capture("workshop", &[("etra.json", plan.to_string().as_bytes())]);
+    me.write(json!({"op":"library.stock.open"}));
+    let count = |item: &str, location: &str, usable: u64| {
+        me.write(
+            json!({"op":"library.stock.observe", "item":item, "location":location,
+            "unit":"each", "usable":usable, "observed_at":now()}),
+        );
+    };
+    count("stud", "bin-4", 3);
+    let current = || bill(&a, &checkpoint, &me)["current"].clone();
+    let unknown = current();
+    assert!(unknown["subtotal"]["EUR"].is_null(), "{unknown}");
+    assert_eq!(
+        unknown["subtotal_by_tax"]["EUR"],
+        json!({"included":"4.15"})
+    );
+    count("pad", "bin-2", 0);
+    let zero = current();
+    assert!(zero["subtotal"]["EUR"].is_null());
+    assert_eq!(
+        zero["subtotal_by_tax"]["EUR"],
+        json!({"included":"4.15","excluded":"4"})
+    );
+}
+
+#[test]
+fn current_bill_credits_only_this_projects_explicit_job_holds_up_to_demand() {
+    let world = World::new();
+    let (a, b, me) = (world.store("a"), world.store("b"), world.store("personal"));
+    let checkpoint = a.capture("workshop", &[("etra.json", WORKSHOP)]);
+    me.write(json!({"op":"library.stock.open"}));
+    let lot = me.write(
+        json!({"op":"library.stock.observe", "item":"stud", "location":"bin-4",
+        "unit":"each", "usable":12, "observed_at":now()}),
+    )["lot"]
+        .clone();
+    let hold = |holder: &Store, quantity: u64, job: &str| {
+        let mut request = reserve(holder, &lot, quantity);
+        request["purpose"] = json!(format!("etra:job:{job}"));
+        me.read(request)["receipt"].clone()
+    };
+    hold(&b, 3, "job-B");
+    let receipt = hold(&a, 6, "job-A");
+    a.write(json!({"op":"library.stock.retain", "receipt":receipt}));
+    let line = || bill(&a, &checkpoint, &me)["current"]["lines"]["stud"].clone();
+    let stud = line();
+    assert_eq!(stud["free"], 3);
+    assert_eq!(stud["held_for_jobs"], 4);
+    assert_eq!(stud["missing"], 5);
+    assert_eq!(stud["buy"], 8);
+    let settle = |expected: &str, outcome: &str| {
+        me.write(
+            json!({"op":"library.stock.settle", "action":receipt["action"],
+            "expected":expected,"outcome":outcome}),
+        );
+    };
+    settle("held", "uncertain");
+    let uncertain = line();
+    assert_eq!(uncertain["held_for_jobs"], 0);
+    assert_eq!(uncertain["stock_issue"], "uncertain_hold");
+    assert!(uncertain["buy"].is_null());
+    settle("uncertain", "released");
+    let released = line();
+    assert_eq!(released["held_for_jobs"], 0);
+    assert_eq!(released["free"], 9);
+    assert_eq!(released["buy"], 4);
+}
+
 #[test]
 fn shared_stock_is_promised_once_and_a_lost_reply_keeps_its_hold() {
     let world = World::new();

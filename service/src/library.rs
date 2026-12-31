@@ -214,15 +214,7 @@ impl Project {
                 params![VERSION, location],
             )?;
         }
-        let version: i64 = tx.query_row("SELECT version FROM library_meta", [], |r| r.get(0))?;
-        ensure!(version == VERSION, "unsupported library schema");
-        let mut library = Library {
-            project: self,
-            tx: &tx,
-            now: now()?,
-            reason: "",
-            request_id: "",
-        };
+        let mut library = Library::new(self, &tx)?;
         if op.is_read() {
             ensure!(
                 reason.is_none() && (lookup || request_id.is_none()),
@@ -288,7 +280,19 @@ impl Project {
     }
 }
 
-impl Library<'_> {
+impl<'a> Library<'a> {
+    fn new(project: &'a Project, tx: &'a Transaction<'a>) -> Result<Self> {
+        let version: i64 = tx.query_row("SELECT version FROM library_meta", [], |r| r.get(0))?;
+        ensure!(version == VERSION, "unsupported library schema");
+        Ok(Self {
+            project,
+            tx,
+            now: now()?,
+            reason: "",
+            request_id: "",
+        })
+    }
+
     fn run(&self, op: Op) -> Result<Value> {
         match op {
             Op::Status {} => self.status(),

@@ -29,6 +29,12 @@ enum Operation {
     List,
     /// Inspect the file manifest of an exact checkpoint.
     Show { checkpoint: String },
+    /// Compare a saved bill with availability in the owner's stock store.
+    Bill {
+        checkpoint: String,
+        #[arg(long)]
+        stock: PathBuf,
+    },
     /// Save a complete scratch tree. Supply --expected to continue a proposal.
     Capture {
         proposal: String,
@@ -170,6 +176,9 @@ fn execute() -> Result<Value> {
             let result = match operation {
                 Operation::List => project.list()?,
                 Operation::Show { checkpoint } => project.show(&checkpoint)?,
+                Operation::Bill { checkpoint, stock } => {
+                    project.current_bill(&checkpoint, &Project::open(&stock)?)?
+                }
                 Operation::Capture {
                     proposal,
                     tree,

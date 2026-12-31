@@ -11,6 +11,7 @@ mod checks;
 mod evidence;
 mod library;
 mod math;
+pub(crate) use bill::bills;
 use checks::{Check, Quantity};
 pub(crate) use evidence::timestamp;
 
@@ -348,7 +349,7 @@ impl Document {
     }
 }
 
-fn analyze(snapshot: &Value) -> Result<(Analysis, Value)> {
+fn analyze(snapshot: &Value) -> Result<(Analysis, Value, Document)> {
     let raw = &snapshot["document"];
     ensure!(
         raw["schema"] == "etra.engineering/1",
@@ -401,12 +402,12 @@ fn analyze(snapshot: &Value) -> Result<(Analysis, Value)> {
         "occurrences":placements, "checks":results, "findings":a.findings,
         "uncovered":a.uncovered, "dependencies":a.consumers,
     });
-    Ok((a, report))
+    Ok((a, report, d))
 }
 
 /// Evaluate only the supplied checkpoint(s). See service/docs/engineering.md.
 pub fn evaluate(input: &Value) -> Result<Value> {
-    let (a, mut report) = analyze(input)?;
+    let (a, mut report, _) = analyze(input)?;
     let (impact, truncated) = match input.get("previous").filter(|p| !p.is_null()) {
         Some(prior) => a.impact(&analyze(prior).context("invalid previous selection")?.0),
         None => (vec![], false),

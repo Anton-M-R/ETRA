@@ -19,7 +19,7 @@ Keep the project store, each source and each working copy in separate directorie
 | Backup, restore, exchange and merge | [Recovery](docs/recovery.md) |
 | Delegation to agents | [Agent coordination](../agents/README.md) |
 
-All rows except the first use `etrad api STORE`. It takes one JSON object on stdin and prints one JSON object. Access to this command is owner access.
+Use `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` for the [current bill](docs/library.md#current-bill). Other operations below the first row use `etrad api STORE`. It takes one JSON object on stdin and prints one JSON object. Both commands require owner access.
 
 ## Try a handoff
 

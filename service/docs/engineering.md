@@ -246,5 +246,6 @@ The optional fee applies once per purchased line. Read `subtotal_by_tax[currency
 The report gives `subtotal[currency]` only when all lines in that currency use the same tax scope.
 Mixed scopes leave that subtotal unresolved.
 It does not convert currencies, compute tax, choose substitutes or confirm current inventory.
-The bill is a planning estimate. Use the [stock authority](library.md#shared-stock) for current balances and reservations.
-The draft does not synchronize its stock observations or receipts with that authority.
+The bill is a planning estimate from the checkpoint. Run
+`etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` to compare it with
+the [current bill](library.md#current-bill). This leaves the saved observations and receipts unchanged.

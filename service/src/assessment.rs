@@ -8,6 +8,19 @@ const MODEL: &str = "etra.json";
 const MAX_MODEL_SIZE: u64 = 2 * 1024 * 1024;
 
 impl Project {
+    /// Compare a retained bill with a separate stock authority chosen by the owner.
+    pub fn current_bill(&self, checkpoint: &str, stock: &Project) -> Result<Value> {
+        let selection = self.show(checkpoint)?;
+        let input = self
+            .engineering_input(&selection)?
+            .context("missing etra.json")?;
+        let mut report = stock.reconcile_bill(self.id(), &input)?;
+        report["project"] = json!(self.id());
+        report["checkpoint"] = selection["checkpoint"].clone();
+        report["manifest"] = selection["manifest"].clone();
+        Ok(report)
+    }
+
     pub(crate) fn assess_checkpoint(&self, request: &Value) -> Result<Value> {
         fields(request, &["checkpoint", "previous"])?;
         let current = self.show(text(request, "checkpoint")?)?;

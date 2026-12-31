@@ -1,7 +1,8 @@
 # Project libraries and shared stock
 
-Send one JSON object to `etrad api STORE` on stdin. The Rust entry point is
-`Project::library_api(&mut self, request: &serde_json::Value)`. The API adds
+For the [current bill](#current-bill), select the project and stock stores on the
+command line. For library requests, send one JSON object to `etrad api STORE` on
+stdin. The Rust entry point is `Project::api`. The API adds
 `protocol` and `project` to each flat response. This is an owner channel. It
 gives a worker no rights. A request opens and locks only STORE. Projects
 exchange packages by value, so no request reads another project's path.
@@ -161,8 +162,9 @@ not subtract it again. Equal times count as later consumption, which can only
 understate the stock. A count below the commitments shows a `shortage` and blocks new
 promises on that lot.
 
-Take shortfalls and pack quantities from the engineering bill. Choose the lots
-yourself. No operation matches a bill to stock, buys anything or places an order.
+Use the [current bill](#current-bill) to check a plan against these balances.
+Reservations still require a separate request. It checks availability again.
+No operation buys anything or places an order.
 
 A copied or restored authority reports `certain: false` and refuses stock writes. This
 includes a copy from before `library.stock.open`. Take it over in this order.
@@ -185,6 +187,61 @@ If a receipt surfaces later, use `library.stock.reinstate`. Its hold can expose 
 `shortage`. One item at one location is one lot. If a recount gave it a new ID, the hold
 moves to that lot. A different unit returns `lot_conflict`. If the receipts come from a newer
 recovery than this copy, reconciliation raises `generation` and you must count again.
+
+## Current bill
+
+Run this owner command with an exact checkpoint and the personal stock store.
+It reads both stores under lock. It takes no path from the checkpoint. If the
+stock store is busy, retry the command. The Rust entry point is
+`project.current_bill(checkpoint, &stock)` with both projects already open.
+
+```sh
+etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE
+```
+
+The result names the project, checkpoint and manifest. `snapshot` is the
+[engineering bill](engineering.md#joint-bill) with the checkpoint's counts and
+holds. `current` keeps the same demand and dated offers. It uses only the stock
+authority for availability. Neither view changes a record or reserves stock.
+
+Check `current.authority`, `generation` and `as_of` (Unix seconds). For each
+relevant lot, `current.lots[lot]` shows the count time `observed_at`, usable
+quantity after consumption, commitments, available quantity and this project's
+open holds. The count can be older than the calculation. A copied or
+unreconciled authority needs [stock recovery](#shared-stock) first.
+
+Use the same item ID, location and unit in both stores. Give each variant and
+substitution class its own ID across projects. The authority cannot distinguish
+two parts that use the same ID, location and unit.
+
+For the [workshop example](../examples/engineering/workshop/etra.json), use
+`stud`, `bin-4` and `each`. The saved plan needs 12 and counts six, so
+`snapshot.lines.stud.buy` is eight. With three available and no holds for these
+jobs, `current.lines.stud.missing` is nine. Three packs of four give `buy` of
+12 and a cost of EUR 4.15. The pad has no price, so the subtotal is partial.
+
+To reserve for a job, set `holder` to the project UUID and `purpose` to
+`etra:job:` followed by the exact root occurrence ID. For example, submit
+this request to `etrad api STOCK_STORE` only when you intend to reserve.
+
+```json
+{
+  "op": "library.stock.reserve", "request_id": "jig-1", "reason": "Set aside studs for the jig.",
+  "holder": "<project UUID>", "purpose": "etra:job:job-A",
+  "lines": [{"lot": "<lot UUID>", "quantity": 3}]
+}
+```
+
+`free` excludes every open hold. `held_for_jobs` credits only confirmed holds
+for matching jobs in this project, up to each job's demand. A saved reservation
+or a retained receipt adds no credit. If the stock is unresolved, the line
+gives `stock_issue` and omits `missing`, `buy` and the purchase cost. The bill
+is incomplete. Check the item, location and unit, record a count or resolve a
+shortage. For `unassigned_hold` or `uncertain_hold`, review the lot's
+`project_holds` before settling the action.
+
+`planning_only` is true and `orders_checked` is false. Even a counted zero can
+coexist with a paid order. Check orders and receipts before deciding to buy.
 
 ## Limits
 

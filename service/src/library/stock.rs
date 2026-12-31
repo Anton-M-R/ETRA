@@ -116,6 +116,35 @@ fn lines(amounts: &[Amount]) -> Result<()> {
     Ok(())
 }
 
+impl Project {
+    pub(crate) fn reconcile_bill(&self, holder: &str, input: &Value) -> Result<Value> {
+        let tx = self.db.unchecked_transaction()?;
+        ensure!(
+            tx.table_exists(None, "library_meta")?,
+            "stock_authority_required"
+        );
+        let library = Library::new(self, &tx)?;
+        let authority = library.reconciled()?;
+        let mut result = crate::engineering::bills(input, |item, location| {
+            let Some(id) = library.lot_id(item, location)? else {
+                return Ok(None);
+            };
+            let mut balance = library.lot(&id, Some(&authority))?;
+            balance["project_holds"] = Value::Array(library.values(
+                "SELECT json_object('action', action, 'status', status, 'purpose', purpose,
+                        'quantity', quantity) FROM library_hold JOIN library_action USING (action)
+                 WHERE lot=? AND holder=? AND status IN ('held', 'uncertain') ORDER BY action",
+                [&id, holder],
+            )?);
+            Ok(Some(balance))
+        })?;
+        result["current"]["authority"] = json!(self.id());
+        result["current"]["generation"] = json!(authority.generation);
+        result["current"]["as_of"] = json!(library.now);
+        Ok(result)
+    }
+}
+
 impl Library<'_> {
     fn authority(&self) -> Result<Option<Authority>> {
         let here = self.location()?;
@@ -187,11 +216,7 @@ impl Library<'_> {
                 nonempty(&location, "location")?;
                 nonempty(&unit, "unit")?;
                 // Two lots for the same shelf would let one part be promised twice.
-                let same: Option<String> = self.one(
-                    "SELECT lot FROM library_lot WHERE item=? AND location=?",
-                    [&item, &location],
-                )?;
-                if let Some(same) = same {
+                if let Some(same) = self.lot_id(&item, &location)? {
                     bail!("lot_exists: {same}");
                 }
                 let lot = Uuid::new_v4().to_string();
@@ -222,6 +247,13 @@ impl Library<'_> {
             ],
         )?;
         self.lot(&lot, Some(&authority))
+    }
+
+    fn lot_id(&self, item: &str, location: &str) -> Result<Option<String>> {
+        self.one(
+            "SELECT lot FROM library_lot WHERE item=? AND location=?",
+            [item, location],
+        )
     }
 
     fn line(&self, lot: &str) -> Result<Line> {
@@ -298,12 +330,17 @@ impl Library<'_> {
         )
     }
 
-    pub fn stock_reserve(&self, r: &Reserve) -> Result<Value> {
+    fn reconciled(&self) -> Result<Authority> {
         let authority = self.current()?;
         ensure!(
             authority.reconciled,
             "reconciliation_required: supply the receipts of every holder first"
         );
+        Ok(authority)
+    }
+
+    pub fn stock_reserve(&self, r: &Reserve) -> Result<Value> {
+        let authority = self.reconciled()?;
         uuid(&r.holder)?;
         nonempty(&r.purpose, "purpose")?;
         lines(&r.lines)?;
@@ -582,11 +619,7 @@ impl Library<'_> {
 
     /// The item at a location is one lot, also if a recount gave it a new ID.
     fn matching_lot(&self, line: &Line) -> Result<String> {
-        let here: Option<String> = self.one(
-            "SELECT lot FROM library_lot WHERE item=? AND location=?",
-            [&line.item, &line.location],
-        )?;
-        if let Some(lot) = here {
+        if let Some(lot) = self.lot_id(&line.item, &line.location)? {
             ensure!(
                 self.line(&lot)?.unit == line.unit,
                 "lot_conflict: {lot} uses another unit"

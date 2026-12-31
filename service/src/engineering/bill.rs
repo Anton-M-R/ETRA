@@ -67,6 +67,7 @@ struct Demand {
     jobs: Table<u64>,
     free: u64,
     reserved: Table<u64>,
+    stock_issue: Option<&'static str>,
 }
 
 fn increase(n: &mut u64, by: u64) -> Result<()> {
@@ -74,7 +75,13 @@ fn increase(n: &mut u64, by: u64) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
+struct Plan {
+    demand: Table<Demand>,
+    excluded: Vec<Value>,
+    incomplete: bool,
+}
+
+fn collect(d: &Document, a: &mut Analysis) -> Result<Plan> {
     let mut demand = Table::<Demand>::new();
     let mut excluded = vec![];
     let mut incomplete = false;
@@ -107,6 +114,15 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
         }
     }
 
+    Ok(Plan {
+        demand,
+        excluded,
+        incomplete,
+    })
+}
+
+pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
+    let mut plan = collect(d, a)?;
     // One ledger per lot. Cap credit at the reserved job's own demand.
     // A hold by another job is unavailable even if its receipt is old.
     let mut holds = Table::<Table<u64>>::new();
@@ -126,7 +142,7 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
                 "unmatched reservation",
                 &format!("missing lot {}", r.lot),
             );
-            incomplete = true;
+            plan.incomplete = true;
             continue;
         }
         increase(
@@ -157,7 +173,7 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
             json!({"observation":lot,"commitments":jobs,"shortage":shortage,"matches":matches}),
         );
         if shortage > 0 {
-            incomplete = true;
+            plan.incomplete = true;
             a.finding(
                 "error",
                 id,
@@ -174,7 +190,7 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
                 "stock excluded",
                 "missing item, observation date or matching location",
             );
-        } else if let Some(line) = demand.get_mut(&lot.item) {
+        } else if let Some(line) = plan.demand.get_mut(&lot.item) {
             increase(&mut line.free, lot.usable - held)?;
             for (job, n) in jobs {
                 increase(line.reserved.entry(job).or_default(), n)?;
@@ -182,8 +198,81 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
         }
     }
 
+    let mut bill = price(d, a, plan)?;
+    bill["lots"] = json!(lots);
+    bill["reservations"] = json!(d.reservations);
+    bill["stock_confirmed"] = json!(false);
+    Ok(bill)
+}
+
+// The authority's available quantity already excludes every hold. Only add
+// credit for this project's confirmed jobs, capped in price() as for a snapshot.
+fn apply_balance(line: &mut Demand, item: &Item, lot: &Value) -> Result<()> {
+    if lot["unit"] != item.unit {
+        line.stock_issue = Some("unit_mismatch");
+    } else if lot["count_required"] != false {
+        line.stock_issue = Some("count_required");
+    } else if lot["shortage"] != 0 {
+        line.stock_issue = Some("shortage");
+    } else {
+        line.free = lot["available"]
+            .as_u64()
+            .context("missing available count")?;
+        for hold in lot["project_holds"].as_array().context("missing holds")? {
+            if hold["status"] != "held" {
+                line.stock_issue = Some("uncertain_hold");
+                continue;
+            }
+            let job = hold["purpose"]
+                .as_str()
+                .and_then(|s| s.strip_prefix("etra:job:"));
+            if let Some(job) = job.filter(|s| !s.trim().is_empty()) {
+                increase(
+                    line.reserved.entry(job.to_owned()).or_default(),
+                    hold["quantity"].as_u64().context("missing held quantity")?,
+                )?;
+            } else {
+                line.stock_issue.get_or_insert("unassigned_hold");
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(crate) fn bills(
+    input: &Value,
+    mut lookup: impl FnMut(&str, &str) -> Result<Option<Value>>,
+) -> Result<Value> {
+    let (mut a, mut report, d) = analyze(input)?;
+    let mut plan = collect(&d, &mut a)?;
+    let mut lots = Table::new();
+    for (id, line) in &mut plan.demand {
+        let Some(item) = d.items.get(id) else {
+            line.stock_issue = Some("missing_item");
+            continue;
+        };
+        let Some(lot) = lookup(id, &item.location)? else {
+            line.stock_issue = Some("no_matching_lot");
+            continue;
+        };
+        apply_balance(line, item, &lot)?;
+        lots.insert(lot["lot"].as_str().context("missing lot")?.to_owned(), lot);
+    }
+    let mut current = price(&d, &mut a, plan)?;
+    current["lots"] = json!(lots);
+    current["planning_only"] = json!(true);
+    current["orders_checked"] = json!(false);
+    Ok(json!({"snapshot":report["bill"].take(), "current":current}))
+}
+
+fn price(d: &Document, a: &mut Analysis, plan: Plan) -> Result<Value> {
+    let Plan {
+        demand,
+        excluded,
+        mut incomplete,
+    } = plan;
     let money = Unit::parse("1")?;
-    let mut totals = Table::<Table<i128>>::new();
+    let mut totals = Table::<Table<Option<i128>>>::new();
     let mut lines = Table::new();
     let mut unpriced = vec![];
     for (id, line) in demand {
@@ -199,7 +288,14 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
         }
         let missing = (fitted - held).saturating_sub(line.free);
         let item = d.items.get(&id);
-        let mut row = json!({"item":item,"paths":line.paths,"fitted":fitted,"free":line.free,"held_for_jobs":held,"missing":missing});
+        let mut row = json!({"item":item,"paths":line.paths,"fitted":fitted,"held_for_jobs":held});
+        if let Some(issue) = line.stock_issue {
+            incomplete = true;
+            row["stock_issue"] = json!(issue);
+        } else {
+            row["free"] = json!(line.free);
+            row["missing"] = json!(missing);
+        }
         if let Some(item) = item {
             ensure!(
                 !item.unit.trim().is_empty() && !item.location.trim().is_empty(),
@@ -207,6 +303,16 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
             );
         }
         if let Some(offer) = item.and_then(|i| i.offer.as_ref()) {
+            // Count each tax scope even when stock leaves the amount unknown.
+            let scope = totals
+                .entry(offer.currency.clone())
+                .or_default()
+                .entry(offer.tax.clone())
+                .or_default();
+            if line.stock_issue.is_some() {
+                lines.insert(id, row);
+                continue;
+            }
             ensure!(
                 offer.pack > 0
                     && !offer.date.trim().is_empty()
@@ -221,11 +327,7 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
             let packs = missing.div_ceil(offer.pack);
             let buy = packs.checked_mul(offer.pack).context("purchase overflow")?;
             let cost = price * i128::from(packs) + if packs == 0 { 0 } else { fee };
-            let subtotal = totals
-                .entry(offer.currency.clone())
-                .or_default()
-                .entry(offer.tax.clone())
-                .or_default();
+            let subtotal = scope.get_or_insert(0);
             *subtotal = subtotal.checked_add(cost).context("cost overflow")?;
             row["packs"] = json!(packs);
             row["buy"] = json!(buy);
@@ -248,11 +350,15 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
     let mut subtotal = Table::new();
     let mut subtotal_by_tax = Table::new();
     for (currency, amounts) in totals {
+        let mixed = amounts.len() > 1;
         let scopes: Table<_> = amounts
             .into_iter()
-            .map(|(tax, cost)| (tax, money.display(cost)))
+            .filter_map(|(tax, cost)| Some((tax, money.display(cost?))))
             .collect();
-        if scopes.len() == 1 {
+        if scopes.is_empty() {
+            continue;
+        }
+        if !mixed {
             subtotal.insert(currency.clone(), scopes.values().next().unwrap().clone());
         } else {
             incomplete = true;
@@ -266,7 +372,7 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
         subtotal_by_tax.insert(currency, scopes);
     }
     Ok(
-        json!({"lines":lines,"lots":lots,"reservations":d.reservations,"excluded":excluded,"unpriced":unpriced,
-        "subtotal":subtotal,"subtotal_by_tax":subtotal_by_tax,"incomplete":incomplete||!unpriced.is_empty(),"stock_confirmed":false}),
+        json!({"lines":lines,"excluded":excluded,"unpriced":unpriced,
+        "subtotal":subtotal,"subtotal_by_tax":subtotal_by_tax,"incomplete":incomplete||!unpriced.is_empty()}),
     )
 }
