@@ -220,6 +220,9 @@ class McpTests(Case):
     def test_handshake_versions_and_malformed_input(self):
         ready = self.mcp.ask("initialize", protocolVersion="2025-06-18", capabilities={})
         self.assertEqual(ready["result"]["protocolVersion"], "2025-06-18")
+        version = subprocess.check_output([ETRAD, "--version"], text=True).split()[1]
+        server = {"name": "etra-worker", "version": version}
+        self.assertEqual(ready["result"]["serverInfo"], server)
         self.mcp.process.stdin.write('{"jsonrpc":"2.0","method":"notifications/initialized"}\n')
         self.assertEqual(self.mcp.ask("ping")["result"], {})
         future = self.mcp.ask("initialize", protocolVersion="1900-01-01", capabilities={})
@@ -230,6 +233,7 @@ class McpTests(Case):
         }
         found = self.mcp.ask("server/discover", _meta=meta)["result"]
         self.assertIn("2026-07-28", found["supportedVersions"])
+        self.assertEqual(found["_meta"]["io.modelcontextprotocol/serverInfo"], server)
         self.assertEqual(self.mcp.ask("tools/list", _meta=meta)["result"]["resultType"], "complete")
         meta["io.modelcontextprotocol/protocolVersion"] = "1900-01-01"
         self.assertEqual(self.mcp.ask("tools/list", _meta=meta)["error"]["code"], -32022)
