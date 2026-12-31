@@ -1,0 +1,1540 @@
+diff --git a/apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts b/apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts
+--- a/apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts
++++ b/apps/server/src/orchestration-v2/CheckpointCaptureService.test.ts
+@@ -1,3 +1,4 @@
++import * as HostProcess from "@t3tools/shared/HostProcess";
+ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+ import * as NodeServices from "@effect/platform-node/NodeServices";
+ import { assert, it } from "@effect/vitest";
+@@ -196,6 +197,50 @@
+   });
+
+ it.layer(layerProjectionStoreTest)("CheckpointCaptureServiceV2", (it) => {
++  it.effect("warns the conversation when ETRA cannot save a completed turn", () =>
++    Effect.gen(function* () {
++      const now = yield* DateTime.now;
++      const threadId = ThreadId.make("thread:save-failed");
++      const runId = RunId.make("run:save-failed");
++      const scopeId = CheckpointScopeId.make("scope:save-failed");
++      const rootNodeId = NodeId.make("node:save-failed");
++      const providerThreadId = ProviderThreadId.make("provider-thread:save-failed");
++      yield* seedCaptureContext({
++        key: "save-failed",
++        threadId,
++        rootNodeId,
++        scopeId,
++        providerThreadId,
++        now,
++        run: makeRun(threadId, runId, now, {
++          providerThreadId,
++          rootNodeId,
++          status: "completed",
++          startedAt: now,
++          completedAt: now,
++        }),
++      });
++      const service = yield* CheckpointCaptureService.CheckpointCaptureServiceV2;
++      const projections = yield* ProjectionStore.ProjectionStoreV2;
++      yield* Effect.flip(service.execute({ threadId, runId, scopeId }));
++      const projection = yield* projections.getThreadProjection(threadId);
++      assert.isNull(projection.runs[0]?.checkpointId);
++      assert.match(
++        projection.turnItems.findLast((item) => item.type === "system_notice")?.message ?? "",
++        /ETRA could not save/,
++      );
++    }).pipe(
++      Effect.provide(
++        CheckpointCaptureService.layer.pipe(Layer.provide(decoratedCheckpointServiceLayer({}))),
++      ),
++      Effect.provideService(HostProcess.Environment, {
++        T3_ETRA_PROJECT_IDS: JSON.stringify([projectId]),
++        T3_ETRA_BRIDGE: "/usr/bin/false",
++        T3_ETRA_REGISTRY: "/no-registry",
++      }),
++    ),
++  );
++
+   it.effect.each([{ ordinal: 1 }, { ordinal: 128 }])(
+     "captures without decoding history or losing newer delegated completion, ordinal=$ordinal",
+     ({ ordinal }) =>
+diff --git a/apps/server/src/orchestration-v2/CheckpointCaptureService.ts b/apps/server/src/orchestration-v2/CheckpointCaptureService.ts
+--- a/apps/server/src/orchestration-v2/CheckpointCaptureService.ts
++++ b/apps/server/src/orchestration-v2/CheckpointCaptureService.ts
+@@ -14,6 +14,7 @@
+ import * as Option from "effect/Option";
+ import * as Schema from "effect/Schema";
+
++import * as EtraWorkspace from "../workspace/EtraWorkspace.ts";
+ import * as CheckpointService from "./CheckpointService.ts";
+ import * as EventSink from "./EventSink.ts";
+ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+@@ -38,6 +39,7 @@
+
+ export interface CheckpointCaptureServiceV2Shape {
+   readonly execute: (input: {
++    readonly willRetry?: boolean;
+     readonly threadId: ThreadId;
+     readonly runId: RunId;
+     readonly scopeId: CheckpointScopeId;
+@@ -67,6 +69,7 @@
+     const threadCommands = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+
+     const execute = Effect.fn("orchestrationV2.checkpointCapture.execute")(function* (input: {
++      readonly willRetry?: boolean;
+       readonly threadId: ThreadId;
+       readonly runId: RunId;
+       readonly scopeId: CheckpointScopeId;
+@@ -108,6 +111,33 @@
+         });
+       }
+
++      // This outbox effect also runs after interruption. Never let a Git snapshot of
++      // the original project stand in for the writer, including on a failed capture.
++      const writer = (yield* EtraWorkspace.configured)
++        ? yield* EtraWorkspace.writer(
++            yield* projections.getThread(input.threadId),
++            input.threadId,
++            // Before the running transition no provider has started, even if Stop
++            // already queued a capture. Verify ownership without closing a turn.
++            run.startedAt === null
++              ? undefined
++              : { interrupted: run.status !== "completed" && run.status !== "waiting" },
++          ).pipe(
++            Effect.tapError((failure) =>
++              input.willRetry
++                ? Effect.void
++                : Effect.gen(function* () {
++                    const message =
++                      "ETRA could not save this turn. Keep the writer folder and its unsaved edits. " +
++                      failure.message;
++                    yield* eventSink.write({
++                      events: [yield* EtraWorkspace.notice(ids, run, "capture", message)],
++                    });
++                  }),
++            ),
++          )
++        : undefined;
++      const skipGit = sideChat || writer !== undefined;
+       const capturedAt = yield* DateTime.now;
+       const baselineOrdinalWithinScope = Math.max(0, run.ordinal - 1);
+       const isPreserved = (ordinalWithinScope: number) =>
+@@ -120,12 +150,12 @@
+           ordinalWithinScope,
+           nodeId: rootNode.id,
+           capturedAt: run.requestedAt,
+-          forceMissing: sideChat,
++          forceMissing: skipGit,
+         });
+       // The tracked Git folders the thread reaches now. One added since the turn began has no
+       // baseline, so its first checkpoint lists no files; one removed is simply not captured.
+       const repositoryScopes =
+-        sideChat || context.thread === undefined
++        skipGit || context.thread === undefined
+           ? []
+           : yield* checkpoints.repositoryScopes({ rootScope: scope, ...context.thread });
+       const nested =
+@@ -152,7 +182,7 @@
+           ordinalWithinScope: run.ordinal,
+           appRunOrdinal: run.ordinal,
+           capturedAt,
+-          forceMissing: sideChat,
++          forceMissing: skipGit,
+           capturesBeforeLock,
+           ...excluded(scope),
+         });
+@@ -349,6 +379,9 @@
+                   completedAt: capturedAt,
+                 }),
+               },
++              ...(writer?.notice
++                ? [yield* EtraWorkspace.notice(ids, run, "capture", writer.notice)]
++                : []),
+               ...(stopRequest?.type !== "run_interrupt_request"
+                 ? []
+                 : [
+diff --git a/apps/server/src/orchestration-v2/CheckpointRollbackService.ts b/apps/server/src/orchestration-v2/CheckpointRollbackService.ts
+--- a/apps/server/src/orchestration-v2/CheckpointRollbackService.ts
++++ b/apps/server/src/orchestration-v2/CheckpointRollbackService.ts
+@@ -39,6 +39,7 @@
+ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+ import { ProjectionStoreV2 } from "./ProjectionStore.ts";
+ import { GIT_INDEX_LOCKED_DETAIL } from "../vcs/VcsProcess.ts";
++import * as EtraWorkspace from "../workspace/EtraWorkspace.ts";
+ import * as ProjectStore from "./ProjectStore.ts";
+ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+ import { ProviderSessionManagerV2 } from "./ProviderSessionManager.ts";
+@@ -199,7 +200,11 @@
+       });
+       const context = yield* projections.getCheckpointRollbackContext(input.threadId, input);
+       if (context.thread.deletedAt !== null) return;
+-      if (context.hasActiveRun === true) {
++      // Even conversation-only rollback may recreate a missing worktree before a provider resumes.
++      if (
++        context.hasActiveRun === true ||
++        (yield* EtraWorkspace.writer(context.thread, input.threadId))
++      ) {
+         return yield* new CheckpointRollbackExecutionError({
+           reason: "rollback-target-invalid",
+           threadId: input.threadId,
+diff --git a/apps/server/src/orchestration-v2/EffectWorker.ts b/apps/server/src/orchestration-v2/EffectWorker.ts
+--- a/apps/server/src/orchestration-v2/EffectWorker.ts
++++ b/apps/server/src/orchestration-v2/EffectWorker.ts
+@@ -647,6 +647,7 @@
+           case "checkpoint.capture":
+             return runFinalization
+               .finalize({
++                willRetry,
+                 threadId: effect.threadId,
+                 runId: effect.request.runId,
+                 scopeId: effect.request.scopeId,
+diff --git a/apps/server/src/orchestration-v2/ProviderSessionManager.test.ts b/apps/server/src/orchestration-v2/ProviderSessionManager.test.ts
+--- a/apps/server/src/orchestration-v2/ProviderSessionManager.test.ts
++++ b/apps/server/src/orchestration-v2/ProviderSessionManager.test.ts
+@@ -1867,6 +1867,17 @@
+             reason: "manual_shutdown",
+           });
+
++        // A recovered ETRA writer must not close the sibling's active turn.
++        assert.strictEqual(
++          yield* manager.open({
++            threadId: stopping,
++            providerSessionId,
++            modelSelection,
++            runtimePolicy,
++            writerIdentity: "device:recovered",
++          }),
++          runtime,
++        );
+         assert.isFalse(yield* release(stopping));
+         assert.isTrue(yield* manager.isLive(providerSessionId));
+         assert.isTrue(yield* release(sibling));
+diff --git a/apps/server/src/orchestration-v2/ProviderSessionManager.ts b/apps/server/src/orchestration-v2/ProviderSessionManager.ts
+--- a/apps/server/src/orchestration-v2/ProviderSessionManager.ts
++++ b/apps/server/src/orchestration-v2/ProviderSessionManager.ts
+@@ -295,6 +295,7 @@
+     readonly modelSelection: ModelSelection;
+     readonly runtimePolicy: ProviderAdapter.ProviderAdapterRuntimePolicy;
+     readonly expectedDriver?: ProviderDriverKind;
++    readonly writerIdentity?: string;
+     readonly initialTurnAllowsPromptSuggestions?: boolean;
+     readonly resumeFromSession?: OrchestrationV2ProviderSession;
+     readonly initialNativeThreadId?: string;
+@@ -398,6 +399,7 @@
+
+ interface LiveSessionEntry {
+   readonly openedCwd: string | null;
++  readonly writerByThread: Map<ThreadId, string>;
+   readonly attachedThreadIds: ReadonlySet<ThreadId>;
+   readonly lastDetachedThreadId?: ThreadId;
+   readonly loadedProviderThreadKeyByThread: ReadonlyMap<ThreadId, string>;
+@@ -2906,6 +2908,7 @@
+                     const attachedThreadIds = new Set(latest.attachedThreadIds);
+                     if (detach) attachedThreadIds.delete(input.threadId);
+                     if (detach) latest.internetAddressByThread.delete(input.threadId);
++                    if (detach) latest.writerByThread.delete(input.threadId);
+                     return [
+                       detach,
+                       new Map(current).set(key, {
+@@ -3966,7 +3969,7 @@
+           ),
+         );
+
+-      return ProviderSessionManagerV2.of({
++      const manager: ProviderSessionManagerV2Shape = ProviderSessionManagerV2.of({
+         shutdown,
+         checkCompatible: Effect.fn("ProviderSessionManagerV2.checkCompatible")(function* (input) {
+           const live = (yield* Ref.get(sessions)).get(sessionKey(input.providerSessionId));
+@@ -4030,13 +4033,27 @@
+                 }
+                 existing = (yield* Ref.get(sessions)).get(key);
+               }
++              // A restored writer invalidates this thread's native load. Other threads may
++              // still be running in this provider process, even for an unrelated project.
++              if (
++                existing?.supportsMultipleProviderThreads &&
++                existing.attachedThreadIds.has(input.threadId) &&
++                existing.writerByThread.get(input.threadId) !== input.writerIdentity
++              ) {
++                yield* manager.detach({
++                  threadId: input.threadId,
++                  providerSessionId: input.providerSessionId,
++                });
++                existing = (yield* Ref.get(sessions)).get(key);
++              }
+               // An exclusive runtime can capture its launch directory for later native restarts.
+               // Shared sessions may legitimately serve threads in different directories.
+               const workspaceChanged =
+                 existing !== undefined &&
+                 !existing.supportsMultipleProviderThreads &&
+                 existing.attachedThreadIds.has(input.threadId) &&
+-                existing.openedCwd !== cwd;
++                (existing.openedCwd !== cwd ||
++                  existing.writerByThread.get(input.threadId) !== input.writerIdentity);
+               if (
+                 existing &&
+                 (workspaceChanged ||
+@@ -4079,6 +4096,8 @@
+                 yield* touchActivity(input.providerSessionId);
+                 const live = (yield* Ref.get(sessions)).get(key);
+                 if (live?.runtime === existing.runtime) {
++                  if (input.writerIdentity)
++                    live.writerByThread.set(input.threadId, input.writerIdentity);
+                   yield* holdOpen(live);
+                   return existing.exposedRuntime;
+                 }
+@@ -4203,6 +4222,9 @@
+                   .supportsMultipleProviderThreadsPerSession;
+               const entry: LiveSessionEntry = {
+                 openedCwd: cwd,
++                writerByThread: new Map(
++                  input.writerIdentity ? [[input.threadId, input.writerIdentity]] : [],
++                ),
+                 attachedThreadIds: new Set([input.threadId]),
+                 loadedProviderThreadKeyByThread: new Map(),
+                 mcpCredentialIdByThread:
+@@ -4526,6 +4548,7 @@
+               const attachedThreadIds = new Set(entry.attachedThreadIds);
+               attachedThreadIds.delete(input.threadId);
+               entry.internetAddressByThread.delete(input.threadId);
++              entry.writerByThread.delete(input.threadId);
+               const loadedProviderThreadKeyByThread = new Map(
+                 entry.loadedProviderThreadKeyByThread,
+               );
+@@ -4659,6 +4682,7 @@
+             Stream.changes,
+           ),
+       } satisfies ProviderSessionManagerV2Shape);
++      return manager;
+     }),
+   );
+
+diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+--- a/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
++++ b/apps/server/src/orchestration-v2/ProviderTurnStartService.ts
+@@ -56,6 +56,8 @@
+   CLAUDE_QUERY_ENDED_BEFORE_TURN_DETAIL,
+ } from "./Adapters/ClaudeAdapterSupport.ts";
+ import { withTurnStartLeases, withTurnStartReservation } from "../workspace/workspaceLease.ts";
++import { CODEX_DRIVER_KIND } from "./Adapters/CodexAdapterSupport.ts";
++import * as EtraWorkspace from "../workspace/EtraWorkspace.ts";
+ import { projectFolders } from "../workspace/WorkspaceFolders.ts";
+ import * as GitWorkflowService from "../git/GitWorkflowService.ts";
+ import type * as ProjectService from "../project/ProjectService.ts";
+@@ -1035,12 +1037,28 @@
+       if (projection.thread.deletedAt != null || run.status !== "starting") {
+         return;
+       }
++      const providerThread = projection.providerThreads.find(
++        (candidate) => candidate.id === run.providerThreadId,
++      );
++      const supportsWriter =
++        providerThread?.driver === CODEX_DRIVER_KIND &&
++        (!providerThread.nativeThreadRef ||
++          providerThread.nativeThreadRef.driver === CODEX_DRIVER_KIND);
++      const prepared = yield* Effect.result(
++        EtraWorkspace.writer(projection.thread, threadId, supportsWriter ? "resume" : undefined),
++      );
++      const writer = prepared._tag === "Success" ? prepared.success : undefined;
+       const resolvePolicy = runtimePolicy
+-        .resolve({ thread: projection.thread, modelSelection: run.modelSelection })
++        .resolve({
++          thread: writer ? { ...projection.thread, worktreePath: writer.cwd } : projection.thread,
++          modelSelection: run.modelSelection,
++          ...(writer ? { includeWorkspace: false } : {}),
++        })
+         .pipe(Effect.result);
+       // A project can gain folders while queued. Check the actual grants before any startup
+       // writes and use that same policy so a removed folder stays revoked.
+-      const sharedPolicy = sharedPaths ? yield* resolvePolicy : undefined;
++      const sharedPolicy =
++        sharedPaths && prepared._tag === "Success" && !writer ? yield* resolvePolicy : undefined;
+       if (sharedPaths && sharedPolicy?._tag === "Success") {
+         const { cwd, workspace } = sharedPolicy.success;
+         const policyPaths = workspace?.folders.map((folder) => folder.path) ?? [];
+@@ -1052,9 +1070,6 @@
+       captureStartingRun(run);
+       const rootNode = projection.nodes.find((candidate) => candidate.id === run.rootNodeId);
+       const attempt = projection.attempts.find((candidate) => candidate.id === run.activeAttemptId);
+-      const providerThread = projection.providerThreads.find(
+-        (candidate) => candidate.id === run.providerThreadId,
+-      );
+       const message = projection.messages.find((candidate) => candidate.id === run.userMessageId);
+       const checkpointScope = projection.checkpointScopes.find(
+         (candidate) => candidate.id === rootNode?.checkpointScopeId,
+@@ -1282,6 +1297,25 @@
+           });
+         },
+       );
++      if (prepared._tag === "Failure") {
++        yield* settleStartFailure({
++          signal: "etra-prepare-failure",
++          title: "ETRA writer unavailable",
++          error: prepared.failure,
++          message: prepared.failure.message,
++        });
++        return;
++      }
++      if (writer && !supportsWriter) {
++        const message = "Only the Codex driver supports managed ETRA turns in this trial.";
++        yield* settleStartFailure({
++          signal: "etra-unsupported-driver",
++          title: "Unsupported ETRA provider",
++          error: new Error(message),
++          message,
++        });
++        return;
++      }
+       if (
+         expandAssistantCitationsForProvider(providerMessage.text).length >
+         PROVIDER_SEND_TURN_MAX_INPUT_CHARS
+@@ -1412,6 +1446,7 @@
+       // removed; the next message recreates it. Automatic compactions restore it as before, so
+       // a finished thread never gets this error without anyone asking to compact.
+       if (
++        !writer &&
+         isCompactionCommandMessage(providerMessage) &&
+         idleCompactionOf(providerMessage) === undefined &&
+         Option.isSome(yield* findRemovedWorktree(projection.thread))
+@@ -1450,7 +1485,9 @@
+         });
+         return;
+       }
+-      const recreateResult = yield* Effect.result(restoreMissingWorktree(projection.thread));
++      const recreateResult = yield* Effect.result(
++        writer ? Effect.void : restoreMissingWorktree(projection.thread),
++      );
+       if (recreateResult._tag === "Failure") {
+         if (input.willRetry === true) return yield* recreateResult.failure;
+         const { worktreePath } = projection.thread;
+@@ -1471,8 +1508,9 @@
+       }
+       if (recreateResult.success !== undefined)
+         yield* worktreeRestore.markSetupPending(recreateResult.success.worktreePath);
+-      const recreated =
+-        recreateResult.success ?? (yield* worktreeRestore.pendingSetup(projection.thread));
++      const recreated = writer
++        ? undefined
++        : (recreateResult.success ?? (yield* worktreeRestore.pendingSetup(projection.thread)));
+       if (recreated !== undefined) {
+         const { project, worktreePath } = recreated;
+         // Opening the setup terminal takes its own workspace lease.
+@@ -1572,7 +1610,9 @@
+         });
+         return;
+       }
+-      const resolvedRuntimePolicy = resolvedPolicy.success;
++      const resolvedRuntimePolicy = writer
++        ? EtraWorkspace.turnPolicy(resolvedPolicy.success, writer.cwd)
++        : resolvedPolicy.success;
+       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
+       const existingSessionProjection = projection.providerSessions.find(
+         (candidate) => candidate.id === providerSessionId,
+@@ -1651,7 +1691,7 @@
+       // A restarted run may already have edited the checkout. Even if its initial capture
+       // timed out, keep the previous checkpoint as the fallback instead of snapshotting those edits.
+       const baseline =
+-        run.startedAt !== null
++        writer || run.startedAt !== null
+           ? Effect.void
+           : yield* runExecution.forkBaseline({
+               appThread: projection.thread,
+@@ -1712,7 +1752,9 @@
+           modelSelection: run.modelSelection,
+           runtimePolicy: resolvedRuntimePolicy,
+           expectedDriver: providerThread.nativeThreadRef?.driver ?? providerThread.driver,
+-          ...(existingSessionProjection === undefined
++          ...(writer ? { writerIdentity: writer.identity } : {}),
++          ...(existingSessionProjection === undefined ||
++          (writer && existingSessionProjection.cwd !== writer.cwd)
+             ? {}
+             : { resumeFromSession: existingSessionProjection }),
+           ...(initialNativeThreadId == null ? {} : { initialNativeThreadId }),
+@@ -2585,6 +2627,7 @@
+           );
+           let nativeForkFailure: string | undefined;
+           if (
++            !writer &&
+             (sourceRun.status === "completed" || sourceRun.status === "waiting") &&
+             (!sourceBusy ||
+               canForkBusySourceNatively(
+@@ -3357,6 +3400,8 @@
+           }
+         }
+       }
++      if (writer?.notice)
++        events.push(yield* EtraWorkspace.notice(idAllocator, run, "prepare", writer.notice));
+       const runningWrite = yield* eventSink.writeIfRunCurrent({
+         threadId: projection.thread.id,
+         runId: run.id,
+@@ -3744,7 +3789,9 @@
+             providerThreadId: runningProviderThread.id,
+             runOrdinal: runningRun.ordinal,
+           },
+-          baseline,
++          // A restart can also await the Git baseline. Begin a writer turn
++          // only here, after the running transition has committed.
++          writer ? EtraWorkspace.beginTurn(projection.thread, writer) : baseline,
+         ),
+         recoverLostNativeSession,
+         loadInheritedBackgroundTurnItems: runControls.loadInheritedBackgroundTurnItems,
+diff --git a/apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts b/apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts
+--- a/apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts
++++ b/apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts
+@@ -1,3 +1,9 @@
++import * as NodePtyAdapter from "../terminal/NodePtyAdapter.ts";
++import * as TerminalManager from "../terminal/Manager.ts";
++import * as ProcessRunner from "../processRunner.ts";
++import * as HostProcess from "@t3tools/shared/HostProcess";
++import * as PtyAdapter from "@t3tools/shared/PtyAdapter";
++import { vi } from "vite-plus/test";
+ import * as NodeServices from "@effect/platform-node/NodeServices";
+ import { assert, it } from "@effect/vitest";
+ import { EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+@@ -10,6 +16,7 @@
+ import * as Option from "effect/Option";
+ import * as Path from "effect/Path";
+ import * as Stream from "effect/Stream";
++import * as TestClock from "effect/testing/TestClock";
+
+ import * as ServerConfig from "../config.ts";
+ import * as SqlitePersistence from "../persistence/Sqlite.ts";
+@@ -574,3 +581,165 @@
+         : retry.pipe(Effect.provide(Layer.fresh(layerRestore)));
+     }).pipe(Effect.provide(layerTest)),
+ );
++
++it.effect("uses ETRA before generic checkout recovery and validates terminal identity", () =>
++  Effect.gen(function* () {
++    const { fs, baseDir, worktreePath, restore, thread } = yield* fixture;
++    const bridge = baseDir + "/bridge";
++    const writer = baseDir + "/writer";
++    yield* fs.makeDirectory(writer);
++    yield* fs.writeFileString(
++      bridge,
++      `#!/bin/sh
++cat > "$T3_ETRA_REGISTRY"
++echo '{"managed":true,"cwd":"${writer}","checkpoint":"saved"}'
++`,
++    );
++    yield* fs.chmod(bridge, 0o700);
++    yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
++    vi.stubEnv("T3_ETRA_BRIDGE", bridge);
++    vi.stubEnv("T3_ETRA_PROJECT_IDS", JSON.stringify([thread.projectId]));
++    vi.stubEnv("T3_ETRA_REGISTRY", baseDir + "/registry");
++    const linked = { ...thread, delegatedFrom: { threadId: ThreadId.make("remote") } };
++    const launch = yield* WorktreeRestore.makePrepareTerminalLaunch(() => Effect.succeed(linked));
++    const input = { threadId: thread.id, cwd: baseDir, worktreePath };
++    yield* restore.restore(thread);
++    assert.isFalse(yield* fs.exists(worktreePath));
++    assert.include(yield* fs.readFileString(baseDir + "/registry"), '"terminal":true');
++    const opened = yield* launch(input);
++    assert.include(yield* fs.readFileString(baseDir + "/registry"), '"terminal":true');
++    assert.notInclude(yield* fs.readFileString(baseDir + "/registry"), '"parent_thread_id"');
++    for (const ids of [undefined, "invalid", '["different"]']) {
++      vi.stubEnv("T3_ETRA_PROJECT_IDS", ids);
++      assert.isTrue(yield* Effect.isFailure(launch(input)));
++    }
++    vi.stubEnv("T3_ETRA_PROJECT_IDS", JSON.stringify([thread.projectId]));
++    assert.equal(opened.input.cwd, writer);
++    assert.equal(opened.input.worktreePath, writer);
++    assert.isTrue(yield* Effect.isFailure(launch({ ...input, threadId: "other" })));
++    for (const response of [
++      "bad",
++      '{"managed":false,"cwd":"/"}',
++      '{"managed":true,"cwd":"' + writer + '","checkpoint":"ok"}' + " ".repeat(17000),
++      '{"managed":true,"cwd":"relative","checkpoint":"saved"}',
++    ]) {
++      yield* fs.writeFileString(bridge, `#!/bin/sh\necho '${response}'\n`);
++      assert.isTrue(yield* Effect.isFailure(launch(input)));
++    }
++    vi.stubEnv("T3_ETRA_REGISTRY", undefined);
++    assert.isTrue(yield* Effect.isFailure(launch(input)));
++    assert.isTrue(yield* Effect.isFailure(restore.restore(thread)));
++    assert.isFalse(yield* fs.exists(worktreePath));
++  }).pipe(Effect.provide(layerTest)),
++);
++
++it.live("restricts writes by the ETRA terminal to its real writer directory on macOS", () =>
++  Effect.gen(function* () {
++    if ((yield* HostProcess.Platform) !== "darwin") return;
++    const { fs, baseDir, thread, workspaceRoot } = yield* fixture;
++    const bridge = baseDir + "/owner bridge";
++    const writer = baseDir + "/writer folder";
++    yield* fs.makeDirectory(writer);
++    yield* fs.writeFileString(
++      bridge,
++      `#!/bin/sh
++echo 'etra-t3: not saved: .env' >&2
++echo '{"managed":true,"cwd":"${writer}","checkpoint":"saved"}'
++`,
++    );
++    yield* fs.chmod(bridge, 0o700);
++    const manager = yield* TerminalManager.makeWithOptions({
++      logsDir: baseDir + "/logs",
++      ptyAdapter: yield* PtyAdapter.PtyAdapter,
++      shellResolver: () => "/bin/sh",
++      env: { PATH: "/usr/bin:/bin", HOME: baseDir },
++    });
++    const exited = yield* Deferred.make<void>();
++    yield* manager.subscribe((event) => {
++      return event.type === "exited" && event.terminalId === "terminal"
++        ? Deferred.succeed(exited, undefined).pipe(Effect.asVoid)
++        : Effect.void;
++    });
++    const prepare = yield* WorktreeRestore.makePrepareTerminalLaunch(() => Effect.succeed(thread));
++    const input = { threadId: thread.id, terminalId: "terminal", cwd: workspaceRoot };
++    yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
++    vi.stubEnv("T3_ETRA_BRIDGE", bridge);
++    vi.stubEnv("T3_ETRA_PROJECT_IDS", JSON.stringify([thread.projectId]));
++    vi.stubEnv("T3_ETRA_REGISTRY", baseDir + "/registry");
++    assert.isTrue(yield* Effect.isFailure(manager.open(input)));
++    const stale = { ...input, terminalId: "stale" };
++    yield* manager.open((yield* prepare(stale)).input);
++    yield* fs.rename(writer, writer + "-old");
++    yield* fs.makeDirectory(writer);
++    assert.isTrue(
++      yield* Effect.isFailure(manager.write({ ...stale, data: "echo stale > inside\r" })),
++    );
++    const replacement = yield* prepare(stale);
++    assert.isTrue(
++      yield* Effect.isFailure(manager.attachStream(replacement.input, () => Effect.void)),
++    );
++    yield* manager.attachStream(
++      { ...replacement.input, restartIfNotRunning: true },
++      () => Effect.void,
++    );
++    const launch = yield* prepare(input);
++    const opened = yield* manager.open(launch.input);
++    assert.include(opened.history, "not saved: .env");
++    yield* manager.write({
++      ...input,
++      data: `echo allowed > inside; echo forbidden > "${workspaceRoot}/outside"; exit\r`,
++    });
++    yield* Deferred.await(exited);
++    assert.equal(yield* fs.readFileString(writer + "/inside"), "allowed\n");
++    assert.isFalse(yield* fs.exists(workspaceRoot + "/outside"));
++  }).pipe(
++    Effect.provide(
++      Layer.mergeAll(NodePtyAdapter.layer, ProcessRunner.layer).pipe(Layer.provideMerge(layerTest)),
++    ),
++    Effect.scoped,
++  ),
++);
++
++it.effect("lets an ETRA writer wait for the full bridge lock interval", () =>
++  Effect.gen(function* () {
++    const { fs, baseDir, thread } = yield* fixture;
++    const bridge = baseDir + "/owner";
++    const ready = baseDir + "/ready";
++    yield* fs.writeFileString(
++      bridge,
++      `#!/usr/bin/env node
++const fs = require("node:fs");
++const ready = process.env.T3_ETRA_REGISTRY;
++fs.readFileSync(0);
++const watcher = fs.watch(ready + ".release", () => {
++  watcher.close();
++  console.log('{"managed":false}');
++});
++fs.writeFileSync(ready, "");
++`,
++    );
++    yield* fs.chmod(bridge, 0o700);
++    yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
++    vi.stubEnv("T3_ETRA_BRIDGE", bridge);
++    vi.stubEnv("T3_ETRA_PROJECT_IDS", '["different"]');
++    vi.stubEnv("T3_ETRA_REGISTRY", ready);
++    const launch = yield* WorktreeRestore.makePrepareTerminalLaunch(() => Effect.succeed(thread));
++    yield* fs.writeFileString(ready + ".release", "");
++    const watching = yield* Deferred.make<void>();
++    const started = yield* fs
++      .watch(baseDir, {
++        onReady: () => Deferred.doneUnsafe(watching, Effect.void),
++      })
++      .pipe(
++        Stream.filter((event) => event.path.endsWith("ready")),
++        Stream.runHead,
++        Effect.forkScoped,
++      );
++    yield* Deferred.await(watching);
++    const waiting = yield* launch({ threadId: thread.id, cwd: baseDir }).pipe(Effect.forkScoped);
++    yield* Fiber.join(started);
++    yield* TestClock.adjust("121 seconds");
++    yield* fs.remove(ready + ".release");
++    assert.equal((yield* Fiber.join(waiting)).input.cwd, baseDir);
++  }).pipe(Effect.provide(layerTest)),
++);
+diff --git a/apps/server/src/orchestration-v2/RunExecutionService.ts b/apps/server/src/orchestration-v2/RunExecutionService.ts
+--- a/apps/server/src/orchestration-v2/RunExecutionService.ts
++++ b/apps/server/src/orchestration-v2/RunExecutionService.ts
+@@ -740,7 +740,7 @@
+   readonly attempt: OrchestrationV2RunAttempt;
+   readonly attemptId: RunAttemptId;
+   /** Waits for a baseline started with `forkBaseline`; without it the run captures one itself. */
+-  readonly baseline?: Effect.Effect<void>;
++  readonly baseline?: Effect.Effect<void, unknown>;
+   readonly providerTurnOrdinal: number;
+   readonly nativeThreadHasTurns?: boolean;
+   readonly resume?: boolean;
+diff --git a/apps/server/src/orchestration-v2/RunFinalizationService.ts b/apps/server/src/orchestration-v2/RunFinalizationService.ts
+--- a/apps/server/src/orchestration-v2/RunFinalizationService.ts
++++ b/apps/server/src/orchestration-v2/RunFinalizationService.ts
+@@ -58,6 +58,7 @@
+   RunFinalizationService,
+   {
+     readonly finalize: (input: {
++      readonly willRetry?: boolean;
+       readonly threadId: ThreadId;
+       readonly runId: RunId;
+       readonly scopeId: CheckpointScopeId;
+diff --git a/apps/server/src/orchestration-v2/ThreadLaunchService.test.ts b/apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
+--- a/apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
++++ b/apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
+@@ -1,3 +1,4 @@
++import { vi } from "vite-plus/test";
+ import { assert, it } from "@effect/vitest";
+ import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
+ import { CommandId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+@@ -1136,3 +1137,45 @@
+       }),
+     ),
+ );
++
++it.live("stops an ETRA launch before Git and project setup change files", () =>
++  withGitRepo("launch-etratest-", ({ repo, tmp, git }) => {
++    const fixture = makeLaunchFixture({ workspaceRoot: repo });
++    return Effect.gen(function* () {
++      const fs = yield* FileSystem.FileSystem;
++      const bridge = tmp + "/bridge";
++      yield* fs.writeFileString(
++        bridge,
++        `#!/bin/sh
++cat > "$T3_ETRA_REGISTRY"
++echo '{"managed":true,"cwd":"${tmp}","checkpoint":"saved"}'
++`,
++      );
++      yield* fs.chmod(bridge, 0o700);
++      yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
++      vi.stubEnv("T3_ETRA_BRIDGE", bridge);
++      vi.stubEnv("T3_ETRA_PROJECT_IDS", JSON.stringify([projectId]));
++      vi.stubEnv("T3_ETRA_REGISTRY", tmp + "/registry");
++      const launches = yield* ThreadLaunch.ThreadLaunchService;
++      const launched = yield* launches.launch(
++        launchInput({
++          command: "launch:etra",
++          thread: "thread:etra",
++          message: "Start",
++          workspace: { type: "worktree", baseRef: "main", branch: "feature/etra" },
++        }),
++      );
++      assert.equal((yield* preparationSettled(launched.threadId)).runs[0]?.status, "failed");
++      assert.include(yield* fs.readFileString(tmp + "/registry"), '"terminal":true');
++      assert.equal(fixture.setupCalls.length, 0);
++      assert.equal(
++        (yield* git.execute({
++          operation: "launch-test",
++          cwd: repo,
++          args: ["branch", "--list", "feature/etra"],
++        })).stdout,
++        "",
++      );
++    }).pipe(Effect.provide(fixture.layer), Effect.scoped);
++  }),
++);
+diff --git a/apps/server/src/orchestration-v2/ThreadLaunchService.ts b/apps/server/src/orchestration-v2/ThreadLaunchService.ts
+--- a/apps/server/src/orchestration-v2/ThreadLaunchService.ts
++++ b/apps/server/src/orchestration-v2/ThreadLaunchService.ts
+@@ -81,6 +81,7 @@
+ import { DispatchModeLimit } from "./DispatchModeLimit.ts";
+ import * as ThreadManagement from "./ThreadManagementService.ts";
+ import { isWithinRoot } from "../workspace/KnownWorkspaces.ts";
++import * as EtraWorkspace from "../workspace/EtraWorkspace.ts";
+ import * as TaskFolders from "../workspace/TaskFolders.ts";
+ import { withWorkspaceLease } from "../workspace/workspaceLease.ts";
+
+@@ -713,6 +714,18 @@
+       ),
+     );
+
++    if (input.workspaceStrategy.type !== "root" && (yield* EtraWorkspace.configured)) {
++      const deny = mapError(input, "provision-worktree", threadId);
++      const shell = yield* threads.getThreadShell(threadId).pipe(Effect.mapError(deny));
++      if (
++        shell?.projectId !== project.id ||
++        (yield* EtraWorkspace.writer(shell, threadId).pipe(Effect.mapError(deny)))
++      ) {
++        return yield* deny(
++          "ETRA manages this working copy. Use the project folder instead of a Git worktree.",
++        );
++      }
++    }
+     const reused = input.reusedWorktree;
+     const tracked = input.workspaceStrategy.type === "worktree" || reused !== undefined;
+     let createdWorktreePath: string | null = null;
+diff --git a/apps/server/src/project/ProjectSetupScriptRunner.ts b/apps/server/src/project/ProjectSetupScriptRunner.ts
+--- a/apps/server/src/project/ProjectSetupScriptRunner.ts
++++ b/apps/server/src/project/ProjectSetupScriptRunner.ts
+@@ -23,6 +23,7 @@
+
+ import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
+ import * as ServerSettings from "../serverSettings.ts";
++import * as EtraWorkspace from "../workspace/EtraWorkspace.ts";
+ import * as TerminalManager from "../terminal/Manager.ts";
+ import * as ProjectService from "./ProjectService.ts";
+ import { graphemePrefix } from "@t3tools/shared/graphemes";
+@@ -542,6 +543,19 @@
+       } as const;
+     }
+
++    if (yield* EtraWorkspace.configured) {
++      const writer = yield* EtraWorkspace.writer(thread, input.threadId).pipe(
++        Effect.mapError(
++          (cause) =>
++            new ProjectSetupScriptOperationError({
++              ...errorContext,
++              operation: "readThread",
++              cause,
++            }),
++        ),
++      );
++      if (writer || thread?.projectId !== project.id) return { status: "no-script" } as const;
++    }
+     // Earlier settle shells may still run foreground programs; do not type resumed settles into them.
+     const terminalId =
+       trigger === "settle"
+@@ -597,6 +611,7 @@
+           {
+             threadId: input.threadId,
+             terminalId,
++            [EtraWorkspace.terminalWriter]: null,
+             stopOnSettle: script.stopOnSettle ?? false,
+             cwd,
+             worktreePath: input.worktreePath,
+diff --git a/apps/server/src/terminal/Manager.ts b/apps/server/src/terminal/Manager.ts
+--- a/apps/server/src/terminal/Manager.ts
++++ b/apps/server/src/terminal/Manager.ts
+@@ -3,6 +3,7 @@
+ // oxlint-disable-next-line effecttsgo/node-builtin-import -- an aborted executable probe must not wait for the child to exit a stalled mount.
+ import * as NodeChildProcess from "node:child_process";
+
++import * as EtraWorkspace from "../workspace/EtraWorkspace.ts";
+ import { withTerminalLease } from "../workspace/workspaceLease.ts";
+ import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+ import type { ResourceMonitorProcessTableEntry } from "@t3tools/contracts/resourceTelemetry";
+@@ -114,6 +115,11 @@
+   TerminalWriteError,
+ };
+
++const ETRA_PROFILE = `(version 1)(allow default)(deny file-write*)
++(allow file-write* (subpath (param "ASSIGNED_DIR")) (literal "/dev/null")
++  (literal "/dev/tty") (regex #"^/dev/ttys[0-9]+$"))
++(deny file-write-unlink (literal (param "ASSIGNED_DIR")))`;
++
+ const DEFAULT_HISTORY_LINE_LIMIT = 5_000;
+ const DEFAULT_HISTORY_BYTE_LIMIT = 8 * 1024 * 1024;
+ // eCryptfs permits 143-byte names.
+@@ -204,7 +210,7 @@
+   {
+     /** `closeOnInterrupt` closes what a cancelled open started before another open can reuse it. */
+     readonly open: (
+-      input: TerminalOpenInput,
++      input: TerminalOpenInput & { readonly [EtraWorkspace.terminalWriter]?: string | null },
+       options?: { readonly closeOnInterrupt?: boolean },
+     ) => Effect.Effect<TerminalSessionSnapshot, TerminalError>;
+
+@@ -345,6 +351,7 @@
+ }
+
+ interface TerminalSessionState {
++  writerIdentity: string | null;
+   threadId: string;
+   terminalId: string;
+   cwd: string;
+@@ -3569,8 +3576,18 @@
+
+     const launch = yield* agentScope
+       .wrap({
+-        command: lookup.success,
+-        args: candidate.args ?? [],
++        command: session.writerIdentity ? "/usr/bin/sandbox-exec" : lookup.success,
++        args: session.writerIdentity
++          ? [
++              "-D",
++              "ASSIGNED_DIR=" + session.cwd,
++              "-p",
++              ETRA_PROFILE,
++              "--",
++              lookup.success,
++              ...(candidate.args ?? []),
++            ]
++          : (candidate.args ?? []),
+         name: "terminal",
+         env: spawnEnv,
+         survivesRestart: true,
+@@ -4071,10 +4088,38 @@
+     }).pipe(Effect.ignoreCause({ log: true })),
+   );
+
++  const verifyWriter = Effect.fn("terminal.verifyWriter")(function* (
++    input: TerminalOpenInput | TerminalAttachInput,
++  ) {
++    const key: typeof EtraWorkspace.terminalWriter = EtraWorkspace.terminalWriter;
++    if (!(key in input) && !(yield* EtraWorkspace.configured)) return null;
++    const identity = key in input ? input[key] : undefined;
++    if (identity === null) return null;
++    if (
++      typeof identity !== "string" ||
++      !input.cwd ||
++      platform !== "darwin" ||
++      !(yield* fileSystem
++        .exists("/usr/bin/sandbox-exec")
++        .pipe(Effect.orElseSucceed(() => false))) ||
++      (yield* fileSystem.lstat(input.cwd).pipe(
++        Effect.map(EtraWorkspace.directoryIdentity),
++        Effect.orElseSucceed(() => null),
++      )) !== identity
++    ) {
++      return yield* new TerminalCwdStatError({
++        cwd: "ETRA writer folder",
++        cause: new EtraWorkspace.EtraWorkspaceError({}),
++      });
++    }
++    return identity;
++  });
++
+   const openWithWorkspaceLease = Effect.fn("terminal.openLocked")(function* (
+     requestedInput: TerminalOpenInput & LaunchEnvironmentUnset,
+   ) {
+     const terminalId = requestedInput.terminalId;
++    const writerIdentity = yield* verifyWriter(requestedInput);
+     yield* assertValidCwd(requestedInput.cwd);
+
+     const sessionKey = toSessionKey(requestedInput.threadId, terminalId);
+@@ -4108,6 +4153,7 @@
+       const cols = input.cols ?? DEFAULT_OPEN_COLS;
+       const rows = input.rows ?? DEFAULT_OPEN_ROWS;
+       const session: TerminalSessionState = {
++        writerIdentity,
+         threadId: input.threadId,
+         terminalId,
+         cwd: input.cwd,
+@@ -4185,12 +4231,14 @@
+     const nextWorktreePath =
+       input.worktreePath !== undefined ? (input.worktreePath ?? null) : liveSession.worktreePath;
+     const launchContextChanged =
++      liveSession.writerIdentity !== writerIdentity ||
+       liveSession.cwd !== input.cwd ||
+       runtimeEnvChanged ||
+       liveSession.worktreePath !== nextWorktreePath;
+
+     if (launchContextChanged) {
+       yield* stopProcess(liveSession);
++      liveSession.writerIdentity = writerIdentity;
+       liveSession.cwd = input.cwd;
+       liveSession.worktreePath = nextWorktreePath;
+       liveSession.runtimeEnv = nextRuntimeEnv;
+@@ -4236,6 +4284,16 @@
+     return liveSession;
+   });
+
++  // Show exclusions in the opening snapshot only. Never send file names to
++  // stdin or let control characters from a file name reach the emulator.
++  const showRecoveryNotice = (input: object, result: TerminalSessionSnapshot) => {
++    const key: typeof EtraWorkspace.terminalNotice = EtraWorkspace.terminalNotice;
++    const notice = key in input ? input[key] : undefined;
++    if (!notice || typeof notice !== "string") return result;
++    const lines = notice.split("\n").map((line) => line.replace(/\p{Cc}/gu, "?"));
++    return { ...result, history: lines.join("\r\n") + "\r\n" + result.history };
++  };
++
+   const openLocked = (
+     input: TerminalOpenInput & LaunchEnvironmentUnset,
+     supportsSnapshotSequenceState?: boolean,
+@@ -4244,7 +4302,9 @@
+       path.resolve(input.worktreePath ?? input.cwd),
+       openWithWorkspaceLease(input).pipe(
+         Effect.scoped,
+-        Effect.map((session) => snapshot(session, supportsSnapshotSequenceState)),
++        Effect.map((session) =>
++          showRecoveryNotice(input, snapshot(session, supportsSnapshotSequenceState)),
++        ),
+       ),
+     );
+
+@@ -4296,6 +4356,14 @@
+     }
+
+     const session = existing.value;
++    if (
++      session.writerIdentity !== (yield* verifyWriter(input)) ||
++      (session.writerIdentity && session.cwd !== input.cwd)
++    ) {
++      yield* stopProcess(session);
++      if (input.resume || !input.cwd || !input.restartIfNotRunning)
++        return yield* new TerminalProcessChangedError();
++    }
+     const targetCols = input.cols ?? session.cols;
+     const targetRows = input.rows ?? session.rows;
+
+@@ -4322,7 +4390,8 @@
+     if (!input.resume && input.stopOnSettle !== undefined) {
+       session.stopOnSettle = input.stopOnSettle;
+     }
+-    return snapshotForAttach(session, input);
++    const result = snapshotForAttach(session, input);
++    return input.resume ? result : showRecoveryNotice(input, result);
+   });
+
+   const listMetadata = readManagerState.pipe(
+@@ -4734,6 +4803,14 @@
+     }
+     const session = found.value;
+     const process = session.process;
++    if (session.writerIdentity !== null) {
++      const current = yield* fileSystem.lstat(session.cwd).pipe(
++        Effect.map(EtraWorkspace.directoryIdentity),
++        Effect.orElseSucceed(() => null),
++      );
++      if (session.writerIdentity !== current || session.process !== process)
++        return yield* new TerminalProcessChangedError();
++    }
+     if (
+       input.expectedPid !== undefined &&
+       (process?.pid !== input.expectedPid || session.status !== "running")
+diff --git a/apps/server/src/workspace/EtraWorkspace.ts b/apps/server/src/workspace/EtraWorkspace.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/server/src/workspace/EtraWorkspace.ts
+@@ -0,0 +1,221 @@
++import * as NodeServices from "@effect/platform-node/NodeServices";
++import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
++import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
++import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
++import * as DateTime from "effect/DateTime";
++import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
++import * as HostProcess from "@t3tools/shared/HostProcess";
++import * as Effect from "effect/Effect";
++import * as FileSystem from "effect/FileSystem";
++import * as Option from "effect/Option";
++import * as Path from "effect/Path";
++import * as Schema from "effect/Schema";
++import * as ProcessRunner from "../processRunner.ts";
++
++export class EtraWorkspaceError extends Schema.TaggedError<EtraWorkspaceError>()(
++  "EtraWorkspaceError",
++  { cause: Schema.optional(Schema.Defect()), detail: Schema.optional(Schema.String) },
++) {
++  override get message() {
++    if (this.detail?.includes("the parent has no saved work"))
++      return "ETRA has no saved parent. Open the parent conversation’s terminal first, then retry.";
++    return this.detail
++      ? "ETRA could not verify the writer folder. " + this.detail
++      : "ETRA could not verify the writer folder. Check the owner registry and the ETRA service.";
++  }
++}
++
++interface Thread {
++  readonly id: ThreadId;
++  readonly projectId: ProjectId;
++  readonly lineage?: { readonly parentThreadId: ThreadId | null };
++}
++
++// Only internal server code can put this symbol on a terminal launch. null is a
++// checked, unmanaged project. An absent key has not passed the bridge.
++export const terminalWriter = Symbol("ETRA terminal writer");
++export const terminalNotice = Symbol("ETRA terminal notice");
++
++export const directoryIdentity = (stat: FileSystem.File.Info) =>
++  stat.type === "Directory" && Option.isSome(stat.ino) ? `${stat.dev}:${stat.ino.value}` : null;
++
++const isWorkspaceError = Schema.is(EtraWorkspaceError);
++const projectIds = Schema.fromJsonString(Schema.NonEmptyArray(Schema.NonEmptyString));
++const encodeRequest = Schema.encodeEffect(Schema.fromJsonString(Schema.Json));
++const response = Schema.fromJsonString(
++  Schema.Union([
++    Schema.Struct({ managed: Schema.Literal(false) }),
++    Schema.Struct({
++      managed: Schema.Literal(true),
++      cwd: Schema.NonEmptyString,
++      checkpoint: Schema.NonEmptyString,
++    }),
++  ]),
++);
++
++export const configured = Effect.map(
++  HostProcess.Environment,
++  (env) =>
++    env.T3_ETRA_BRIDGE !== undefined ||
++    env.T3_ETRA_REGISTRY !== undefined ||
++    env.T3_ETRA_PROJECT_IDS !== undefined,
++);
++
++// Only the server environment and persisted thread identity select a writer. The client
++// may still name the original checkout (or any subdirectory of it) as the requested cwd.
++export const writer = Effect.fn("EtraWorkspace.writer")(function* (
++  thread: Thread | null,
++  expectedId: string,
++  operation?: "begin" | "resume" | { interrupted: boolean },
++) {
++  if (!(yield* configured)) return;
++  const env = yield* HostProcess.Environment;
++  const {
++    T3_ETRA_BRIDGE: command,
++    T3_ETRA_REGISTRY: registry,
++    T3_ETRA_PROJECT_IDS: expected,
++  } = env;
++  if (
++    !thread ||
++    thread.id !== expectedId ||
++    !thread.projectId.trim() ||
++    !expectedId.trim() ||
++    !command ||
++    !registry ||
++    !expected
++  )
++    return yield* new EtraWorkspaceError({});
++  // A delegatedFrom thread lives on a different server. Only a local lineage
++  // identifies a parent writer in this registry.
++  const parent = thread.lineage?.parentThreadId;
++  return yield* Effect.gen(function* () {
++    const path = yield* Path.Path;
++    if (!path.isAbsolute(command) || !path.isAbsolute(registry))
++      return yield* new EtraWorkspaceError({});
++    const ids = yield* Schema.decodeEffect(projectIds)(expected);
++    if (ids.some((id) => !id.trim() || id.trim() !== id)) return yield* new EtraWorkspaceError({});
++    const runner = yield* ProcessRunner.make();
++    const result = yield* runner.run({
++      command,
++      args: [],
++      env,
++      stdin: yield* encodeRequest({
++        op: typeof operation === "object" ? "capture" : "prepare",
++        project_id: thread.projectId,
++        thread_id: thread.id,
++        ...(parent == null ? {} : { parent_thread_id: parent }),
++        // The bridge uses terminal:true for preparation without opening a
++        // provider turn. This also applies to restore, launch and policy checks.
++        ...(operation === "begin"
++          ? {}
++          : operation === "resume"
++            ? { resume: true }
++            : (operation ?? { terminal: true })),
++      }),
++      maxOutputBytes: 16_384,
++      outputMode: "truncate",
++      truncatedMarker: "\n[ETRA output truncated]",
++      timeout: "5 minutes", // The project lock alone may take two minutes.
++    });
++    const notice = result.stderr.trim();
++    if (notice) yield* Effect.logWarning("ETRA bridge", { threadId: thread.id, notice });
++    if (result.code !== 0 || result.stdoutInvalidUtf8 || result.stdoutTruncated)
++      return yield* new EtraWorkspaceError({ cause: result.stderr, detail: notice });
++    const parsed = yield* Schema.decodeEffect(response, { onExcessProperty: "error" })(
++      result.stdout,
++    );
++    if (parsed.managed !== ids.includes(thread.projectId))
++      return yield* new EtraWorkspaceError({
++        detail: "The project registry and T3_ETRA_PROJECT_IDS disagree.",
++      });
++    if (!parsed.managed) return;
++    const fs = yield* FileSystem.FileSystem;
++    if (
++      !path.isAbsolute(parsed.cwd) ||
++      path.dirname(parsed.cwd) === parsed.cwd ||
++      !parsed.checkpoint.trim()
++    )
++      return yield* new EtraWorkspaceError({});
++    const identity = directoryIdentity(yield* fs.lstat(parsed.cwd));
++    if (identity === null) return yield* new EtraWorkspaceError({});
++    return { ...parsed, identity, notice };
++  }).pipe(
++    Effect.provide(NodeServices.layer),
++    Effect.mapError((cause) =>
++      isWorkspaceError(cause) ? cause : new EtraWorkspaceError({ cause }),
++    ),
++  );
++});
++
++export const beginTurn = Effect.fn("EtraWorkspace.beginTurn")(function* (
++  thread: Thread,
++  prepared: { readonly cwd: string; readonly identity: string },
++) {
++  const active = yield* writer(thread, thread.id, "begin");
++  if (active?.cwd !== prepared.cwd || active.identity !== prepared.identity)
++    return yield* new EtraWorkspaceError({
++      detail: "The writer changed during session setup. Retry the turn.",
++    });
++});
++
++export const notice = Effect.fn("EtraWorkspace.notice")(function* (
++  ids: IdAllocator.IdAllocatorV2["Service"],
++  run: OrchestrationV2Run,
++  phase: "prepare" | "capture",
++  message: string,
++) {
++  const occurredAt = yield* DateTime.now;
++  return {
++    id: yield* ids.allocate.event({ threadId: run.threadId }),
++    type: "turn-item.updated" as const,
++    threadId: run.threadId,
++    runId: run.id,
++    occurredAt,
++    payload: {
++      id: ids.derive.runSignalTurnItem({ runId: run.id, signal: "etra-" + phase }),
++      threadId: run.threadId,
++      runId: run.id,
++      nodeId: run.rootNodeId,
++      providerThreadId: run.providerThreadId,
++      providerTurnId: null,
++      nativeItemRef: null,
++      parentItemId: null,
++      ordinal: 0,
++      status: "completed" as const,
++      title: "ETRA recovery",
++      startedAt: occurredAt,
++      completedAt: occurredAt,
++      updatedAt: occurredAt,
++      type: "system_notice" as const,
++      level: "warning" as const,
++      message,
++    },
++  };
++});
++
++export function turnPolicy(policy: ProviderAdapter.ProviderAdapterRuntimePolicy, cwd: string) {
++  const { workspace: _workspace, environment: _environment, ...base } = policy;
++  const sandbox = policy.sandboxPolicy;
++  const writable =
++    policy.runtimeMode !== "approval-required" &&
++    (sandbox === undefined ||
++      (typeof sandbox === "object" &&
++        sandbox !== null &&
++        "type" in sandbox &&
++        (sandbox.type === "workspaceWrite" || sandbox.type === "dangerFullAccess")));
++  return {
++    ...base,
++    cwd,
++    runtimeMode: writable ? ("auto-accept-edits" as const) : ("approval-required" as const),
++    approvalPolicy: "never",
++    sandboxPolicy: writable
++      ? {
++          type: "workspaceWrite",
++          writableRoots: [cwd],
++          excludeSlashTmp: true,
++          excludeTmpdirEnvVar: true,
++          networkAccess: false,
++        }
++      : { type: "readOnly" },
++  };
++}
+diff --git a/apps/server/src/workspace/restoreMissingWorktree.ts b/apps/server/src/workspace/restoreMissingWorktree.ts
+--- a/apps/server/src/workspace/restoreMissingWorktree.ts
++++ b/apps/server/src/workspace/restoreMissingWorktree.ts
+@@ -1,7 +1,7 @@
+ import { ThreadId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+ import type { OrchestrationV2LinkOrigin } from "@t3tools/contracts/orchestrationV2";
+ import type { Project } from "@t3tools/contracts/project";
+-import type { TerminalCwdNotFoundError } from "@t3tools/contracts/terminal";
++import { TerminalCwdStatError, type TerminalCwdNotFoundError } from "@t3tools/contracts/terminal";
+ import * as Context from "effect/Context";
+ import * as Digest from "effect/crypto/Digest";
+ import * as Hex from "effect/encoding/Hex";
+@@ -23,6 +23,7 @@
+ import { isWithinRoot } from "./KnownWorkspaces.ts";
+ import { withWorkspaceLease } from "./workspaceLease.ts";
+ import * as TaskFolders from "./TaskFolders.ts";
++import * as EtraWorkspace from "./EtraWorkspace.ts";
+ import { TerminalCwdRecovery } from "../terminal/Manager.ts";
+
+ export class WorktreeRecreateError extends Schema.TaggedError<WorktreeRecreateError>()(
+@@ -458,6 +459,7 @@
+ });
+
+ type RestoreError =
++  | EtraWorkspace.EtraWorkspaceError
+   | WorktreeRecreateError
+   | WorktreeRecreateNoBaseError
+   | TaskFolders.TaskFolderCheckoutBlockedError;
+@@ -535,6 +537,8 @@
+     const restore = yield* makeRestoreMissingWorktree(markSetupPending);
+     const restoreLeased = Effect.fn("ThreadWorktreeRestore.restoreLeased")(
+       function* (thread: WorktreeThread) {
++        if (thread.worktreePath === null || (yield* EtraWorkspace.writer(thread, thread.id)))
++          return;
+         const result = yield* restore(thread);
+         if (result !== undefined) yield* markSetupPending(result.worktreePath);
+       },
+@@ -615,10 +619,26 @@
+       readonly cwd?: string | undefined;
+       readonly worktreePath?: string | null | undefined;
+     },
+-  >(input: Input) {
++  >(requested: Input) {
++    const input = { ...requested, [EtraWorkspace.terminalWriter]: null };
+     const thread = yield* getThreadShell(ThreadId.make(input.threadId)).pipe(
+       Effect.orElseSucceed(() => null),
+     );
++    const writer = yield* EtraWorkspace.writer(thread, input.threadId).pipe(
++      Effect.mapError((cause) => new TerminalCwdStatError({ cwd: "ETRA writer folder", cause })),
++    );
++    if (writer) {
++      return {
++        input: {
++          ...input,
++          cwd: writer.cwd,
++          worktreePath: writer.cwd,
++          [EtraWorkspace.terminalWriter]: writer.identity,
++          [EtraWorkspace.terminalNotice]: writer.notice,
++        },
++        recover: TerminalCwdRecovery.defaultValue(),
++      };
++    }
+     const worktreePath = thread?.worktreePath ?? null;
+     if (
+       thread === null ||
+diff --git a/apps/server/stories/EtraWorkspace.story.ts b/apps/server/stories/EtraWorkspace.story.ts
+new file mode 100644
+--- /dev/null
++++ b/apps/server/stories/EtraWorkspace.story.ts
+@@ -0,0 +1,241 @@
++import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
++import * as CodexAdapter from "../src/orchestration-v2/Adapters/CodexAdapter.ts";
++import * as NodeServices from "@effect/platform-node/NodeServices";
++import { assert, it } from "@effect/vitest";
++import * as Effect from "effect/Effect";
++import * as FileSystem from "effect/FileSystem";
++import { vi } from "vite-plus/test";
++import { Provider, Story, Thread } from "../testkit/story/Story.ts";
++
++const story = Story.make({ name: "etra" });
++const parent = Thread.ref("parent");
++const child = Thread.ref("child");
++
++const fixture = Effect.gen(function* () {
++  const fs = yield* FileSystem.FileSystem;
++  const root = yield* fs.realPath(yield* fs.makeTempDirectoryScoped({ prefix: "t3-etratest-" }));
++  const registry = root + "/registry";
++  const bridge = root + "/bridge";
++  yield* fs.makeDirectory(root + "/parent");
++  yield* fs.makeDirectory(root + "/child");
++  yield* fs.writeFileString(
++    bridge,
++    `#!/usr/bin/env node
++const fs = require("node:fs");
++const path = process.env.T3_ETRA_REGISTRY;
++const request = JSON.parse(fs.readFileSync(0, "utf8"));
++fs.appendFileSync(path, JSON.stringify(request) + "\\n");
++if (request.project_id !== "project:etra") process.exit(1);
++const folder = request.parent_thread_id === "thread:parent" ? "child" : "parent";
++if (fs.existsSync(path + ".unmanaged")) {
++  console.log('{"managed":false}');
++  process.exit(0);
++}
++if (request.op === "capture" && fs.existsSync(path + ".rotate")) fs.writeFileSync(path + ".replace", "");
++if (fs.existsSync(path + ".warn")) {
++  if (request.resume) console.error("etra-t3: not saved: .secret");
++  if (request.op === "capture") console.error("etra-t3: not saved: .env" + "x".repeat(17000));
++}
++if (request.op === "prepare" && fs.existsSync(path + ".replace") && !fs.existsSync(__dirname + "/old")) {
++  fs.renameSync(__dirname + "/parent", __dirname + "/old");
++  fs.mkdirSync(__dirname + "/parent");
++}
++console.log(JSON.stringify({ managed: true, cwd: __dirname + "/" + folder, checkpoint: "revision" }));
++`,
++  );
++  yield* fs.chmod(bridge, 0o700);
++  yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
++  vi.stubEnv("T3_ETRA_BRIDGE", bridge);
++  vi.stubEnv("T3_ETRA_PROJECT_IDS", '["project:etra"]');
++  vi.stubEnv("T3_ETRA_REGISTRY", registry);
++  return { root, registry, fs, bridge };
++});
++
++it.effect("uses the registered writer for turns and delegates and captures partial work", () =>
++  Effect.gen(function* () {
++    const { root, registry, fs } = yield* fixture;
++    yield* story(
++      Story.when(Thread.create(parent, { worktreePath: root })),
++      Story.when(Thread.send(parent, "Start")),
++      Story.call(Provider.startTurn, { threadId: parent, cwd: root + "/parent" }),
++      Story.succeed(Provider.startTurn),
++      Story.emit(Provider.turnRunning(parent)),
++      Story.when(Thread.delegate(parent, "Child", { as: child })),
++      Story.call(Provider.startTurn, { threadId: child, cwd: root + "/child" }),
++      Story.succeed(Provider.startTurn),
++      Story.emit(Provider.turnRunning(child)),
++      Story.emit(Provider.turnInterrupted(parent)),
++      Story.emit(Provider.turnCompleted(child)),
++      Story.call(Provider.startTurn, { threadId: parent, cwd: root + "/parent" }),
++      Story.succeed(Provider.startTurn),
++    );
++    const recorded = (yield* fs.readFileString(registry))
++      .trim()
++      .split("\n")
++      .map((line) => JSON.parse(line));
++    assert.deepEqual(
++      recorded
++        .filter((request) => request.op === "capture")
++        .map((request) => [request.thread_id === parent, request.interrupted]),
++      [
++        [true, true],
++        [false, false],
++      ],
++    );
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect("refuses a configured writer failure before opening a provider", () =>
++  Effect.gen(function* () {
++    const { root, bridge, fs } = yield* fixture;
++    yield* fs.writeFileString(
++      bridge,
++      "#!/bin/sh\necho 'etra-t3: the parent has no saved work' >&2\nexit 1\n",
++    );
++    yield* story(
++      Story.when(Thread.create(parent, { worktreePath: root })),
++      Story.when(Thread.send(parent, "Stop")),
++      Story.runs(parent, ["failed"]),
++      Story.projection(parent, ({ turnItems }) => {
++        assert.match(
++          turnItems.findLast((item) => item.type === "error")?.failure?.message ?? "",
++          /open the parent/i,
++        );
++      }),
++    );
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect("refuses a generic rewind that could restore the original checkout", () =>
++  Effect.gen(function* () {
++    yield* fixture;
++    const rejected = yield* story(
++      Story.runningTurn(parent, "Work"),
++      Story.emit(Provider.turnCompleted(parent)),
++      Story.when(Thread.rollback(parent, 0, { restoreFiles: false })),
++      Story.runs(parent, ["completed"]),
++    ).pipe(Effect.flip);
++    assert.include(rejected.reason, "failed outbox effects: provider-thread.rollback");
++    assert.notInclude(rejected.reason, "unanswered provider calls");
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect.each(["full-access", "approval-required"] as const)(
++  "limits a managed %s Codex turn at the app-server boundary",
++  (runtimeMode) =>
++    Effect.gen(function* () {
++      const { root } = yield* fixture;
++      let actual: ProviderAdapter.ProviderAdapterTurnInput | undefined;
++      yield* story(
++        Story.when(Thread.create(parent, { runtimeMode })),
++        Story.when(Thread.send(parent, "Edit")),
++        Story.call(Provider.startTurn, { threadId: parent }),
++        Story.fail(Provider.startTurn, (view) => {
++          actual = view.raw;
++          return Provider.startError("Stop after request inspection", {
++            refusedBeforePrompt: true,
++          })(view);
++        }),
++      );
++      assert.isDefined(actual);
++      const params = yield* CodexAdapter.buildCodexTurnStartParams({
++        nativeThreadId: "local-test",
++        codexInput: [{ type: "text", text: "Edit" }],
++        modelSelection: actual.modelSelection,
++        runtimePolicy: actual.runtimePolicy,
++      });
++      assert.equal(params.cwd, root + "/parent");
++      assert.equal(params.approvalPolicy, "never");
++      assert.deepEqual(
++        params.sandboxPolicy,
++        runtimeMode === "approval-required"
++          ? { type: "readOnly" }
++          : {
++              type: "workspaceWrite",
++              writableRoots: [root + "/parent"],
++              excludeSlashTmp: true,
++              excludeTmpdirEnvVar: true,
++              networkAccess: false,
++            },
++      );
++    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect("keeps the shared session when recovery replaces the writer at the same path", () =>
++  Effect.gen(function* () {
++    const { registry, root, fs } = yield* fixture;
++    const run = Story.make({ name: "etra", providers: { codex: { scriptOpenSession: true } } });
++    const cwd = root + "/parent";
++    yield* fs.writeFileString(registry + ".rotate", "");
++    yield* run(
++      Story.when(Thread.create(parent)),
++      Story.when(Thread.send(parent, "First")),
++      Story.call(Provider.openSession, { threadId: parent, cwd }),
++      Story.succeed(Provider.openSession),
++      Story.turnStarts(parent),
++      Story.emit(Provider.turnCompleted(parent)),
++      Story.when(Thread.send(parent, "Next")),
++      Story.call(Provider.unloadThread, { threadId: parent }),
++      Story.succeed(Provider.unloadThread),
++      Story.turnStarts(parent),
++    );
++    assert.isTrue(yield* fs.exists(registry + ".replace"));
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect("blocks unsupported providers only for managed projects", () =>
++  Effect.gen(function* () {
++    const { registry, root, fs } = yield* fixture;
++    const other = Story.make({ name: "etra", providers: { other: { driver: "claudeAgent" } } });
++    const send = [
++      Story.when(Thread.create(parent, { worktreePath: root })),
++      Story.when(Thread.send(parent, "Work")),
++    ];
++    yield* other(...send, Story.runs(parent, ["failed"]));
++    assert.include(yield* fs.readFileString(registry), '"terminal":true');
++    vi.stubEnv("T3_ETRA_PROJECT_IDS", '["other"]');
++    yield* fs.writeFileString(registry + ".unmanaged", "");
++    yield* other(
++      ...send,
++      Story.call(Provider.startTurn, { threadId: parent, cwd: root }),
++      Story.succeed(Provider.startTurn),
++    );
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect("does not open or capture an ETRA writer for a stop before the session opens", () =>
++  Effect.gen(function* () {
++    const { registry, fs } = yield* fixture;
++    const run = Story.make({ name: "etra", providers: { codex: { scriptOpenSession: true } } });
++    yield* run(
++      Story.when(Thread.create(parent)),
++      Story.when(Thread.send(parent, "Work")),
++      Story.call(Provider.openSession, { threadId: parent }),
++      Story.when(Thread.stop(parent)),
++      Story.runs(parent, ["interrupted"]),
++    );
++    const requests = (yield* fs.readFileString(registry)).trim().split("\n");
++    assert.include(requests[0]!, '"resume":true');
++    for (const request of requests.slice(1)) assert.include(request, '"terminal":true');
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
++
++it.effect("shows the ETRA recovery exclusions in the completed turn", () =>
++  Effect.gen(function* () {
++    const { registry, fs } = yield* fixture;
++    yield* fs.writeFileString(registry + ".warn", "");
++    yield* story(
++      Story.runningTurn(parent, "Work"),
++      Story.emit(Provider.turnCompleted(parent)),
++      Story.projection(parent, ({ turnItems }) => {
++        const notices = turnItems
++          .filter((item) => item.type === "system_notice")
++          .map((item) => item.message)
++          .join("\n");
++        assert.include(notices, "not saved: .secret");
++        assert.include(notices, "not saved: .env");
++        assert.include(notices, "truncated");
++      }),
++    );
++  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
++);
