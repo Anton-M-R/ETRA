@@ -104,4 +104,8 @@ A check can miss dependencies you did not record and files outside the declared 
 
 A [release](docs/integration.md#freeze-and-recover) fixes one configuration at a Git commit. Verification reads the original Git data without rerunning tests. Release inputs must match regular Git blobs byte for byte. Git LFS pointers and filters that change the bytes are unsupported.
 
+## Testing the 0.2.0 development build
+
+The standalone [`etrad` local draft history tool](https://github.com/Anton-M-R/ETRA/blob/main/service/README.md) in `service/` is built from source separately. It is not included in the 0.1.0 archives. Use it only with disposable scratch copies and a separate local store. It only saves drafts and has no protected approval channel or release operation.
+
 [Development and tests](docs/testing.md) · [MIT License](LICENSE)
