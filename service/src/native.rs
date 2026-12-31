@@ -99,15 +99,25 @@ fn changes(old: &BTreeMap<String, Value>, new: &BTreeMap<String, Value>) -> Vec<
         .collect()
 }
 
+enum CopyStage<'a> {
+    Publish(&'a Path),
+    Rescan(&'a tempfile::TempDir),
+}
+
 fn verified_copy(
     project: &Project,
     scan: &Scan,
     source: &Path,
-    stage: &Path,
+    stage: CopyStage<'_>,
     selected: &BTreeMap<String, Value>,
     previous: Option<&BTreeMap<String, Value>>,
 ) -> Result<Vec<tree::Entry>> {
-    Scan::copy(source, stage, selected)?;
+    // Rescan discards the copy after capture. Only adoption publishes it.
+    let (stage, publish) = match stage {
+        CopyStage::Publish(path) => (path, true),
+        CopyStage::Rescan(temp) => (temp.path(), false),
+    };
+    Scan::copy(source, stage, selected, publish)?;
     let entries = tree::capture(project, stage)?;
     ensure!(
         serde_json::to_value(&entries)? == json!(selected.values().collect::<Vec<_>>()),
@@ -460,7 +470,14 @@ impl Project {
                     "inventory_changed"
                 );
                 let selected = scan.select(&include)?;
-                let entries = verified_copy(self, &scan, source, stage, &selected, None)?;
+                let entries = verified_copy(
+                    self,
+                    &scan,
+                    source,
+                    CopyStage::Publish(stage),
+                    &selected,
+                    None,
+                )?;
                 selected_records = analysis::legacy_selection(&scan, &selected);
                 let omitted = scan
                     .entries
@@ -586,8 +603,14 @@ impl Project {
             );
             if save && !delta.is_empty() {
                 let stage = tempfile::tempdir_in(self.root.join(STAGING))?;
-                let entries =
-                    verified_copy(self, &scan, &root, stage.path(), &scan.entries, Some(&old))?;
+                let entries = verified_copy(
+                    self,
+                    &scan,
+                    &root,
+                    CopyStage::Rescan(&stage),
+                    &scan.entries,
+                    Some(&old),
+                )?;
                 ensure!(
                     same_directory(&root, &expected)?,
                     "working directory changed"

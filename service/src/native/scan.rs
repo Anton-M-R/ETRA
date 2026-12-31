@@ -294,7 +294,12 @@ impl Scan {
             .collect())
     }
 
-    pub fn copy(root: &Path, stage: &Path, selected: &BTreeMap<String, Value>) -> Result<()> {
+    pub fn copy(
+        root: &Path,
+        stage: &Path,
+        selected: &BTreeMap<String, Value>,
+        publish: bool,
+    ) -> Result<()> {
         for (name, entry) in selected {
             let path = stage.join(name);
             if entry["kind"] == "directory" {
@@ -306,12 +311,16 @@ impl Scan {
                 output.set_permissions(Permissions::from_mode(
                     0o600 | entry["execute"].as_u64().unwrap() as u32,
                 ))?;
-                output.sync_all()?;
+                if publish {
+                    output.sync_all()?;
+                }
             }
         }
-        for (name, entry) in selected.iter().rev() {
-            if entry["kind"] == "directory" {
-                File::open(stage.join(name))?.sync_all()?;
+        if publish {
+            for (name, entry) in selected.iter().rev() {
+                if entry["kind"] == "directory" {
+                    File::open(stage.join(name))?.sync_all()?;
+                }
             }
         }
         Ok(())
