@@ -62,7 +62,7 @@ def trial(root, env):
             require(reply.get("id") == number and "result" in reply, reply or f"EOF on {method}")
             return reply["result"]
 
-        init = call(1, "initialize", clientInfo={"name": "etra", "version": "0.3.0"})
+        init = call(1, "initialize", clientInfo={"name": "etra", "version": "0.3.1"})
         require(Path(init["codexHome"]).resolve().is_relative_to(root), "unexpected Codex home")
         print('{"method":"initialized"}', file=app.stdin, flush=True)
         account = call(2, "account/read", refreshToken=False)
