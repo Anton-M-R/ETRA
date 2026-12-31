@@ -1,4 +1,4 @@
-# etrad 0.2.0
+# etrad
 
 `etrad` keeps the design history of one owner on one computer. It saves complete drafts, records owner decisions and checks retained files. [ETRA for Mac](../README.md#start-on-a-mac) uses it for every operation. You can also run it from a shell on macOS or Linux. Each command opens the project, runs one operation and exits.
 
@@ -19,7 +19,15 @@ Keep the project store, each source and each working copy in separate directorie
 | Backup, restore, exchange and merge | [Recovery](docs/recovery.md) |
 | Delegation to agents | [Agent coordination](../agents/README.md) |
 
-Use `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` for the [current bill](docs/library.md#current-bill). Other operations below the first row use `etrad api STORE`. It takes one JSON object on stdin and prints one JSON object. Both commands require owner access.
+All rows except the first use `etrad api STORE`. It takes one JSON object on stdin and prints one JSON object. This command requires owner access.
+
+## Unreleased local trial
+
+Use the service built from this checkout for the following tasks. The published 0.2.0 binaries lack these operations.
+
+- Use the owner API to [record a build by serial number](docs/manufacturing.md) or [enter orders and receipts](docs/library.md#orders-and-receipts). A worker grant does not permit either write.
+- Run `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` as the owner to see the [current bill](docs/library.md#current-bill). It can miss unrecorded orders. Do not automate purchases or approvals from these results.
+- To try [T3 working copies](../integrations/t3/README.md), use a patched T3 server and [configure the bridge](../integrations/t3/bridge/README.md).
 
 ## Try a handoff
 

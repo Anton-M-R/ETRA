@@ -11,7 +11,7 @@ ETRA keeps design proposals, the reasons for each choice and the evidence behind
 
 **0.2.0 is a prerelease for practical testing.** Use copies of your projects and keep your normal backups. Version 1.0.0 is reserved until the project owner has validated ETRA in their own work.
 
-[Install](#install) · [Mac app](#start-on-a-mac) · [Recovery](#back-up-and-recover) · [Agents](#work-with-agents) · [Git CLI](#use-etra-in-a-git-repository) · [Limits](#limits)
+[Install](#install) · [Mac app](#start-on-a-mac) · [Recovery](#back-up-and-recover) · [Agents](#work-with-agents) · [Local trial](#unreleased-local-trial) · [Git CLI](#use-etra-in-a-git-repository) · [Limits](#limits)
 
 ## Install
 
@@ -48,6 +48,14 @@ An agent is optional. You set the goal and delegate a question with limits. The 
 - **Isolated commands.** The [worker](worker/README.md) runs a command on a saved copy in a new Linux VM. You or the host start it, not the agent. It needs Apple silicon and Lima 2.x.
 
 Give an agent the handoff folder or the MCP tools. Do not give it the project folder. Disable the shell, file and web tools of a connected agent. An agent with a shell under your user account can act as the owner. See the [instructions for agents](docs/agent-guidance.md).
+
+## Unreleased local trial
+
+Build `etrad` from this checkout and use copies of your projects. The published 0.2.0 archives do not include these features.
+
+Only the owner can [record what was installed on each unit](service/docs/manufacturing.md) and [enter orders and receipts](service/docs/library.md#orders-and-receipts). ETRA cannot verify an installation or detect an order you omit. Do not automate purchases or build approvals from these records.
+
+The [T3 trial](integrations/t3/README.md) gives each conversation its own working copy. It requires a patched T3 server and the [ETRA bridge](integrations/t3/bridge/README.md).
 
 ## Compatibility and upgrades
 
