@@ -1,11 +1,14 @@
 //! Single-owner local history. A Project holds the store lock until its connection closes.
+mod agents;
 mod api;
 mod assessment;
 mod decisions;
 pub mod engineering;
 mod evidence;
+mod library;
 mod native;
 mod paths;
+mod recovery;
 mod tree;
 
 use anyhow::{Context, Result, ensure};

@@ -53,8 +53,11 @@ impl Project {
             "goal" | "select" | "pause" | "undo" | "observe" | "resolve" | "check" | "release" => {
                 self.decide(request)?
             }
+            op if op.starts_with("agent.") => self.agent_api(request)?,
             op if op.starts_with("evidence.") => self.evidence_api(request)?,
+            op if op.starts_with("library.") => self.library_api(request)?,
             op if op.starts_with("native.") => self.native_api(request)?,
+            op if op.starts_with("recovery.") => self.recovery_api(request)?,
             "engineering" => self.assess_checkpoint(request)?,
             op => bail!("unsupported operation: {op}"),
         };

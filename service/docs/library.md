@@ -1,0 +1,201 @@
+# Project libraries and shared stock
+
+Send one JSON object to `etrad api STORE` on stdin. The Rust entry point is
+`Project::library_api(&mut self, request: &serde_json::Value)`. The API adds
+`protocol` and `project` to each flat response. This is an owner channel. It
+gives a worker no rights. A request opens and locks only STORE. Projects
+exchange packages by value, so no request reads another project's path.
+
+Each write needs a nonempty `request_id` and `reason`. Reads take neither.
+An identical retry returns the original receipt. A changed body returns
+`request_mismatch`. Library request IDs are separate from draft and decision
+request IDs. The service refuses unknown fields. IDs are lowercase UUIDs, except
+stock action IDs. Times are Unix seconds. A field marked `?` is optional.
+
+## Local library
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `library.save` | `content`, `entry?`, `expected?`, `base?`, `correction?` | `entry`, `revision`, `number`, `parent`, `origin`, `correction`, `missing` |
+| `library.fork` | `from` (revision) | The same receipt, for a new local entry. |
+| `library.adopt` | `entry`, `revision` (null withdraws), `expected?` (adopted revision) | `entry`, `revision`, `previous`, `missing` |
+| `library.status` | | `entries`, `bindings`, `grants`, `sources` |
+| `library.show` | `revision` | The record with `head`, `local`, `adopted`, `missing`, `correction` and `related_from`. |
+| `library.history` | `entry` | `revisions`, `adoptions` |
+| `library.compare` | `left`, `right` (revisions) | `changes` by content field, each with `before` and `after`. |
+| `library.artifact` | `revision`, `name` | `sha256`, `size`, `hex` |
+| `library.receipt` | `request_id` | `recorded`, `conclusive`, and the original `receipt` if there is one. |
+
+Omit `entry` for a new entry. To edit one, supply `entry` and its head as
+`expected`. Every edit is a new revision. The adopted revision stays in force
+until `library.adopt` replaces it. An imported entry is read-only. Fork it to
+edit it. After you take a newer upstream revision into account, name it as `base`.
+
+```json
+{
+  "op": "library.save", "request_id": "rise-1", "reason": "First hot test.",
+  "content": {
+    "kind": "method", "title": "Cable temperature rise",
+    "applies_to": {
+      "roles": ["cable"],
+      "conditions": {"ambient": {"unit": "degC", "max": "40"}}
+    },
+    "requires": [], "relations": [],
+    "artifacts": [{"name": "trace", "checkpoint": "<uuid>", "path": "trace.csv"}],
+    "body": {"steps": "Any JSON that the project needs."}
+  }
+}
+```
+
+`kind`, `title` and `body` are required. The service gives `kind` and `body`
+no meaning. `requires` lists revision IDs. A relation is
+`{"type":"equivalent","revision":"<uuid>"}` with any type. Use a relation to
+keep an equivalence, dispute or counterexample. An artifact comes from a retained
+checkpoint. Give only its `name` to keep it from the previous revision.
+
+A condition uses `min` or `above`, `max` or `below`, and a `unit`. Or it uses
+`any_of` with text values. Numbers are plain decimal strings of any length.
+There is no unit conversion. Different units give an unknown match.
+
+## Local use and corrections
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `library.bind` | `subject`, `expected?` (previous `binding`), `roles?`, `conditions?`, `uses?` (revisions), `notes?`, `active?` | The complete binding with its new ID and `missing`. |
+| `library.review` | `checkpoint?` | `subjects`, each with `rules` and `corrections`, and `coverage`. |
+| `library.dispose` | `correction` (revision), `subject`, `action`, `premises?` | `action`, `premises`, `binding` |
+
+A binding records local facts anew. A fact needs a `basis` and either `value` or
+`min` and `max`, for example `{"unit":"degC","value":"22","basis":"measurement"}`.
+Text has a `value` and no unit. Omitted roles are unknown. An empty list means none.
+A checkpoint adds the occurrences and roles of its `etra.json`, also without
+a binding. See [Engineering checks](engineering.md).
+
+Each rule has a `match` of `inside`, `outside` or `unknown`, and `reasons`.
+Its `effect` is `obligation`, `question` or `excluded` for an adopted revision,
+and `lead` for other matching heads. An entry without a scope cannot be adopted.
+
+To correct an entry, save its next revision with
+`"correction":{"affects":<scope>,"reason":"…"}`. Without roles in `affects`, the
+service uses the roles of the entry. A review checks every active subject, whether or
+not a link exists. A use is `linked` through its revisions, their forks and `requires`.
+
+| `effect` | Meaning |
+| --- | --- |
+| `assess` | The correction applies. |
+| `question` | A role or condition is not established. |
+| `excluded` | A recorded fact puts the subject outside the scope. |
+| `incorporated` | Every linked revision already contains the correction. |
+| `settled`, `deferred` | A current disposition exists. |
+
+`action` is `accept`, `adapt`, `dispute`, `defer` or `dismiss`. A dismissal must
+name recorded conditions as `premises`. A disposition reopens when its premises,
+the roles or the uses change. Without premises, any condition reopens it.
+A correction never edits or replaces a local revision.
+
+## Permitted reuse
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `library.grant` | `destination` (project), `entry` (or `*`), `access`, `allow`, `onward?` | The grant. |
+| `library.discover` | `destination`, `text?`, `roles?`, `conditions?` | `results` without `body` or files. |
+| `library.export` | `destination`, `revision` | `package` |
+| `library.import` | `package` | `package` (its ID), `added`, `present`, `corrections`, `missing` |
+| `library.acknowledge` | `destination`, `package` (ID) | The same two fields. |
+| `library.pending` | | `pending` corrections, each with `destination`, `revision` and `allowed`. |
+
+There is no sharing without a grant. `search` and `transfer` are separate.
+The latest grant for an entry overrides the latest grant for `*`. A `*` grant
+covers all current and future entries. The search result discloses the kind, title,
+scope, adoption state and IDs. It does not tell the receiver about hidden entries.
+
+A package holds the exact revision, the references and files that the grants permit,
+all known corrections of those entries, and a list of missing material. It does not say
+why a reference is unavailable. The IDs and text in a permitted entry are part of that
+entry. Read the entry before you grant it. Local reasons, bindings, adoptions and
+dispositions stay out. The file limit is 16 MiB in each package. The record limit is 1 MiB.
+
+Imported material stays available without its source. The receiver, and any
+fork there, can pass it on only if the source set `onward`. The source numbers its
+decisions about each entry and receiver as `policy`. A refusal ends only with a later
+decision, in whatever order the packages arrive. A tie refuses. Withdrawal stops later
+exports, and a narrower grant also refuses a retry of the wider export. Neither can
+erase a copy.
+
+A grant works only in the store where you made it. In a `cp -R` copy or a restored
+backup, `active` is false for each old allowance, and refusals stay in force. Grant
+again what the new store may share. An old grant for one entry blocks that entry until
+you grant the entry itself again. This check cannot protect the files. A raw copy
+contains all private material, so restrict access to it. Use `recovery.backup` for backups.
+
+To route corrections, read `library.pending` in the source. Export each allowed item,
+import it at the receiver, then acknowledge the returned package ID. An item stays
+pending until then. `sources` and `coverage` show when each source last arrived.
+
+Use a separate store as the personal library. Create it with `etrad create` at a path
+that you choose. It has the same operations and no access of its own.
+
+## Shared stock
+
+| `op` | Fields | Result |
+| --- | --- | --- |
+| `library.stock.open` | | Makes this store the stock authority. |
+| `library.stock.observe` | `usable`, `observed_at`, and `lot` or `item`, `location`, `unit` | The lot balance. |
+| `library.stock.reserve` | `holder` (project), `purpose`, `lines` of `lot` and `quantity` | `receipt` |
+| `library.stock.settle` | `action`, `expected`, `outcome`, `consumed_at?`, `used?` | `receipt` |
+| `library.stock.status` | | `authority`, `certain`, `generation`, `lots`, `actions`, `received` |
+| `library.stock.retain` | `receipt` | Keeps a historic receipt in the holder's project. |
+| `library.stock.recover` | `former_writer_retired` | `generation`, `uncertain` (count) |
+| `library.stock.reconcile` | `all_receipts_supplied`, `holders` (project to receipts) | `generation`, `added`, `uncertain` (actions) |
+| `library.stock.reinstate` | `receipt` | `receipt` |
+
+Open the stock authority in the personal store only. Quantities are whole numbers of
+the declared unit. A reservation holds all its lines or none. Its `request_id` is
+the `action` ID. After a lost reply, repeat it or use `library.receipt`. Do not use a
+new ID. The hold stays until you settle it.
+
+`expected` is the current status, `held` or `uncertain`. `outcome` is `held`,
+`uncertain`, `released` or `consumed`. Consumption needs `consumed_at` and `used`. It
+frees the rest of the hold. If a later count already reflects it, the service does
+not subtract it again. Equal times count as later consumption, which can only
+understate the stock. A count below the commitments shows a `shortage` and blocks new
+promises on that lot.
+
+Take shortfalls and pack quantities from the engineering bill. Choose the lots
+yourself. No operation matches a bill to stock, buys anything or places an order.
+
+A copied or restored authority reports `certain: false` and refuses stock writes. This
+includes a copy from before `library.stock.open`. Take it over in this order.
+
+1. Retire the former writer. Then run `library.stock.recover`. Open holds become uncertain.
+2. Read `received` from `library.stock.status` in every project that can hold stock.
+3. Send all these receipts to `library.stock.reconcile`, for example
+   `{"holders":{"<project>":[<receipt>]},"all_receipts_supplied":true}`. Use an empty array
+   for a project without receipts. The service refuses a list that lacks a known holder.
+   It adds each missing action. Open actions return as uncertain, closed ones as history.
+4. Count each lot again. A count from before the recovery is refused.
+5. Settle each uncertain hold.
+
+Until step 3, every reservation fails with `reconciliation_required` and
+`library.receipt` reports an absent request as `conclusive: false`. Afterwards, `conclusive`
+rests on your statement that all receipts were supplied. It covers reservations only.
+A copied store without a stock authority never gives a conclusive negative.
+
+If a receipt surfaces later, use `library.stock.reinstate`. Its hold can expose a
+`shortage`. One item at one location is one lot. If a recount gave it a new ID, the hold
+moves to that lot. A different unit returns `lot_conflict`. If the receipts come from a newer
+recovery than this copy, reconciliation raises `generation` and you must count again.
+
+## Limits
+
+- The digest finds damage. It does not prove who made a package. Anyone with the owner
+  channel can issue one.
+- Discovery and correction delivery run only when a client calls them for each store.
+- Restore detection compares the inode and birth time of the store and its database. A
+  restore that writes into the same files is invisible. So is a raw copy from before the
+  first library request, and a former writer that continues to run.
+- A hold whose receipt no project kept, made after the backup, is lost. Nothing can show it.
+- Stores from earlier development builds return `unsupported library schema`.
+- If a copied source issues rival revisions, status reports `conflict: true`. The
+  history keeps both. The last received one is the head.
+- The library does not test power loss, very large projects or physical stock.
