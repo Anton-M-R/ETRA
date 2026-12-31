@@ -34,22 +34,36 @@ T3 runs the bridge without arguments and sends one JSON object on stdin:
 {"op":"prepare","project_id":"P","thread_id":"T","parent_thread_id":"PARENT","interrupted":false}
 ```
 
-`op` is `prepare` or `capture`. `parent_thread_id`, `interrupted` and `terminal`
-are optional. Omit an absent field. The reply is `{"managed":true,"cwd":"/abs/path","checkpoint":"UUID"}`, or
-`{"managed":false}` for a project without a binding. Each failure has a nonzero
-exit, a message on stderr and no stdout. T3 must then stop the work. A
-successful call can also write to stderr. Show the user each line that starts
-with `etra-t3: not saved:`. ETRA cannot restore that path.
+`op` is `prepare` or `capture`. `parent_thread_id`, `interrupted`, `terminal`
+and `resume` are optional. Omit an absent field. At most one of the last three can
+be `true`. `terminal` and `resume` apply only to `prepare`. The reply is
+`{"managed":true,"cwd":"/abs/path","checkpoint":"UUID"}`, or `{"managed":false}` for a project without a binding. Each failure has a nonzero
+exit, a message on stderr and no stdout. T3 must then stop the work.
+
+A successful call can also write a short summary to stderr. A line that starts
+with `etra-t3: not saved:` has the number of paths that ETRA cannot restore and up
+to three examples. Show it to the user. A line that starts with `etra-t3: check:`
+does the same for gaps in the saved files. Long names are shortened. Each line
+names the proposal. For the complete `excluded` and `gaps` lists, run:
+
+```sh
+echo '{"op":"native.status","proposal":"PROPOSAL"}' | etrad api /abs/STORE
+```
 
 - **`prepare`** creates or checks the working copy. It saves edits that an
   earlier turn left behind and marks them as interrupted. A new child starts
   from its parent's present files, which are saved first. If the parent's turn
   is still open, new edits in that save are marked as interrupted.
-- **`prepare` with `terminal: true`** is for a terminal. It does not start a turn
-  or mark work as interrupted. During an open turn it leaves new edits unsaved
+- **`prepare` with `resume: true`** settles the previous turn before a new provider
+  starts. It saves or restores in the same way as `prepare`, but does not start a
+  turn. Send it only from the server, and only if no provider process runs for
+  this conversation. It can replace a lost folder that such a process still uses.
+  Send an ordinary `prepare` next to start the turn.
+- **`prepare` with `terminal: true`** is for a lookup or a terminal. It does not
+  start a turn or mark work as interrupted. During an open turn it leaves new edits unsaved
   and returns the last checkpoint. If the working copy is lost during an open
   turn, it fails and leaves the path alone. The provider can still use that
-  folder. Do not combine it with `interrupted: true`.
+  folder.
 - **`capture`** saves the files. Send `interrupted: true` after an incomplete
   turn. This marks new edits only. An identical retry adds no checkpoint.
 

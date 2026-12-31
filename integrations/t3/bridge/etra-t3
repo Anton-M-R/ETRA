@@ -64,6 +64,17 @@ def note(message):
     print(f"etra-t3: {message}", file=sys.stderr)
 
 
+def summarize(label, items, proposal):
+    # T3 shows about 2000 characters. Quoting also keeps a file name on one line.
+    if not items:
+        return
+    shown = "; ".join(
+        item if len(item) <= 110 else f"{item[:60]}...{item[-45:]}" for item in items[:3]
+    )
+    more = f"; and {len(items) - 3} more" if len(items) > 3 else ""
+    note(f"{label}: {shown}{more}. Full list: native.status for proposal {proposal}")
+
+
 # Registry
 
 
@@ -252,7 +263,9 @@ class Writers:
             if view["unsettled"] is not None:
                 return view
             time.sleep(0.2)
-        raise Refused("; ".join(view["gaps"]))
+        raise Refused(
+            "; ".join(gap for gap in view["gaps"] if gap.startswith("Capture unavailable"))
+        )
 
     def save(self, writer, interrupted=False, ended=False, terminal=False):
         """Save the surviving edits. Return a checkpoint with verified retained files.
@@ -279,10 +292,13 @@ class Writers:
             note("edits from the open turn are not saved yet")
         elif changes or interrupted:
             view = self.readable(writer, "native.rescan", interrupted=interrupted or unfinished)
-        for gap in view["gaps"]:
-            note(gap)
-        for item in view.get("excluded", []):
-            note(f"not saved: {item['path']} ({item['reason']})")
+        excluded = [
+            f"{json.dumps(item['path'], ensure_ascii=False)} ({item['reason']})"
+            for item in view.get("excluded", [])
+        ]
+        gaps = [json.dumps(gap, ensure_ascii=False) for gap in view["gaps"]]
+        summarize(f"not saved: {len(excluded)} paths", excluded, self.proposal(writer))
+        summarize(f"check: {len(gaps)} gaps", gaps, self.proposal(writer))
         self.service.verify(view["checkpoint"])
         return view["checkpoint"]
 
@@ -339,7 +355,7 @@ class Writers:
             base = self.save(source)
         return self.add(thread, parent, base)
 
-    def prepare(self, thread, parent, interrupted, terminal):
+    def prepare(self, thread, parent, interrupted, terminal, resume):
         writer = self.get(thread) or self.start(thread, parent)
         # A running provider can still use the folder. Only its own next call can replace it.
         fixed = terminal and writer["open"]
@@ -361,7 +377,8 @@ class Writers:
             writer = self.restore(writer)
             checkpoint = self.save(writer, interrupted, terminal=terminal)
         if not terminal:
-            self.update(thread, open=1)
+            # Resume settles the previous turn. The next ordinary prepare starts one.
+            self.update(thread, open=0 if resume else 1)
         return self.folder(writer), checkpoint
 
     def capture(self, thread, interrupted):
@@ -405,19 +422,29 @@ def unique(pairs):
 def read_request():
     request = json.load(sys.stdin.buffer, object_pairs_hook=unique)
     need(isinstance(request, dict), "expected a request object")
-    known = {"op", "project_id", "thread_id", "parent_thread_id", "interrupted", "terminal"}
+    known = {
+        "op",
+        "project_id",
+        "thread_id",
+        "parent_thread_id",
+        "interrupted",
+        "terminal",
+        "resume",
+    }
     need(request.keys() <= known, "unknown field in the request")
     need(request.get("op") in ("prepare", "capture"), "unknown operation")
     for name in ("project_id", "thread_id", "parent_thread_id"):
         value = request.get(name)
         optional = name == "parent_thread_id" and name not in request
         need(optional or (isinstance(value, str) and value.strip()), f"missing or invalid {name}")
-    for name in ("interrupted", "terminal"):
-        need(isinstance(request.get(name, False), bool), f"invalid {name}")
+    flags = [name for name in ("interrupted", "terminal", "resume") if name in request]
+    for name in flags:
+        need(isinstance(request[name], bool), f"invalid {name}")
+    flags = [name for name in flags if request[name]]
+    need(len(flags) <= 1, f"conflicting fields: {', '.join(flags)}")
     need(
-        not request.get("terminal")
-        or (request["op"] == "prepare" and not request.get("interrupted")),
-        "terminal applies only to an uninterrupted prepare",
+        request["op"] == "prepare" or not {"terminal", "resume"}.intersection(flags),
+        "terminal and resume apply only to prepare",
     )
     need(request.get("parent_thread_id") != request["thread_id"], "a thread cannot be its parent")
     return request
@@ -450,7 +477,11 @@ def serve():
         )
         if request["op"] == "prepare":
             cwd, checkpoint = writers.prepare(
-                thread, parent, interrupted, request.get("terminal", False)
+                thread,
+                parent,
+                interrupted,
+                request.get("terminal", False),
+                request.get("resume", False),
             )
         else:
             cwd, checkpoint = writers.capture(thread, interrupted)

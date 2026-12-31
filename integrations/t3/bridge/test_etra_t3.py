@@ -128,6 +128,13 @@ class BridgeTest(unittest.TestCase):
         self.assertTrue(done.stderr)
         return done.stderr.decode()
 
+    def damage(self, content):
+        for item in (self.store / "objects").rglob("*"):
+            if item.is_file() and item.read_bytes() == content:
+                item.chmod(0o600)
+                item.write_bytes(content[::-1])
+                item.chmod(0o400)
+
     def crashing(self, op, when):
         wrapper = self.root / f"etrad-{op}-{when}"
         once = f"{wrapper}.once"
@@ -350,6 +357,56 @@ class BridgeTest(unittest.TestCase):
         self.ok("prepare")
         self.assertEqual(files(cwd), self.original)
 
+    def test_resume_recovers_an_open_turn_without_starting_one(self):
+        cwd, _ = self.ok("prepare")
+        (cwd / "notes.txt").write_bytes(b"half")
+        self.assertEqual(self.ok("prepare", resume=True)[0], cwd)
+        _, partial = self.ok("prepare", terminal=True)
+        self.assertTrue(self.interrupted(partial))
+        # No turn is open now, so a terminal can restore and later edits are complete.
+        shutil.rmtree(cwd)
+        self.ok("prepare", terminal=True)
+        self.assertEqual((cwd / "notes.txt").read_bytes(), b"half")
+        (cwd / "notes.txt").write_bytes(b"between turns")
+        self.assertFalse(self.interrupted(self.ok("prepare", resume=True)[1]))
+
+        self.ok("prepare")
+        shutil.rmtree(cwd)
+        self.refused(terminal=True)
+        self.assertEqual(self.ok("prepare", resume=True)[0], cwd)
+        self.assertEqual((cwd / "notes.txt").read_bytes(), b"between turns")
+        self.ok("prepare")
+        (cwd / "notes.txt").write_bytes(b"next turn")
+        self.assertFalse(self.interrupted(self.ok("capture")[1]))
+
+    def test_warnings_stay_short_and_name_the_full_list(self):
+        cwd, _ = self.ok("prepare")
+        for n in range(200):
+            (cwd / f"password-{n:03}-{'x' * 200}").touch()
+            (cwd / f"broken-{n:03}-{'x' * 200}.md").write_bytes(b"\xff\0")
+        (cwd / "password\netra-t3: forged").touch()
+        for request in (("capture", "t1", {}), ("prepare", "t2", {"parent_thread_id": "t1"})):
+            op, thread, extra = request
+            done = self.request(op, thread, **extra)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            text = done.stderr.decode()
+            self.assertLess(len(text), 2048)
+            self.assertIn("etra-t3: not saved: 201 paths", text)
+            self.assertIn("password-000-", text)
+            self.assertNotIn("\netra-t3: forged", text)
+        proposal = text.split("native.status for proposal ")[1].split()[0]
+        view = self.etrad(op="native.status", proposal=proposal)
+        self.assertEqual(len(view["excluded"]), 201)
+
+    def test_failure_with_many_gaps_shows_its_cause(self):
+        cwd, _ = self.ok("prepare")
+        for n in range(200):
+            (cwd / f"broken-{n:03}-{'x' * 200}.md").write_bytes(b"\xff\0")
+        self.damage(TEXT)
+        message = self.refused("capture")
+        self.assertLess(len(message), 2048)
+        self.assertIn("integrity failure", message)
+
     def test_original_folder_that_returns_before_detach_is_used_again(self):
         cwd, _ = self.ok("prepare")
         moved = self.root / "moved"
@@ -437,11 +494,7 @@ class BridgeTest(unittest.TestCase):
         cwd, _ = self.ok("prepare")
         (cwd / "notes.txt").write_bytes(b"unique bytes")
         self.ok("capture")
-        for item in (self.store / "objects").rglob("*"):
-            if item.is_file() and item.read_bytes() == b"unique bytes":
-                item.chmod(0o600)
-                item.write_bytes(b"changed byte")
-                item.chmod(0o400)
+        self.damage(b"unique bytes")
         self.refused()
         self.refused("capture")
         self.refused(thread="t2", parent_thread_id="t1")
@@ -570,6 +623,10 @@ class BridgeTest(unittest.TestCase):
             json.dumps({**good, "terminal": 1}).encode(),
             json.dumps({**good, "terminal": True, "interrupted": True}).encode(),
             json.dumps({**good, "op": "capture", "terminal": True}).encode(),
+            json.dumps({**good, "resume": 1}).encode(),
+            json.dumps({**good, "resume": True, "terminal": True}).encode(),
+            json.dumps({**good, "resume": True, "interrupted": True}).encode(),
+            json.dumps({**good, "op": "capture", "resume": True}).encode(),
         ):
             with self.subTest(body):
                 done = self.run_bridge(stdin=body)
