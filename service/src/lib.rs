@@ -4,6 +4,7 @@ mod assessment;
 mod decisions;
 pub mod engineering;
 mod evidence;
+mod native;
 mod paths;
 mod tree;
 
@@ -260,6 +261,7 @@ impl Project {
 
     pub fn restore(&self, checkpoint: &str, destination: &Path) -> Result<Value> {
         let (manifest, entries) = self.manifest(checkpoint)?;
+        self.ensure_independent_destination(destination)?;
         paths::publish_directory(destination, Some(&self.root), |stage| {
             tree::materialize(&self.root, &entries, Some(stage))
         })?;
@@ -310,6 +312,7 @@ impl Project {
             "request_mismatch"
         );
 
+        native::ensure_unmanaged_proposal(&self.db, proposal)?;
         let expected = match source {
             Source::Capture { expected, .. } => expected,
             Source::Branch { .. } => None,

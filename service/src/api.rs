@@ -54,6 +54,7 @@ impl Project {
                 self.decide(request)?
             }
             op if op.starts_with("evidence.") => self.evidence_api(request)?,
+            op if op.starts_with("native.") => self.native_api(request)?,
             "engineering" => self.assess_checkpoint(request)?,
             op => bail!("unsupported operation: {op}"),
         };
