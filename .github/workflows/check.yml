@@ -19,7 +19,7 @@ jobs:
           for script in scripts/*.sh; do
             bash -n "$script"
           done
-          python3 -B -m py_compile scripts/check-python.py
+          python3 -B -m py_compile scripts/*.py
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
@@ -43,12 +43,11 @@ jobs:
       - run: cargo clippy --locked --manifest-path service/Cargo.toml --all-targets -- -D warnings
       - run: cargo test --locked --manifest-path service/Cargo.toml
       - run: cargo build --locked --manifest-path service/Cargo.toml
-      - name: Check Python tools, portable qualification and the T3 bridge
+      - name: Test offline tools, migration, T3 and qualification
         shell: bash
         run: |
           export ETRAD_BIN="$PWD/service/target/debug/etrad"
           python3 -B scripts/check-python.py .
-          python3 -B integrations/t3/bridge/test_etra_t3.py -v
 
   installed:
     timeout-minutes: 45
@@ -78,10 +77,11 @@ jobs:
           export ETRA_BIN="$RUNNER_TEMP/etra/bin/etra"
           "$ETRA_BIN" --version
           cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" --test cli
-      - name: Test the installed service outside the checkout
+      - name: Test the installed service, migration, T3 and qualification outside the checkout
         shell: bash
         run: |
           cd "$RUNNER_TEMP"
+          export ETRA_BIN="$RUNNER_TEMP/etra/bin/etra"
           export ETRAD_BIN="$RUNNER_TEMP/etrad/bin/etrad"
           "$ETRAD_BIN" --version
           cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/service/Cargo.toml" --tests

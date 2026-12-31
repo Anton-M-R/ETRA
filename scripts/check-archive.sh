@@ -25,34 +25,11 @@ trap 'rm -rf "$tmp"' EXIT
 tmp=$(cd "$tmp" && pwd -P)
 cd "$tmp"
 
-# Verify tar structure before extraction: single top-level directory, no forbidden entries.
-tar -tzf "$archive" > "$tmp/listing.txt"
-python3 -B - "$name" "$tmp/listing.txt" <<'PY'
-import pathlib
-import sys
-
-prefix = sys.argv[1]
-listing = pathlib.Path(sys.argv[2]).read_text().splitlines()
-if not listing:
-    sys.exit("Archive is empty")
-forbidden_names = {
-    ".DS_Store", ".git", ".env", "__pycache__", ".venv", ".ruff_cache",
-    ".pytest_cache", ".build", "target",
-}
-for entry in listing:
-    if entry.startswith("/") or ".." in pathlib.PurePosixPath(entry).parts:
-        sys.exit(f"Unsafe archive path: {entry}")
-    if entry != prefix and not entry.startswith(prefix + "/"):
-        sys.exit(f"Archive entry outside top-level directory {prefix}: {entry}")
-    parts = pathlib.PurePosixPath(entry).parts[1:]
-    for part in parts:
-        if part in forbidden_names or part.startswith("._") or part.endswith((".pyc", ".pyo")):
-            sys.exit(f"Forbidden archive entry: {entry}")
-PY
-
+# Reject unsafe entries, missing source and leaked private paths before extraction.
+python3 -B "$root/scripts/check-contents.py" "$archive" "$name"
 tar -xzf "$archive"
 
-# Verify BUILD.txt, locks, notices and required directories.
+# Verify BUILD.txt, locks and notices.
 test "$(sed -n '1p' "$name/BUILD.txt")" = "$name"
 test "$(sed -n '2p' "$name/BUILD.txt")" = "$commit"
 cmp "$root/LICENSE" "$name/LICENSE"
@@ -63,13 +40,6 @@ test -n "$(find "$name/THIRD_PARTY" -name LICENSE-UNICODE -print)"
 test -n "$(find "$name/THIRD_PARTY" -maxdepth 1 -type d -name 'rusqlite-*' -print)"
 test -n "$(find "$name/THIRD_PARTY" -maxdepth 1 -type d -name 'libsqlite3-sys-*' -print)"
 
-for dir in src tests docs examples service/src service/tests service/docs service/examples agents worker mac qualification; do
-    test -d "$name/$dir" || { echo "Missing directory in archive: $dir" >&2; exit 1; }
-    test -n "$(find "$name/$dir" -type f -print -quit)" || { echo "Empty directory in archive: $dir" >&2; exit 1; }
-done
-test -f "$name/service/Cargo.toml"
-test -f "$name/mac/build.sh"
-test -f "$name/qualification/journey.py"
 test -x "$name/etra"
 test -x "$name/etrad"
 
@@ -118,40 +88,6 @@ else
     test ! -e "$PWD/$name/ETRA.app"
 fi
 
-# Verify no text files or metadata leak developer or user project paths.
-python3 -B - "$name" "$HOME" <<'PY'
-import pathlib
-import re
-import sys
-
-root = pathlib.Path(sys.argv[1])
-home = sys.argv[2]
-pattern = re.compile(r"/(?:Users|home)/[A-Za-z0-9._-]+")
-skip_ext = {".png", ".jpg", ".jpeg", ".icns", ".bin", ".gif", ".pdf", ".zip", ".gz"}
-
-for path in sorted(root.rglob("*")):
-    if not path.is_file() or path.is_symlink():
-        continue
-    rel = path.relative_to(root)
-    if rel.as_posix() in {"etra", "etrad"} or path.suffix.lower() in skip_ext:
-        continue
-    if len(rel.parts) >= 3 and rel.parts[0] == "ETRA.app" and rel.parts[1] == "Contents" and rel.parts[2] == "MacOS":
-        continue
-    raw = path.read_bytes()
-    if b"\x00" in raw:
-        continue
-    text = raw.decode("utf-8", errors="replace")
-    if home and home in text:
-        sys.exit(f"Leaked HOME path in {rel}")
-    for match in pattern.finditer(text):
-        found = match.group(0)
-        if found == "/home/supervisor" and rel.parts and rel.parts[0] == "worker":
-            continue
-        if found == "/Users/owner" and rel.as_posix() == "service/tests/agents.rs":
-            continue
-        sys.exit(f"Leaked user path {found!r} in {rel}")
-PY
-
 # Install both executables outside the checkout and archive tree.
 mkdir -p local/bin project service-smoke/tree
 install -m 755 "$name/etra" local/bin/etra
@@ -180,22 +116,34 @@ cp_id=$(etrad open service-smoke/store capture base service-smoke/tree --request
 etrad open service-smoke/store restore "$cp_id" service-smoke/restored >/dev/null
 cmp service-smoke/tree/a.txt service-smoke/restored/a.txt
 
-# 3. Verify the archive builds etra from its shipped source and passes the CLI suite against installed ETRA_BIN.
+# 3. Open a verified migration in a new T3 writer using only the installed service.
+migrate="$PWD/$name/migration/etra-migrate"
+bridge="$PWD/$name/integrations/t3/bridge/etra-t3"
+copy_id=$("$migrate" plan service-smoke/store service-smoke/tree working session | jq -er '.copy_id')
+checkpoint=$("$migrate" copy session --approve "$copy_id" | jq -er 'select(.stage == "verified") | .checkpoint')
+export T3_ETRA_REGISTRY="$PWD/service-smoke/registry.sqlite"
+"$bridge" bind --project-id smoke --store "$PWD/service-smoke/store" \
+    --checkpoint "$checkpoint" --workspaces "$PWD/writers" --etrad "$ETRAD_BIN" >/dev/null
+writer=$(echo '{"op":"prepare","project_id":"smoke","thread_id":"first"}' | "$bridge" | jq -er 'select(.managed) | .cwd')
+cmp service-smoke/tree/a.txt "$writer/a.txt"
+unset T3_ETRA_REGISTRY
+
+# Run offline tool tests before any local builds can mask a missing binary.
+python3 -B "$root/scripts/check-python.py" --archive-qualification "$PWD/$name"
+
+# 4. Verify the archive builds etra from its shipped source and passes the CLI suite against installed ETRA_BIN.
 CARGO_TARGET_DIR="$tmp/rebuild-etra" \
     cargo build --release --locked --manifest-path "$PWD/$name/Cargo.toml"
 "$tmp/rebuild-etra/release/etra" --version | grep -Fx "etra $version"
 CARGO_TARGET_DIR="$tmp/rebuild-etra" \
     cargo test --locked --release --test cli --manifest-path "$PWD/$name/Cargo.toml"
 
-# 4. Verify the archive builds etrad from its shipped source and passes all service tests against installed ETRAD_BIN.
+# 5. Verify the archive builds etrad from its shipped source and passes all service tests against installed ETRAD_BIN.
 CARGO_TARGET_DIR="$tmp/rebuild-etrad" \
     cargo build --release --locked --manifest-path "$PWD/$name/service/Cargo.toml"
 "$tmp/rebuild-etrad/release/etrad" --version | grep -Fx "etrad $version"
 CARGO_TARGET_DIR="$tmp/rebuild-etrad" \
     cargo test --locked --release --tests --manifest-path "$PWD/$name/service/Cargo.toml"
-
-# 5. Verify Python stdlib tools (agents/, worker/) and portable qualification (../etrad).
-python3 -B "$root/scripts/check-python.py" --archive-qualification "$PWD/$name"
 
 # 6. Verify clean rebuild of ETRA.app from shipped mac/ and service/ sources on macOS.
 if [ "$(uname -s)" = "Darwin" ]; then

@@ -28,26 +28,15 @@ assert_no_binary_path_leak() {
     fi
 }
 
-# Fail fast if any required release component is absent from HEAD.
+# Select only committed release trees. Check the source before building it.
 required_trees=(
     Cargo.toml Cargo.lock LICENSE README.md docs examples src tests ruff.toml
-    service agents worker mac qualification
+    service agents worker mac qualification integrations/t3 migration
 )
-required_paths=(
-    service/Cargo.toml service/Cargo.lock service/docs service/examples service/src service/tests
-    mac/build.sh
-    qualification/journey.py
-)
-for path in "${required_trees[@]}" "${required_paths[@]}"; do
-    if ! git cat-file -e "$commit:$path" 2>/dev/null; then
-        echo "Missing required committed path in HEAD: $path" >&2
-        exit 1
-    fi
-done
-
-# Exclude uncommitted changes, local Cargo settings and build outputs.
+git archive --format=tar --output="$tmp/source.tar" "$commit" "${required_trees[@]}"
+python3 -B scripts/check-contents.py "$tmp/source.tar"
 mkdir "$tmp/source"
-git archive "$commit" "${required_trees[@]}" | tar -xf - -C "$tmp/source"
+tar -xf "$tmp/source.tar" -C "$tmp/source"
 cd "$tmp/source"
 
 # Verify both Rust packages declare the same locked version before compiling.

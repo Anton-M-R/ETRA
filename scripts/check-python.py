@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify Python 3.11+ stdlib tools (agents/, worker/) and portable qualification."""
+"""Test the offline Python tools and qualification journeys with a real etrad."""
 
 import argparse
 import os
@@ -28,6 +28,8 @@ def run_group_tests(root: Path, group: str) -> None:
         sys.exit(f"Expected offline unit tests under {group}/")
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
+    for opt_in in ("ETRA_AGENTS_LIVE_HOME", "ETRA_T3_TEST_SOURCE", "ETRA_TEST_CODEX"):
+        env.pop(opt_in, None)
     for path in test_files:
         # Run each test module in an isolated Python process with top-level set
         # to its parent directory so tests/ directories work with or without __init__.py.
@@ -81,8 +83,16 @@ def main() -> int:
     )
     args = parser.parse_args()
     root = args.root.resolve()
-    check_syntax(root, ("agents", "worker", "qualification"))
-    for group in ("agents", "worker"):
+    check_syntax(root, ("agents", "worker", "qualification", "integrations/t3", "migration"))
+    for group in (
+        "agents",
+        "worker",
+        "migration",
+        "integrations/t3/bridge",
+        "integrations/t3/isolation",
+        "integrations/t3/setup",
+        "qualification/native",
+    ):
         run_group_tests(root, group)
     run_qualification(root, args.archive_qualification)
     return 0
