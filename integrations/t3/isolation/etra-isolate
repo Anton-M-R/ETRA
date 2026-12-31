@@ -1,0 +1,202 @@
+#!/usr/bin/python3 -ISB
+"""Launch one T3 writer on macOS. The trusted server supplies the writer identity."""
+
+import os
+import stat
+import sys
+from pathlib import Path
+
+PROFILE = """
+(version 1)
+(deny default)
+(allow process-fork sysctl-read)
+(allow signal (target same-sandbox))
+(allow mach-lookup (global-name "com.apple.cfprefsd.agent")
+  (global-name "com.apple.cfprefsd.daemon") (local-name "com.apple.cfprefsd.agent"))
+(allow user-preference-read (preference-domain "com.openai.codex"))
+(allow ipc-posix-shm-read* (ipc-posix-name-prefix "apple.cfprefs."))
+(allow file-read-metadata
+  (path-ancestors (param "WRITER")) (path-ancestors (param "PROGRAM"))
+  (path-ancestors (param "NATIVE_RUN"))
+  (literal "/Library") (literal "/Library/Frameworks") (literal "/Applications")
+  (literal "/opt") (literal "/dev") (literal "/private") (literal "/private/etc")
+  (literal "/etc") (literal "/var") (literal "/tmp"))
+(allow process-exec file-read*
+  (literal "/")
+  (subpath "/System") (subpath "/usr") (subpath "/bin") (subpath "/sbin")
+  (subpath "/Library/Developer") (subpath "/Applications/Xcode.app")
+  (subpath "/Library/Frameworks/Python.framework")
+  (subpath "/Applications/KiCad") (subpath "/opt/homebrew")
+  (subpath "/private/etc/codex") (subpath "/private/var/db/timezone")
+  (literal "/private/etc/passwd") (literal "/private/etc/group")
+  (literal "/private/etc/hosts") (literal "/private/etc/services")
+  (literal "/private/etc/protocols") (literal "/private/etc/localtime")
+  (literal "/private/etc/ssl/openssl.cnf") (literal "/private/var/select/sh")
+  (literal "/dev/random") (literal "/dev/urandom") (literal "/dev/zero")
+  (literal (param "PROGRAM")) (literal (param "NATIVE_RUN")))
+(allow file-read* file-write* file-ioctl
+  (literal "/dev/null") (literal "/dev/tty") (literal (param "TTY")))
+(allow process-exec file-read* file-write*
+  (subpath (param "WRITER")) (subpath (param "HOME")) (subpath (param "CODEX_HOME")))
+(deny file-link)
+(deny file-write-unlink
+  (literal (param "WRITER")) (literal (param "HOME")) (literal (param "CODEX_HOME")))
+"""
+
+
+def require(ok, message):
+    if not ok:
+        sys.exit("etra-isolate: " + message)
+
+
+def check_tree(folder):
+    # A hard link already in a writable tree could change a protected file by alias.
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            info = entry.stat(follow_symlinks=False)
+            if stat.S_ISDIR(info.st_mode):
+                check_tree(entry.path)
+            elif stat.S_ISREG(info.st_mode):
+                require(
+                    info.st_nlink == 1,
+                    f"replace hard link with an independent file: {entry.path!r}",
+                )
+
+
+def private_directory(writer, suffix):
+    home = writer.parent / f".{writer.name}.{suffix}"
+    home.mkdir(mode=0o700, exist_ok=True)
+    state = home.lstat()
+    require(
+        stat.S_ISDIR(state.st_mode) and state.st_uid == os.getuid() and not state.st_mode & 0o077,
+        "unsafe worker home",
+    )
+    check_tree(home)
+    return home
+
+
+def configure_provider(role, argv, codex_home):
+    profile = ""
+    if role == "provider-readonly":
+        profile += '(deny file-write* (subpath (param "WRITER")))\n'
+    port = os.environ.get("T3_ETRA_RESPONSES_PORT", "")
+    require(
+        port.isascii()
+        and port.isdigit()
+        and len(port) <= 5
+        and 1 <= int(port) <= 65535
+        and port == str(int(port)),
+        "invalid T3_ETRA_RESPONSES_PORT",
+    )
+    require(argv == ["app-server"], "expected Codex app-server")
+    profile += """
+(deny file-read* file-test-existence file-write* (with errno ENOENT)
+  (subpath (string-append (param "WRITER") "/.codex")))
+"""
+    for name in ("config.toml", "auth.json"):
+        require(not os.path.lexists(codex_home / name), "unexpected worker settings or credentials")
+        profile += f'(deny file-write* (literal (string-append (param "CODEX_HOME") "/{name}")))\n'
+    profile += f'(allow network-outbound (remote tcp "localhost:{port}"))\n'
+    for setting in (
+        "thread_unload_delay_secs=0",
+        'model_provider="etra"',
+        'model_providers.etra.name="ETRA"',
+        f'model_providers.etra.base_url="http://127.0.0.1:{port}/v1"',
+        'model_providers.etra.wire_api="responses"',
+        "model_providers.etra.requires_openai_auth=false",
+        "model_providers.etra.supports_websockets=false",
+        'web_search="disabled"',
+        "features.plugins=false",
+        "features.apps=false",
+        "features.hooks=false",
+    ):
+        argv.extend(["-c", setting])
+
+    return profile
+
+
+def main(args):
+    require(sys.platform == "darwin", "requires macOS")
+    require(
+        len(args) >= 5
+        and args[0] in ("terminal", "provider", "provider-readonly")
+        and args[3] == "--",
+        "expected terminal|provider|provider-readonly WRITER DEVICE:INODE -- PROGRAM [ARG ...]",
+    )
+    role, cwd, identity, _, program, *argv = args
+    runner = Path(__file__).resolve().parents[3] / "qualification/native/run.py"
+    require(
+        runner.resolve(strict=True) == runner and runner.is_file() and runner.stat().st_nlink == 1,
+        "unsafe native runner",
+    )
+    for fd in (0, 1, 2):
+        stream = os.fstat(fd)
+        require(
+            stat.S_ISFIFO(stream.st_mode)
+            or stat.S_ISSOCK(stream.st_mode)
+            or os.isatty(fd)
+            or os.path.samestat(stream, os.stat("/dev/null")),
+            "expected pipes, a PTY or /dev/null for standard streams",
+        )
+    require(os.path.isabs(program), "expected an absolute executable")
+    program = str(Path(program).resolve(strict=True))
+    writer = Path(cwd)
+    require(cwd != "/" and cwd == str(writer.resolve(strict=True)), "unsafe writer path")
+    os.chdir(writer)
+    info = os.stat(".")
+    require(identity == f"{info.st_dev}:{info.st_ino}", "writer changed")
+    check_tree(".")
+    os.umask(0o077)
+    # Keep shell startup files separate when Codex resumes with different permissions.
+    if role == "terminal":
+        home = codex_home = private_directory(writer, role)
+    else:
+        home = private_directory(writer, role + "-home")
+        codex_home = private_directory(writer, "provider")
+    env = {
+        k: os.environ[k] for k in ("TERM", "COLORTERM", "LANG", "LC_ALL", "PS1") if k in os.environ
+    }
+    env.update(
+        HOME=str(home),
+        TMPDIR=str(home) + "/",
+        ZDOTDIR=str(home),
+        CODEX_HOME=str(codex_home),
+        SHELL=program if role == "terminal" else "/bin/zsh",
+        PATH=(
+            "/Library/Developer/CommandLineTools/usr/bin:"
+            "/Applications/Xcode.app/Contents/Developer/usr/bin:"
+            "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin"
+        ),
+        ETRA_NATIVE_RUN=str(runner),
+    )
+    if Path("/Library/Developer/CommandLineTools/usr/bin/python3").is_file():
+        env["DEVELOPER_DIR"] = "/Library/Developer/CommandLineTools"
+    profile = PROFILE
+    if role != "terminal":
+        profile += configure_provider(role, argv, codex_home)
+
+    tty = os.ttyname(0) if os.isatty(0) else "/dev/null"
+    sandbox = "/usr/bin/sandbox-exec"
+    parameters = {
+        "WRITER": cwd,
+        "HOME": home,
+        "CODEX_HOME": codex_home,
+        "TTY": tty,
+        "PROGRAM": program,
+        "NATIVE_RUN": runner,
+    }
+    command = [sandbox]
+    for name, value in parameters.items():
+        command.extend(["-D", f"{name}={value}"])
+    command.extend(["-p", profile, "--", program, *argv])
+    for fd in os.listdir("/dev/fd"):
+        if int(fd) > 2:
+            os.closerange(int(fd), int(fd) + 1)
+    os.execve(sandbox, command, env)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except OSError as error:
+        sys.exit(f"etra-isolate: {error}")
