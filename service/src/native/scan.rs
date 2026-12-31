@@ -14,7 +14,54 @@ const READ: OFlags = OFlags::RDONLY
     .union(OFlags::CLOEXEC)
     .union(OFlags::NONBLOCK)
     .union(OFlags::NOFOLLOW);
-const MAX_TEXT: u64 = 16 * 1024 * 1024;
+const MIB: u64 = 1024 * 1024;
+const FILE_MIB: u64 = 16;
+const TOTAL_MIB: u64 = 96;
+
+// Both sources use the same order, independent of directory and manifest order.
+// Within a class, try smaller files first and break ties by full relative path.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Reader {
+    Trace,
+    Guidance,
+    Source,
+    Observations,
+    Geometry,
+    Bytes,
+}
+
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+struct Input {
+    reader: Reader,
+    size: u64,
+    path: String,
+}
+
+impl Input {
+    fn new(path: String, size: u64) -> Self {
+        let reader = match analysis::format(&path) {
+            "trace" => Reader::Trace,
+            "text" => {
+                let name = path.rsplit('/').next().unwrap().to_ascii_lowercase();
+                if name.starts_with("readme")
+                    || matches!(
+                        name.as_str(),
+                        "agents.md" | "claude.md" | "contributing.md" | "workflow.md"
+                    )
+                {
+                    Reader::Guidance
+                } else {
+                    Reader::Source
+                }
+            }
+            "observations" => Reader::Observations,
+            "neutral" => Reader::Geometry,
+            "unknown" | "firmware-image" | "mesh" | "native-cad" | "raw" => Reader::Bytes,
+            _ => Reader::Source,
+        };
+        Self { reader, size, path }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Scan {
@@ -24,7 +71,7 @@ pub(super) struct Scan {
     pub gaps: Vec<String>,
     pub repositories: Vec<Value>,
     git_roots: Vec<String>,
-    remaining: u64,
+    text_bytes: u64,
 }
 
 fn policy(name: &str) -> Option<&'static str> {
@@ -75,7 +122,10 @@ fn policy(name: &str) -> Option<&'static str> {
 }
 
 pub(super) fn regular(root: &Path, path: &str) -> Result<File> {
-    let mut parent = File::open(root)?;
+    regular_at(File::open(root)?, path)
+}
+
+fn regular_at(mut parent: File, path: &str) -> Result<File> {
     let mut parts = path.split('/').peekable();
     while let Some(name) = parts.next() {
         ensure!(
@@ -106,12 +156,35 @@ impl Scan {
     ) -> Result<Self> {
         paths::ensure_outside(root, &project.root)?;
         paths::ensure_outside(&project.root, root)?;
-        let mut scan = Self {
-            remaining: 96 * 1024 * 1024,
-            ..Self::default()
-        };
+        let mut scan = Self::default();
         let dir = File::open(root)?;
-        scan.walk(&dir, "", dir.metadata()?.dev(), previous)?;
+        let dev = dir.metadata()?.dev();
+        let mut files = BTreeMap::new();
+        scan.walk(&dir, "", dev, previous, &mut files)?;
+        for (input, inode) in files {
+            let path = &input.path;
+            let file = regular_at(dir.try_clone()?, path)?;
+            let meta = file.metadata()?;
+            ensure!(
+                meta.dev() == dev && i128::from(meta.ino()) == inode && meta.len() == input.size,
+                "path changed: {path}"
+            );
+            let mut sha = Sha256::new();
+            if scan.want_text(&input) {
+                let mut data = Vec::with_capacity(input.size as usize + 1);
+                file.take(input.size + 1).read_to_end(&mut data)?;
+                ensure!(data.len() as u64 == input.size, "changed length");
+                sha.update(&data);
+                scan.text(&input, data);
+            } else {
+                ensure!(
+                    io::copy(&mut &file, &mut sha)? == input.size,
+                    "changed length"
+                );
+            }
+            let entry = json!({"path":path,"kind":"file","size":input.size,"execute":meta.mode()&0o111,"sha256":format!("{:x}",sha.finalize())});
+            scan.entries.insert(input.path, entry);
+        }
         scan.excluded
             .sort_by(|a, b| a["path"].as_str().cmp(&b["path"].as_str()));
         scan.git_roots.sort();
@@ -126,61 +199,62 @@ impl Scan {
     }
 
     pub fn checkpoint(project: &Project, checkpoint: &str) -> Result<Self> {
-        let mut scan = Self {
-            remaining: 96 * 1024 * 1024,
-            ..Self::default()
-        };
+        let mut scan = Self::default();
+        let mut files = BTreeMap::new();
         let show = project.show(checkpoint)?;
         for entry in show["entries"].as_array().context("missing manifest")? {
             let path = entry["path"].as_str().context("missing path")?;
             if entry["kind"] == "file" {
                 let size = entry["size"].as_u64().context("missing size")?;
                 let sha = entry["sha256"].as_str().context("missing digest")?;
-                if scan.want_text(path, size) {
-                    let mut data = Vec::new();
-                    tree::read_object(&project.root, sha, size, &mut data)?;
-                    scan.text(path, data);
-                } else {
-                    tree::read_object(&project.root, sha, size, io::sink())?;
-                }
+                files.insert(Input::new(path.to_owned(), size), sha);
             }
             scan.entries.insert(path.to_owned(), entry.clone());
         }
+        for (input, sha) in files {
+            if scan.want_text(&input) {
+                let mut data = Vec::with_capacity(input.size as usize);
+                tree::read_object(&project.root, sha, input.size, &mut data)?;
+                scan.text(&input, data);
+            } else {
+                tree::read_object(&project.root, sha, input.size, io::sink())?;
+            }
+        }
+        scan.gaps.sort();
         Ok(scan)
     }
 
-    fn want_text(&mut self, path: &str, size: u64) -> bool {
-        if size > 1024
-            && matches!(
-                analysis::format(path),
-                "unknown" | "firmware-image" | "mesh" | "native-cad" | "raw"
-            )
-        {
-            return false;
+    fn want_text(&mut self, input: &Input) -> bool {
+        if input.reader == Reader::Bytes {
+            // Probe small files for LFS pointers without retaining their contents.
+            return input.size <= 1024;
         }
-        if size > MAX_TEXT || size > self.remaining {
-            self.gaps.push(format!("{path}: text reader limit"));
-            return false;
-        }
-        self.remaining -= size;
-        true
+        let reason = if input.size > FILE_MIB * MIB {
+            format!("{FILE_MIB} MiB per file")
+        } else if self.text_bytes + input.size > TOTAL_MIB * MIB {
+            format!("{TOTAL_MIB} MiB total")
+        } else {
+            self.text_bytes += input.size;
+            return true;
+        };
+        self.gaps
+            .push(format!("{}: text reader limit ({reason})", input.path));
+        false
     }
 
-    fn text(&mut self, path: &str, data: Vec<u8>) {
-        if matches!(
-            analysis::format(path),
-            "unknown" | "firmware-image" | "mesh" | "native-cad" | "raw"
-        ) && !data.starts_with(b"version https://git-lfs.github.com/spec/v1")
-        {
+    fn text(&mut self, input: &Input, data: Vec<u8>) {
+        let path = &input.path;
+        let pointer = data.starts_with(b"version https://git-lfs.github.com/spec/v1");
+        if input.reader == Reader::Bytes && !pointer {
             return;
         }
         match String::from_utf8(data) {
             Ok(text) if !text.contains('\0') => {
-                if text.starts_with("version https://git-lfs.github.com/spec/v1") {
+                if pointer {
                     self.gaps
                         .push(format!("{path}: LFS pointer only, object unavailable"));
                 } else {
-                    self.texts.insert(path.into(), text);
+                    self.texts.insert(path.clone(), text);
                 }
             }
             _ => self.gaps.push(format!("{path}: unreadable text")),
@@ -193,6 +267,7 @@ impl Scan {
         prefix: &str,
         dev: u64,
         previous: Option<&BTreeMap<String, Value>>,
+        files: &mut BTreeMap<Input, i128>,
     ) -> Result<()> {
         ensure!(prefix.matches('/').count() < 128, "directory too deep");
         let mut names = BTreeSet::new();
@@ -238,37 +313,26 @@ impl Scan {
                 self.excluded.push(json!({"path":path,"reason":reason}));
                 continue;
             }
-            let flags = if kind == FileType::Directory {
-                READ | OFlags::DIRECTORY
-            } else {
-                READ
-            };
-            let file = File::from(openat(dir, name.as_str(), flags, Mode::empty())?);
+            if kind == FileType::RegularFile {
+                files.insert(
+                    Input::new(path, stat.st_size.try_into()?),
+                    i128::from(stat.st_ino),
+                );
+                continue;
+            }
+            let file = File::from(openat(
+                dir,
+                name.as_str(),
+                READ | OFlags::DIRECTORY,
+                Mode::empty(),
+            )?);
             let meta = file.metadata()?;
             ensure!(
                 meta.dev() == dev && i128::from(meta.ino()) == i128::from(stat.st_ino),
                 "path changed: {path}"
             );
-            let entry = if kind == FileType::Directory {
-                self.walk(&file, &format!("{path}/"), dev, previous)?;
-                json!({"path":path,"kind":"directory"})
-            } else {
-                ensure!(meta.is_file() && meta.nlink() == 1, "unsafe file");
-                let mut sha = Sha256::new();
-                if self.want_text(&path, meta.len()) {
-                    let mut data = Vec::new();
-                    file.take(meta.len() + 1).read_to_end(&mut data)?;
-                    ensure!(data.len() as u64 == meta.len(), "changed length");
-                    sha.update(&data);
-                    self.text(&path, data);
-                } else {
-                    ensure!(
-                        io::copy(&mut &file, &mut sha)? == meta.len(),
-                        "changed length"
-                    );
-                }
-                json!({"path":path,"kind":"file","size":meta.len(),"execute":meta.mode()&0o111,"sha256":format!("{:x}",sha.finalize())})
-            };
+            self.walk(&file, &format!("{path}/"), dev, previous, files)?;
+            let entry = json!({"path":path,"kind":"directory"});
             self.entries.insert(path, entry);
         }
         Ok(())

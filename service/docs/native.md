@@ -145,11 +145,19 @@ supply an absent object. A Git LFS pointer retains only the pointer.
 
 The format 1 reader preserves selected `.engtrace` bytes. It exposes policy,
 pins, historical specifications, source hashes and input references.
-`collisions` identifies different bytes under a previously adopted project
-name and pin. The recorded digest is a declaration. The file SHA-256 binds
-the retained revision. No legacy actor, selection or release grants local
-approval. Include engineering indexes and standalone records explicitly.
-A partial import can leave many unresolved links.
+`collisions` reports different file bytes for the same project name and pin.
+It checks registers with the same name within one inventory and compares
+incoming records with prior imports. The recorded digest is a declaration.
+The file SHA-256 binds the retained revision.
+
+For a record with a `read` field, the reader merges a valid retained
+snapshot into the reported `spec`. An invalid snapshot leaves the original
+specification in place and adds a gap. When present, `selected_inputs`
+lists the record's direct pin links without configuration context. It
+does not apply variant filters or board compatibility substitutions.
+No legacy actor, selection or release grants local approval. Include
+engineering indexes and standalone records explicitly. A partial import
+can leave many unresolved links.
 
 ## Inspect a checkpoint
 
@@ -162,9 +170,21 @@ UUIDs and declared assembly occurrence IDs. Duplicates or absent identifiers
 leave identity unresolved. A named file, hash or configuration does not
 prove that a tool read it.
 
-The reader checks retained bytes and limits text inspection to 16 MiB per
-file and 96 MiB in total. The report always has partial coverage and
-`physical_credit: false`. Use these results to choose the next check.
+Inventory and checkpoint inspection use the same text limits and order.
+The reader checks `.engtrace` records first. It then checks project guidance
+(README text files, `AGENTS.md`, `CLAUDE.md`, `CONTRIBUTING.md` and
+`WORKFLOW.md`). Other supported text, JSON, KiCad files, firmware sources,
+scripts and simulations come next. Observation files follow, then neutral
+CAD files. Within each group, the reader takes smaller files first. It
+breaks ties by relative path.
+
+Text inspection has a limit of 16 MiB per file and 96 MiB in total. Each
+`text reader limit` entry in `gaps` names the skipped file and the limit
+that applied. The reader continues with files that fit. Inventory hashes
+all allowed files. Checkpoint inspection verifies every retained file,
+including skipped files and formats read as bytes only. The report always
+has partial coverage and `physical_credit: false`. Use these results to
+choose the next check.
 
 * KiCad inspection reads selected modern board and schematic S-expressions.
   It records version, layer stack, occurrences, placements, pad nets, models
