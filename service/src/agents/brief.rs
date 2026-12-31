@@ -46,15 +46,25 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 impl Agents<'_> {
-    fn is_ancestor(&self, ancestor: &str, checkpoint: &str) -> Result<bool> {
-        Ok(self.db.query_row(
+    fn is_ancestor(&self, ancestor: &str, checkpoint: &str, follow_merges: bool) -> Result<bool> {
+        // A merge can advance a proposal whose previous head differs from both inputs.
+        // Stores without recovery operations have only draft.parent.
+        let inputs = if follow_merges && self.db.table_exists(None, "recovery_merge")? {
+            "UNION SELECT ours_checkpoint FROM recovery_merge JOIN up ON checkpoint=up.c
+             UNION SELECT theirs_checkpoint FROM recovery_merge JOIN up ON checkpoint=up.c"
+        } else {
+            ""
+        };
+        let sql = format!(
             "WITH RECURSIVE up(c) AS (
-                 SELECT parent FROM draft WHERE checkpoint=?1
-                 UNION SELECT draft.parent FROM draft JOIN up ON draft.checkpoint=up.c)
-             SELECT EXISTS(SELECT 1 FROM up WHERE c=?2)",
-            [checkpoint, ancestor],
-            |r| r.get(0),
-        )?)
+                 VALUES (?1)
+                 UNION SELECT parent FROM draft JOIN up ON checkpoint=up.c WHERE parent IS NOT NULL
+                 {inputs})
+             SELECT EXISTS(SELECT 1 FROM up WHERE c=?2)"
+        );
+        Ok(self
+            .db
+            .query_row(&sql, [checkpoint, ancestor], |r| r.get(0))?)
     }
 
     /// Relation of an observed checkpoint to the assignment base, if there is one.
@@ -67,7 +77,7 @@ impl Agents<'_> {
             (Some(o), Some(b)) if self.manifest(o)?.0 == self.manifest(b)?.0 => {
                 Some("same_files_as_base")
             }
-            (Some(o), Some(b)) if self.is_ancestor(o, b)? => Some("earlier_draft_of_base"),
+            (Some(o), Some(b)) if self.is_ancestor(o, b, true)? => Some("earlier_draft_of_base"),
             _ => None,
         })
     }
@@ -127,7 +137,8 @@ impl Agents<'_> {
             let checkpoint = w["checkpoint"].as_str();
             let relation = match (checkpoint, base) {
                 (Some(c), Some(b)) if c == b => "base",
-                (Some(c), Some(b)) if self.is_ancestor(b, c)? => "later_draft_of_base",
+                // A merge carries concerns forward without exposing another working copy.
+                (Some(c), Some(b)) if self.is_ancestor(b, c, false)? => "later_draft_of_base",
                 _ => {
                     unrelated += 1;
                     continue;

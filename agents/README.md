@@ -51,6 +51,12 @@ the assignments in `depends_on` from the same delegation, even if they answer
 another question. A review stays independent. Its brief has the reviewed result
 in `reviewing` and no predecessor results or attempts.
 
+`basis.concerns` includes open observations from both inputs of each merge in
+the assignment base's history. A shared observation appears once. If the
+delegation excludes its checkpoint, the brief marks it `withheld` and sets
+`text` to null. After an upgrade, use `agent.brief` to refresh a live attempt.
+Replaying `agent.start` returns the original brief.
+
 `recovery.backup` and `recovery.restore` end all grants in the copy. If a store
 was copied in another way, call `agent.recover` before any other agent work. It
 also marks every outstanding action unknown and removes the raw grants from

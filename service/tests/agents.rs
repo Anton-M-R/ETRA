@@ -119,6 +119,26 @@ impl Store {
         )
     }
 
+    /// Add one file on an independent branch of the original draft.
+    fn edit(&self, name: &str) -> String {
+        self.ok(
+            json!({"op": "native.fork", "request_id": name, "proposal": name,
+                       "destination": name, "checkpoint": self.base}),
+        );
+        fs::write(self.dir.path().join(name).join(format!("{name}.txt")), name).unwrap();
+        text(
+            &self.ok(json!({"op": "native.rescan", "proposal": name})),
+            "checkpoint",
+        )
+    }
+
+    fn combine(&self, name: &str, ours: &str, theirs: &str, expected: Option<&str>) -> Value {
+        self.ok(
+            json!({"op": "recovery.merge", "proposal": name, "request_id": format!("merge-{name}"),
+                      "ours": ours, "theirs": theirs, "expected": expected}),
+        )
+    }
+
     fn delegation(&self, id: &str, extra: Value) -> Value {
         let mut request = json!({
             "op": "agent.delegate", "request_id": id, "expected_revision": self.revision(),
@@ -513,6 +533,117 @@ fn a_revised_goal_supersedes_retained_answers() {
         "result": result["result"], "disposition": "accepted", "reason": "ok"}),
         "superseded",
     );
+}
+
+#[test]
+fn both_merge_orders_carry_each_ancestor_concern_once() {
+    let store = Store::new();
+    let board = store.edit("board");
+    let cover = store.edit("cover");
+    let other = store.edit("other");
+    for (checkpoint, note) in [
+        (&store.base, "Shared limit"),
+        (&board, "Board clearance"),
+        (&cover, "Cover clearance"),
+        (&other, "Unrelated change"),
+    ] {
+        store.decide(json!({"op": "observe", "text": note, "checkpoint": checkpoint}));
+    }
+    let first = store.combine("board-first", &board, &cover, None);
+    let second = store.combine("cover-first", &cover, &board, None);
+    assert_eq!(first["manifest"], second["manifest"]);
+    let delegation = store.delegate(
+        "d1",
+        json!({"checkpoints": [store.base, board, cover, other, first["checkpoint"], second["checkpoint"]]}),
+    );
+    let [a, b] = [first, second].map(|draft| {
+        let name = text(&draft, "proposal");
+        let assignment = store.assign(
+            &format!("assign-{name}"),
+            &delegation,
+            json!({"base": draft["checkpoint"]}),
+        );
+        store.start(&format!("start-{name}"), &assignment, json!({}))["brief"]["basis"].take()
+    });
+    assert_eq!(a["concerns"], b["concerns"]);
+    assert_eq!(a["unrelated_concerns"], 1);
+    assert_eq!(b["unrelated_concerns"], 1);
+    let concerns = a["concerns"].as_array().unwrap();
+    assert_eq!(concerns.len(), 3);
+    for (concern, note) in
+        concerns
+            .iter()
+            .zip(["Shared limit", "Board clearance", "Cover clearance"])
+    {
+        assert_eq!(concern["text"], note);
+        assert_eq!(concern["relation"], "earlier_draft_of_base");
+    }
+}
+
+#[test]
+fn a_merge_does_not_expose_a_later_working_copy_to_the_other_input() {
+    let store = Store::new();
+    let board = store.edit("board");
+    let cover = store.edit("cover");
+    let merged = store.combine("joined", &board, &cover, None);
+    store.ok(
+        json!({"op": "native.fork", "proposal": "downstream", "request_id": "fork",
+                    "destination": "downstream", "checkpoint": merged["checkpoint"]}),
+    );
+    let synced = store.ok(json!({"op": "native.sync"}));
+    let delegation = store.delegate("d1", json!({"checkpoints": [cover]}));
+    let assignment = store.assign("a1", &delegation, json!({"base": cover}));
+    let attempt = store.start(
+        "s1",
+        &assignment,
+        json!({"workspaces": synced["workspaces"]}),
+    );
+    let native = &attempt["brief"]["basis"]["native"];
+    assert_eq!(native["workspaces"].as_array().unwrap().len(), 1);
+    assert_eq!(native["workspaces"][0]["checkpoint"], cover);
+    assert_eq!(native["unrelated"], 2);
+}
+
+#[test]
+fn nested_merges_keep_the_previous_head_and_withhold_restricted_concerns() {
+    let store = Store::new();
+    let board = store.edit("board");
+    let cover = store.edit("cover");
+    let frame = store.edit("frame");
+    let previous = store.twin("combined");
+    let pair = store.combine("pair", &board, &cover, None);
+    let merged = store.combine(
+        "combined",
+        &frame,
+        &text(&pair, "checkpoint"),
+        Some(&previous),
+    );
+    let base = &merged["checkpoint"];
+    store.decide(json!({"op": "observe", "checkpoint": previous, "text": "Prior head"}));
+    store.decide(json!({"op": "observe", "checkpoint": frame, "text": "Frame limit"}));
+    store.decide(json!({"op": "observe", "checkpoint": board, "text": "Board limit"}));
+    let hidden = store.decide(json!({"op": "observe", "checkpoint": cover, "text": "HIDDEN"}));
+    let delegation = store.delegate("d1", json!({"checkpoints": [previous, frame, board, base]}));
+    let assignment = store.assign("a1", &delegation, json!({"base": base}));
+    let attempt = store.start("s1", &assignment, json!({}));
+    let basis = &attempt["brief"]["basis"];
+    let concerns = &basis["concerns"];
+    assert_eq!(concerns[0]["text"], "Prior head");
+    assert_eq!(concerns[1]["text"], "Frame limit");
+    assert_eq!(concerns[2]["text"], "Board limit");
+    assert_eq!(concerns[3]["id"], hidden["id"]);
+    assert_eq!(concerns[3]["withheld"], true);
+    assert_eq!(concerns[3]["text"], Value::Null);
+    assert_eq!(basis["unrelated_concerns"], 0);
+    assert!(!attempt.to_string().contains("HIDDEN"));
+    assert!(!attempt.to_string().contains(&cover));
+
+    store
+        .decide(json!({"op": "resolve", "observation": hidden["id"], "text": "HIDDEN resolution"}));
+    let result = store.submit("r1", &attempt["grant"], "answered", json!({}));
+    assert_eq!(result["standing"], "refresh_required");
+    assert_eq!(result["new_records"][0]["withheld"], true);
+    assert!(!result.to_string().contains("HIDDEN"));
 }
 
 #[test]
