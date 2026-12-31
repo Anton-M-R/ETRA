@@ -1,4 +1,71 @@
-# Test the CLI
+# Test ETRA
+
+Start with the [Mac trial](#try-020-on-your-mac) to decide whether ETRA works for you. The later sections are for changes to the code.
+
+## Try 0.2.0 on your Mac
+
+Use the unpacked archive or a [source build](../README.md#build-from-source). Work with a copy of a real project. Keep your current records and backups as the authority during the trial. The trial sends nothing, buys nothing and controls no hardware.
+
+### Run the rehearsal
+
+The rehearsal uses synthetic files in a temporary directory. It needs Python 3.11 or later. Run it from the unpacked archive.
+
+```sh
+python3 qualification/journey.py
+python3 qualification/journey.py --full
+```
+
+The first command follows one owner decision. The second adds an offline handoff, an interrupted edit, a merge and a recovery. Both must end with `OK`. In a source checkout, set `ETRAD_BIN` to the absolute path of the `etrad` you built.
+
+### Use the app with your files
+
+Do these steps in order. Stop at the first result that differs.
+
+| Step | Expected result |
+| --- | --- |
+| Create the sensor hub sample. In **Proposals**, choose **Choose as Intent…** for `Higher draw`. Then choose **Undo Decision** in the toolbar. | The earlier intent returns. History shows both decisions. |
+| Choose **Copy an existing project** and select a small set of files from your copy. | The source folder is unchanged. The new working copy contains only the selected files. |
+| Edit the working copy in its normal tool. Save, close the file, then choose **Save and Refresh**. | The new save differs from the previous one only in the files you changed. |
+| In **Proposals**, inspect the first save and choose **Start Alternative…**. Make a different change and refresh. | Both proposals remain. Each folder has its own files. |
+| Set a goal, choose one proposal and report an observation about it. Then choose **Run Check…** in **Evidence**. | The observation stays open. The check is blocked until you resolve it. |
+| Edit a working copy, quit ETRA before you refresh, then open the project again. | ETRA finds and saves the edit. |
+| In **Proposals**, inspect an old save and choose **Restore Files…**. Open the files in their normal tool. | The files open and match the old design. |
+| Back up the project to another disk. Restore it to a new folder with a different name. | Proposals, decisions and observations match. No working copy or agent permission is active. |
+
+Compare a restored folder with the original using `diff -r FIRST SECOND`. No output means that the names and contents match. Compare before you open the files, because Finder and native tools can add files.
+
+Then use ETRA for a real decision over several days. Note where you had to repeat information, where a warning was wrong or missing, and which steps you avoided.
+
+**Stop the trial** if a saved edit disappears, a source file changes, a restore differs, or an agent changes a decision. Keep the project folder and the backup. Record the ETRA version, the step and the exact message. Remove private file names and contents before you share a report.
+
+These steps show how the software behaves with your files. They do not qualify a physical design. They also do not prove recovery after a power failure or disk fault.
+
+### Add an agent
+
+Try the agent path only after the steps above pass. Use the [offline handoff](../agents/README.md#external-and-offline-handoff) first. It needs no key or network. Give the folder to a fresh agent and collect its result. Then change the goal during a second assignment and collect that result too. ETRA must keep it as `late`, and you must not be able to accept it.
+
+The [host `run` command](../agents/README.md#host-command) can contact a paid provider and send it the files you permit. Check `describe`, the destinations and the budget first.
+
+## Test the service, app and agents
+
+Run these commands in the repository. They use disposable projects. The service suite builds the app on macOS, so it needs the Xcode Command Line Tools there.
+
+```sh
+cargo fmt --manifest-path service/Cargo.toml --check
+cargo clippy --locked --manifest-path service/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path service/Cargo.toml
+cargo build --locked --manifest-path service/Cargo.toml --target-dir service/target
+export ETRAD_BIN="$PWD/service/target/debug/etrad"
+python3 -B scripts/check-python.py .
+```
+
+The Mac test drives the project layer of the app and its bundled service. It does not click through the window. Check the visible steps by hand.
+
+The Python check runs the agent tests, the worker tests that need no VM and the full rehearsal. On Apple silicon with Lima 2.x, run `bash worker/tests/run_live.sh` for the isolation, timeout and recovery tests. Set `ETRAD_BIN` first. The script downloads a Linux image of about 1 GB and runs one test at a time. CI does not run it.
+
+The [archive check](distribution.md) repeats the portable tests against the packaged files.
+
+## Test the etra CLI
 
 Use a current stable Rust toolchain, Git, a POSIX shell and a C17 compiler named `cc` on Linux or macOS. Run these commands in the repository.
 
@@ -10,7 +77,7 @@ cargo test --locked
 
 The standard suite needs no Python. The CLI tests start the actual executable from outside each disposable project. They check the exit code, the JSON reply and stderr. Fixture commands ignore the caller's Git settings and worktree variables. The standalone case restricts PATH to Git and the executable. It creates a project, commits the inputs, follows an upstream reason and verifies a release.
 
-## Check a separate installation
+### Check a separate installation
 
 ```sh
 work=$(mktemp -d)
@@ -24,7 +91,7 @@ Use an absolute path for `ETRA_BIN`. When it is unset, the tests use the binary 
 
 To run one group, use a filter such as `cargo test --locked --test cli cases::release`.
 
-## What the tests cover
+### What the tests cover
 
 | Cases in [tests/cases](../tests/cases) | Checks |
 | --- | --- |
@@ -83,13 +150,13 @@ The Rust tests check data in the HTML. Check [the report](report.md) in a browse
 
 Compare the purposes of positions, parts and shared roles with `why` for the same selection. Check that the fastener shows assembly context. In a disposable reader project, change the exported tolerance to 2% and save the schematic. Repin the bill to that schematic while the board still uses the old pin. Check that the source change and the stale result appear before grouped position findings. Open R1. Its tolerance interval is 9800 to 10200 ohm. Its working limits are 9900 to 10100 ohm.
 
-## Check a handoff
+### Check a handoff
 
 A new agent should reach a reviewable contribution within minutes from a short engineering assignment. Use a disposable project with committed releases, multiple options, a failed trial and unrelated work in progress. Give the agent the installed tool, the project and its normal [instructions](agent-guidance.md). Give one sentence without commands, record IDs or clues about related systems.
 
 Write the expected dependencies and limits before the trial. Time the first useful finding and the first checked draft or recommendation. Compare the selected pins, earlier choices, affected consumers, repeat checks and uncertainties with the expected answers. Verify the original release. Compare the unrelated files and saved records byte for byte. A guessed selection, an unauthorized approval or a claim based on missing evidence fails the trial.
 
-## Check the work left for people
+### Check the work left for people
 
 Measure the human effort for a sound integrated change. Record the initial setup, the brief, clarifications, coordination, review decisions and repairs. Count repeated work and unresolved questions. Time and command counts help locate friction. Identical short prompts alone cannot demonstrate a reduction in briefing effort.
 
@@ -103,7 +170,7 @@ Use fresh agents, independent copies and the same acceptance criteria for a comp
 
 Reject a recommendation that treats a valid trace as proof of the underlying engineering claim. Record where a reviewer still had to supply missing evidence, reject a premise or resolve a conflict.
 
-## Run optional integrations
+### Run optional integrations
 
 The following Rust tests use the documented Python examples. They fail if you request a check and its tools are absent. Run the first command with Python 3.11 or later and `cc`. It generates both example projects. It repeats the missing materials, dropped branch and contradictory measurement cases on the generated reader.
 

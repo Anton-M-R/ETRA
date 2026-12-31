@@ -1,61 +1,77 @@
-# Backup, recovery, exchange and three-way merge
+# Backup, recovery, exchange and merge
 
-Use the owner API with one JSON object on stdin to `etrad api STORE`. Send EOF
-after the object. The Rust entry point is `Project::api(&mut self, request)`
-dispatching `"recovery.*"` operations to
-`Project::recovery_api(&mut self, request)`. Every successful response is a flat
-JSON object with `protocol: 1` and the opened store's `project` UUID. Errors go
-to stderr with a nonzero exit.
+## What the owner needs to know
 
-Every request may optionally include `protocol` (`1`), `project` (matching store
-UUID), `expected_authority_id` (UUID) and `expected_authority_generation`
-(integer). If an authority check fails or names an authority retired by
-recovery, the operation fails with `stale_authority`.
+A backup is a verified copy of the project history and retained files at one
+point in time. Edits that ETRA has not captured are not in it. Refresh the
+working copies before you make a backup. Keep it on another disk. It is not
+encrypted and can contain private files.
 
-All paths may be absolute or relative to the service working directory. Paths
-with `..`, symlinks in any prefix or entry, hard links (`nlink != 1`), special
-files, alias/mount overlaps with the store (including macOS
-`/System/Volumes/Data`) and output destinations (`recovery.backup`,
-`recovery.restore`, `recovery.export`) inside any managed `native_workspace`
-directory or its original `source` (enforced via
-`Project::ensure_independent_destination`) are refused. Incoming backups and
-exchange packages are read strictly read-only and never mutated.
+Restore into a new folder. The backup itself stays unchanged. The restored
+project keeps its drafts, decisions, observations and agent results. Some
+things need your attention before you continue.
+
+| Item | After a restore | What to do |
+| --- | --- | --- |
+| Original project | It still works. ETRA cannot detect or stop it. | Use only one of the two projects. |
+| Working copies | They are disconnected. The folders stay on disk. | Start a new working copy with `native.fork`. |
+| Agents | All delegations, open assignments and grants have ended. | Delegate again. |
+| External actions without a confirmed result | Each reserved or dispatched action is `unknown`. | Check the provider records, then use `agent.settle`. Do not send it again before that. |
+| Library sharing | All search and transfer grants are revoked. | Grant access again. |
+| Shared stock, if this project manages it | Reservations stay, but stock changes are blocked. | Follow the [stock recovery steps](library.md#shared-stock). |
+
+ETRA does not contact a provider, compare stock between projects or combine
+later work from the original project. A digest can show changed or missing
+bytes. It cannot prove who made the backup. Recovery after a power failure
+has not been tested.
+
+## Request format
+
+Send one JSON object on stdin to `etrad api STORE`, then EOF. Each successful
+reply is one JSON object with `protocol: 1` and the `project` UUID of the opened
+store. Errors go to stderr with a nonzero exit.
+
+Each request can include `protocol` (`1`), `project` (the UUID of the opened
+store), `expected_authority_id` (UUID) and `expected_authority_generation`
+(integer). The last two are the authority guards in the table below. The request
+fails with `stale_authority` if they do not match the opened store.
+
+Paths can be absolute or relative to the working directory of the service. The
+service refuses paths with `..`, symlinks, hard links, special files and overlaps
+with the store. A new backup, restore or export cannot be inside a managed
+working copy or its original source. The service never changes an incoming backup
+or exchange package.
 
 ## Operations
 
 | `op` | Required fields | Optional fields | Summary |
 | --- | --- | --- | --- |
 | `recovery.status` | | authority guards | Return authority generation, lineage, retired authorities, detached workspaces, imports and merges. Read-only. |
-| `recovery.backup` | `destination` | authority guards | Export a verified backup package to a new exclusive directory using SQLite `VACUUM INTO` and double-verified referenced objects. |
-| `recovery.verify` | | `backup`, authority guards | Strictly read-only verification of a backup package (`target: "backup"`) or the opened store (`target: "store"`). |
-| `recovery.restore` | `backup`, `destination` | authority guards | Verify `backup` read-only and recover into a new exclusive store with a rotated authority generation and disabled live authorizations/workspaces. |
-| `recovery.export` | `destination` and one of `checkpoint`, `proposal`, `checkpoints` | `include_ancestors` (default `true`), authority guards | Export immutable committed drafts, exact manifests and verified objects to a new exclusive `etra.exchange/1` package. |
-| `recovery.import` | `package`, `proposal`, `request_id` | `expected`, `checkpoint`, `base`, authority guards | Verify an exchange package read-only and import a selected checkpoint into `proposal` as a new local draft. |
-| `recovery.merge` | `ours`, `theirs` (plus `proposal`, `request_id` unless `dry_run: true`) | `base`, `expected`, `dry_run`, `resolutions`, authority guards | Three-way composition of retained checkpoints with explicit conflicts and intentional alternative selection. |
+| `recovery.backup` | `destination` | authority guards | Write a verified backup to a new directory. |
+| `recovery.verify` | | `backup`, authority guards | Check a backup (`target: "backup"`) or the opened store (`target: "store"`) without changing it. |
+| `recovery.restore` | `backup`, `destination` | authority guards | Verify a backup and restore it to a new store without active grants or working copies. |
+| `recovery.export` | `destination` and one of `checkpoint`, `proposal`, `checkpoints` | `include_ancestors` (default `true`), authority guards | Write selected drafts and their files to a new `etra.exchange/1` package. |
+| `recovery.import` | `package`, `proposal`, `request_id` | `expected`, `checkpoint`, `base`, authority guards | Verify a package and save one checkpoint from it as a new local draft. |
+| `recovery.merge` | `ours`, `theirs` (plus `proposal`, `request_id` unless `dry_run: true`) | `base`, `expected`, `dry_run`, `resolutions`, authority guards | Combine two checkpoints and report each conflict. |
 
-## Backup, verification and restoration
+## Backup, verification and restore
 
-- **`recovery.backup`** holds the exclusive `Project` lock, takes a consistent
-  SQLite snapshot with `VACUUM INTO` (no `-wal`, `-shm`, `-journal`, `staging/`
-  or `cache/`), sanitizes live grants/credentials and managed workspace bindings
-  on the snapshot copy only, streams and re-verifies every object referenced by
-  committed manifests, writes `backup-manifest.json` (`format: "etra.backup/1"`),
-  verifies the staged package and publishes atomically (`NOREPLACE`). Unreferenced
-  orphan objects in the source store are not copied and are counted in
-  `omitted_unreferenced_objects`.
+- **`recovery.backup`** takes a consistent database snapshot with `VACUUM INTO`.
+  It ends grants and disconnects working copies in the snapshot only. It copies
+  and checks every object that a committed manifest needs, writes
+  `backup-manifest.json` (`format: "etra.backup/1"`) and verifies the complete
+  package before it publishes the new directory. `omitted_unreferenced_objects`
+  counts stored objects that no manifest uses.
   - Result fields: `op`, `backup_id`, `destination`, `source_authority_id`,
     `source_authority_generation`, `cutoff_seq`, `draft_count`, `manifest_count`,
     `object_count`, `database_sha256`, `database_size`,
     `omitted_unreferenced_objects`, `disabled_authorizations`,
     `detached_workspaces`, `verified`, `limitations`.
-- **`recovery.verify`** can be invoked on any opened store, including the
-  original backed-up store or a fresh `etrad create` host store. When `backup`
-  is set, it checks exact directory contents, parses `backup-manifest.json`
-  (`deny_unknown_fields`), verifies the SQLite header/size/SHA-256 before
-  opening with `SQLITE_OPEN_READ_ONLY | SQLITE_OPEN_URI` and `immutable=1`,
-  checks `integrity_check` and `foreign_key_check`, validates every manifest
-  digest/schema/path/execute mask and every referenced object file, and rejects
-  backups containing active grants or attached managed workspace directories.
+- **`recovery.verify`** works from any opened store, including an empty one from
+  `etrad create`. With `backup`, it checks the directory contents, the database
+  and every manifest and object. It refuses a backup with a connected working
+  copy, an active agent or library grant, an open assignment, a
+  `reserved` or `dispatching` action or an attached stock authority. Without `backup`, it checks the opened store.
   - Result fields (`target: "backup"`): `op`, `target`, `backup`, `backup_id`,
     `backup_project`, `source_authority_id`, `source_authority_generation`,
     `cutoff_seq`, `draft_count`, `manifest_count`, `object_count`,
@@ -63,14 +79,11 @@ exchange packages are read strictly read-only and never mutated.
   - Result fields (`target: "store"`): `op`, `target`, `authority_id`,
     `authority_generation`, `cutoff_seq`, `draft_count`, `manifest_count`,
     `object_count`, `unreferenced_objects`, `verified`, `limitations`.
-- **`recovery.restore`** verifies `backup` first, builds the recovered store in
-  a private sibling directory, copies the verified database and objects, opens
-  `project.sqlite` with full ETRA WAL/FULL/`fullfsync` settings, issues a new
-  `authority_id` (UUID v4) and increments `authority_generation`, records the
-  prior `authority_id` in `recovery_retired_authority`, disables any live
-  grants/tokens and detaches managed workspace bindings, runs `REINDEX`,
-  `integrity_check` and `foreign_key_check`, checkpoints WAL cleanly and
-  publishes atomically to `destination`.
+- **`recovery.restore`** verifies the backup, then builds the new store in a
+  private directory beside the destination. It assigns a new `authority_id`,
+  increases `authority_generation` by one and records the earlier ID as retired.
+  It ends grants again, checks the database and publishes the complete directory.
+  A failed restore does not create the destination.
   - Result fields: `op`, `backup_id`, `backup`, `destination`,
     `restored_project`, `previous_authority_id`, `previous_authority_generation`,
     `authority_id`, `authority_generation`, `cutoff_seq`, `draft_count`,
@@ -92,26 +105,25 @@ exchange packages are read strictly read-only and never mutated.
   read-only (format, exact directory layout, DAG closure, `external_parents`,
   manifest byte digests and schemas, object byte digests and sizes, and
   duplicate-identity content conflict checks). Objects are staged through
-  `staging/` and installed with `NOREPLACE`. A new local checkpoint UUID is
-  committed on `proposal` with `crate::native::ensure_unmanaged_proposal`
-  protection (refusing to advance a proposal attached to a live
-  `native_workspace`), `expected` head guarding (`head_changed` on mismatch) and
-  `request_id` idempotency (`request_mismatch` on changed body). Foreign
-  authority is never trusted (`foreign_authority_ignored: true`).
+  `staging/` and never replace existing objects. A new local checkpoint UUID is
+  committed on `proposal`. The import refuses a proposal that has a managed
+  working copy. A different current head returns `head_changed`. A changed
+  request body under the same ID returns `request_mismatch`. The package grants
+  no authority here (`foreign_authority_ignored: true`).
   - Result fields: `op`, `seq`, `checkpoint`, `proposal`, `parent`, `manifest`,
     `request_id`, `exchange_id`, `source_project`, `source_checkpoint`,
     `source_proposal`, `source_authority_id`, `foreign_authority_ignored`,
     `incomplete_ancestry`, `external_parents`.
 
-## Three-way merge and explicit conflicts
+## Merge and conflicts
 
 - **`recovery.merge`** composes `ours` and `theirs` against `base`. When `base`
-  is omitted, it computes Lowest Common Ancestor(s) across `draft` and
-  `recovery_merge` ancestry: zero common ancestors fail with `no_common_base`,
-  and multiple LCAs yielding different results return `status: "base_ambiguity"`,
-  `committed: false` and `base_candidates` without guessing.
-- Equal edits on both sides are taken once; single-sided edits from `base` are
-  taken cleanly. Two different changes, add/add differences, modify/delete,
+  is omitted, it finds the nearest common ancestor in the draft and merge history.
+  Without one, it fails with `no_common_base`. If several candidates give
+  different results, it returns `status: "base_ambiguity"`, `committed: false`
+  and `base_candidates`.
+- Equal edits on both sides are taken once. An edit on only one side is taken
+  without a conflict. Two different changes, add/add differences, modify/delete,
   delete/modify, `directory_delete_vs_descendant` and `file_vs_descendant`
   produce explicit conflict entries with `path`, `kind`, `base`, `ours`,
   `theirs` and `alternatives` (`["base", "ours", "theirs"]`).
@@ -122,67 +134,19 @@ exchange packages are read strictly read-only and never mutated.
   `resolutions: {"<path>": "ours" | "theirs" | "base"}`. Resolutions targeting
   non-conflicting paths, unknown choices or structurally contradictory choices
   are rejected. Original bytes and source checkpoints always remain intact.
-- Committed merges record multi-parent provenance in `recovery_merge`, guard
-  `proposal` with `crate::native::ensure_unmanaged_proposal` and `expected`
-  (`head_changed`), support `request_id` idempotency and set
-  `evaluation_required: true` because a slot-clean combination still requires
-  fresh engineering evaluation.
+- A committed merge records both parents. It uses the same `proposal`, `expected`
+  and `request_id` rules as an import. It returns `evaluation_required: true`,
+  because two changes without a file conflict can still break a shared limit.
 
-## Integration hooks and non-resurrection guarantees
+## Records after a restore
 
-1. **Module & API dispatch**: Add `mod recovery;` to `service/src/lib.rs` and
-   route `op if op.starts_with("recovery.") => self.recovery_api(request)?` in
-   `Project::api` (`service/src/api.rs`).
-2. **Schema compatibility**: Recovery metadata tables (`recovery_authority`,
-   `recovery_retired_authority`, `recovery_detached_workspace`,
-   `recovery_exchange_import`, `recovery_merge`) are created lazily with
-   `CREATE TABLE IF NOT EXISTS` while keeping `PRAGMA user_version = 1`
-   unchanged.
-3. **Preventing resurrection of grants and managed working copies**:
-   - Recovery copies **never** automatically read or reattach managed working
-     directories from the original project (such as `native.*` workspaces in
-     [native.md](native.md)). During both `recovery.backup` (on the snapshot
-     only) and `recovery.restore` (on the new store before publish), recovery
-     applies concrete, schema-exact sanitization with no blanket table-name
-     heuristics:
-     - **Native (`native_workspace`)**: detaches `native_workspace` only
-       (recording proposal names and counts in `recovery_detached_workspace`
-       with no reattachable host paths), while retaining `intake_receipt`,
-       `native_pin` and `native_interruption` as immutable history.
-     - **Agents (`agent_*`)**: revokes active `agent_delegation` (`expires = 0`,
-       preserving historical `body.read_paths` for scoping previous results)
-       and live `agent_attempt` (`lease_expires = 0`), scrubs all
-       `agent_attempt.grant_hash` values so pre-recovery bearer grants cannot
-       match, closes open `agent_assignment` rows (`proposed`/`ready`/`claimed`/
-       `parked`), marks unsettled `agent_effect` rows (both `reserved` and
-       `dispatching`) as `unknown` pending explicit settlement (never
-       `not_sent`, since the original writer may have spent a reservation after
-       backup), and strips cached `$.grant` tokens from `agent_request.response`
-       (setting `grant_revoked_by_recovery: true` while keeping `(id, hash)` so
-       replaying `agent.start` cannot re-issue a grant), while preserving
-       `agent_result` and settled records.
-     - **Library (`library_grant`, `library_stock`)**: explicitly revokes every
-       active `library_grant` (both `search` and `transfer`, including wildcard
-       `*` and entry-specific overrides) by appending `allow = 0, onward = 0`
-       rows while preserving destination UUIDs and historic rows; forces
-       `library_stock.location` detached (`recovered:<generation>`) so
-       `library/stock.rs` unconditionally detects recovery (`certain: false`)
-       and blocks stock mutations until explicit `library.stock.recover`, while
-       retaining all `library_action` (`held`/`uncertain`) and `library_hold`
-       reservations, personal decisions (`decision`, `library_adoption`,
-       `library_binding`, `library_disposition`), and history verbatim.
-   - **Verification**: `recovery.verify` and `recovery.restore` verify all of
-     these invariants on incoming backups and reject any backup containing
-     attached `native_workspace` rows, active agent delegations/assignments/
-     attempts/effects/cached grants, active `library_grant` rows (`allow != 0`
-     or `onward != 0`), or an attached `library_stock` location.
-   - **Integrator hook**: Future modules introducing live credentials or
-     attached host paths should add a concrete rule in
-     `recovery::authority::sanitize_snapshot_db` and `verify_sanitized_db` (or
-     bind issued grants to `Project::recovery_authority_info` so pre-recovery
-     `(authority_id, authority_generation)` grants are rejected after restore).
-4. **Limits**: Digest verification detects modified or missing bytes but does
-   not provide cryptographic signatures or host power-loss qualification.
-   Recovered stores do not automatically reconcile external systems, shared
-   inventory or remote providers; owners must explicitly `restore` or
-   `native.fork` into new working directories after recovery.
+- **Working copies.** `detached_workspaces` in `recovery.status` lists the
+  proposal names and counts, without the old paths. The intake receipts, imported
+  pins and interruption records stay in the history.
+- **Agents.** Earlier grants cannot match. A repeated `agent.start` request does
+  not return its old grant. Submitted results and settled actions stay unchanged.
+- **Library.** Revocations are new entries, so earlier grants stay visible.
+  Adoptions and personal decisions stay unchanged.
+- **Stock.** `library.stock.status` reports `certain: false`. Every reservation
+  fails until you complete the recovery and reconciliation. ETRA relies on your
+  statement that the former writer is retired and that you supplied all receipts.
