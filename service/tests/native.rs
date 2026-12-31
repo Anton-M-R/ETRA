@@ -970,3 +970,103 @@ fn managed_apfs_remount_keeps_working_directory_identity() {
 
 #[path = "native/readers.rs"]
 mod readers;
+
+#[test]
+fn effective_state_applies_only_valid_reviews_of_the_exact_record() {
+    let c = Case::new();
+    let record = |root: &str, id: &str, kind: &str, state: Value, reviewer: Value| {
+        c.write(
+            &format!("input/{root}.engtrace/records/{id}/000000001.json"),
+            json!({"pin":format!("{id}@1"),"digest":format!("d-{id}"),"state":state,
+                "reviewer":reviewer,"inputs":{},"hashes":{},"spec":{"id":id,"kind":kind}})
+            .to_string(),
+        );
+    };
+    let review = |file: &str, body: Value| {
+        c.write(
+            &format!("input/.engtrace/reviews/{file}.json"),
+            body.to_string(),
+        );
+    };
+    c.write(
+        "input/.engtrace/project.json",
+        r#"{"name":"lab","format":1}"#,
+    );
+    for id in [
+        "plain", "good", "gone", "both", "renamed", "blank", "edited",
+    ] {
+        record("", id, "decision", json!("draft"), Value::Null);
+    }
+    record("", "need", "need", json!("draft"), Value::Null);
+    record("", "sealed", "evidence", json!("reviewed"), json!("A"));
+    record("", "unsigned", "evidence", json!("reviewed"), Value::Null);
+    record("", "odd", "evidence", json!("accepted"), json!("A"));
+    // The same pin and digest in another register is a separate record.
+    record("other/", "good", "decision", json!("draft"), Value::Null);
+    // The withdrawal sorts before the approval.
+    review(
+        "a",
+        json!({"digest":"a","retire":"Replaced","records":{"gone@1":"d-gone","both@1":"d-both","need@1":"d-need"}}),
+    );
+    review(
+        "b",
+        json!({"digest":"b","reviewer":"A","records":{"good@1":"d-good","both@1":"d-both","need@1":"d-need"}}),
+    );
+    review(
+        "c",
+        json!({"digest":"wrong","reviewer":"A","records":{"renamed@1":"d-renamed"}}),
+    );
+    review(
+        "d",
+        json!({"digest":"d","reviewer":" ","records":{"blank@1":"d-blank"}}),
+    );
+    review(
+        "e",
+        json!({"digest":"e","reviewer":"A","records":{"edited@1":"d-before"}}),
+    );
+
+    let report = c.inspect(&c.adopt());
+    let records = report["records"].as_array().unwrap();
+    let find = |root: &str, pin: &str| {
+        records
+            .iter()
+            .find(|r| r["root"] == root && r["pin"] == pin)
+            .unwrap()
+    };
+    for (pin, raw, effective) in [
+        ("plain@1", "draft", json!("draft")),
+        ("good@1", "draft", json!("reviewed")),
+        ("gone@1", "draft", json!("retired")),
+        ("both@1", "draft", json!("retired")),
+        // A reviewed requirement cannot be withdrawn.
+        ("need@1", "draft", json!("reviewed")),
+        ("renamed@1", "draft", json!("draft")),
+        ("blank@1", "draft", json!("draft")),
+        ("edited@1", "draft", json!("draft")),
+        ("sealed@1", "reviewed", json!("reviewed")),
+        ("unsigned@1", "reviewed", Value::Null),
+        ("odd@1", "accepted", Value::Null),
+    ] {
+        let found = find("", pin);
+        assert_eq!(found["state"], raw, "{pin}");
+        assert_eq!(found.get("effective_state"), Some(&effective), "{pin}");
+    }
+    assert_eq!(find("other/", "good@1")["effective_state"], "draft");
+    assert!(
+        records
+            .iter()
+            .filter(|r| r["pin"].is_null())
+            .all(|r| r.get("effective_state").is_none())
+    );
+    let invalid: Vec<_> = report["gaps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|g| g.as_str()?.split_once(": invalid review state: "))
+        .map(|(path, _)| path.rsplit('/').next().unwrap())
+        .collect();
+    for name in ["a.json", "c.json", "d.json", "e.json"] {
+        assert!(invalid.contains(&name), "{name} {invalid:?}");
+    }
+    assert_eq!(invalid.len(), 6, "{invalid:?}");
+}

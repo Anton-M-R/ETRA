@@ -22,6 +22,9 @@ struct OwnerFlow {
     }
 
     static func checkReview(root: URL, executable: URL) async throws {
+        let unverified = #"{"path":"need.json","pin":"need@1","state":"draft"}"#
+        let unknown = try JSONDecoder().decode(TraceRecord.self, from: Data(unverified.utf8))
+        precondition(unknown.state == "unknown")
         let project = Project(store: root.appending(path: "Design"), executable: executable)
         let source = root.appending(path: "Inputs")
         let work = root.appending(path: "Managed")
@@ -32,7 +35,7 @@ struct OwnerFlow {
          "criterion":"Keep 12 mm free","open":["Check bend radius"]}}
         """
         let assembly = """
-        {"pin":"deck@1","digest":"v2","inputs":{"fit@1":"v1"},
+        {"pin":"deck@1","digest":"v2","state":"draft","inputs":{"fit@1":"v1"},
          "spec":{"id":"deck","kind":"assembly","title":"Instrument deck"}}
         """
         let choice = """
@@ -40,12 +43,20 @@ struct OwnerFlow {
          "choice":"deck@1","reason":"Avoid the motor"}}
         """
         let part = """
-        {"pin":"plug@2","digest":"v4","spec":{"kind":"part","id":"plug","title":"Cable plug",
+        {"pin":"plug@2","digest":"v4","state":"draft","spec":{"kind":"part","id":"plug","title":"Cable plug",
          "unit_cost":"1.30","currency":"EUR","pack":4}}
         """
         for (name, body) in [("fit", requirement), ("deck", assembly), ("route", choice), ("plug", part)] {
             try Data(body.utf8).write(to: source.appending(path: "\(records)/\(name).json"))
         }
+        let reviews = source.appending(path: "controller/.engtrace/reviews")
+        try FileManager.default.createDirectory(at: reviews, withIntermediateDirectories: false)
+        let approval = #"{"digest":"approval","reviewer":"Owner","records":{"fit@1":"v1","plug@2":"v4"}}"#
+        let retirement = #"{"digest":"retirement","retire":"Discontinued","records":{"plug@2":"v4"}}"#
+        let stale = #"{"digest":"stale","reviewer":"Owner","records":{"deck@1":"other"}}"#
+        try Data(approval.utf8).write(to: reviews.appending(path: "approval.json"))
+        try Data(retirement.utf8).write(to: reviews.appending(path: "retirement.json"))
+        try Data(stale.utf8).write(to: reviews.appending(path: "stale.json"))
         try await project.create()
         let inventory = try await project.inventory(source)
         try await project.adopt(source, inventory: inventory.inventory, include: inventory.files.map(\.path),
@@ -69,6 +80,10 @@ struct OwnerFlow {
         precondition(summary.checkpoint == save.id && summary.brief.contains("fit@1") && !summary.interrupted)
         precondition(summary.issues.contains { $0.text == "Check bend radius" })
         precondition(summary.decisions.first?.choice == "deck@1")
+        precondition(summary.constraints.contains { $0.pin == "fit@1" && $0.state == "reviewed" })
+        precondition(report.records(matching: "reviewed", in: .requirements).map(\.pin) == ["fit@1"])
+        precondition(deck.state == "draft")
+        precondition(report.records(matching: "retired", in: .workshop).map(\.pin) == ["plug@2"])
         precondition(summary.changes?.affected.contains { $0.pin == "route@1" } == true)
         let unchanged = try await project.overview()
         precondition(unchanged.intent == nil && unchanged.revision == status.revision)
@@ -126,8 +141,9 @@ struct OwnerFlow {
         try record(stock, "library.stock.open")
         try record(stock, "library.stock.observe", ["item": "element", "unit": "each", "location": "lab",
                    "usable": 0, "observed_at": Int(Date().timeIntervalSince1970) - 60])
-        try record(stock, "library.stock.order", ["source": "PO 7", "holder": status.project, "job": "card",
-                   "item": "element", "unit": "each", "location": "lab", "quantity": 1])
+        let purchase: [String: Any] = ["source": "PO 7", "holder": status.project, "job": "card",
+                                      "item": "element", "unit": "each", "location": "lab", "quantity": 1]
+        try record(stock, "library.stock.order", purchase)
         let ledger = try await stock.stock()
         precondition(ledger.authority && ledger.orders.first?.pending == 1 && ledger.lots.first?.available == 0)
         let order = try ledger.orders.first.unwrap()
@@ -157,6 +173,25 @@ struct OwnerFlow {
         let conflict = try combined.lines["clip"].unwrap()
         precondition(conflict.stockIssue == "item_conflict" && conflict.fitted == nil && conflict.heldForJobs == nil)
         precondition(conflict.buy == nil && combined.conflicts?["clip"]?.count == 2)
+
+        // A recovered order blocks the lot even for a project that cannot use the order.
+        let backup = root.appending(path: "Stock backup")
+        let recovered = Project(store: root.appending(path: "Recovered stock"), executable: executable)
+        try await stock.backup(to: backup)
+        try await recovered.recover(from: backup)
+        try record(recovered, "library.stock.recover", ["former_writer_retired": true])
+        try record(recovered, "library.stock.reconcile", ["all_receipts_supplied": true, "holders": [:]])
+        try record(recovered, "library.stock.observe", ["lot": try ledger.lots.first.unwrap().lot,
+                   "usable": 2, "observed_at": Int(Date().timeIntervalSince1970)])
+        let recounted = try await recovered.stock()
+        let blocked = try await other.bill(second, stock: recovered.store).current.lines["element"].unwrap()
+        precondition(blocked.stockIssue == "order_uncertain" && blocked.buy == nil)
+        precondition(recounted.certain && recounted.reconciled && recounted.lots.first?.usable == 2)
+        precondition(recounted.lots.first?.available == nil)
+        try record(recovered, "library.stock.order", purchase)
+        let confirmed = try await recovered.stock()
+        precondition(confirmed.lots.first?.available == 2)
+
         try record(design, "manufacturing.create", ["batch": "Cards", "checkpoint": plan.id, "units": ["SN_1": "card"]])
         try record(design, "manufacturing.record", ["batch": "Cards", "expected_version": 0, "source": "Log 4",
                    "at": "2026-12-01T10:15Z", "observations": ["SN_1": ["H1": ["state": "installed", "item": "other", "lot": "B"]]]])

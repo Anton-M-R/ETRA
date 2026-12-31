@@ -174,12 +174,13 @@ struct TraceRecord: Decodable, Identifiable {
         }
     }
 
-    enum CodingKeys: String, CodingKey { case path, pin, state, spec }
+    enum CodingKeys: String, CodingKey { case path, pin, effectiveState, spec }
     init(from decoder: Decoder) throws {
         let row = try decoder.container(keyedBy: CodingKeys.self)
         path = try row.decode(String.self, forKey: .path)
         pin = (try? row.decode(String.self, forKey: .pin)) ?? ""
-        state = (try? row.decode(String.self, forKey: .state)) ?? ""
+        // A later review can change the state without changing the original file.
+        state = (try? row.decode(String.self, forKey: .effectiveState)) ?? (pin.isEmpty ? "" : "unknown")
         fields = (try? row.decode([String: Field].self, forKey: .spec))?.mapValues(\.text) ?? [:]
         kind = fields["kind"] ?? "record"
         title = fields["title"] ?? (pin.isEmpty ? path : pin)
@@ -311,9 +312,18 @@ struct Stock: Decodable {
     struct Lot: Decodable, Identifiable {
         let lot, item, location, unit: String
         let usable, observedAt: Int?
-        let committed, available, shortage: Int
-        let countRequired: Bool
+        let committed, shortage: Int
+        let countRequired, orderCheckRequired: Bool
+        private let balance: Int
         var id: String { lot }
+
+        // The balance can be positive while a recovered order blocks reservations.
+        var available: Int? { countRequired || orderCheckRequired ? nil : balance }
+
+        private enum CodingKeys: String, CodingKey {
+            case lot, item, location, unit, usable, observedAt, committed, shortage, countRequired, orderCheckRequired
+            case balance = "available"
+        }
     }
     let project: String
     let authority, certain, reconciled: Bool

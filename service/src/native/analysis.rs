@@ -66,6 +66,7 @@ fn legacy(scan: &Scan, report: &mut Report) {
     let mut pins = BTreeMap::new();
     let mut policies = BTreeMap::new();
     let mut records = Vec::new();
+    let mut reviews = Vec::new();
     for (path, text) in &scan.texts {
         let Some((root, name)) = path.split_once(".engtrace/") else {
             continue;
@@ -91,11 +92,31 @@ fn legacy(scan: &Scan, report: &mut Report) {
         if !valid {
             report.gaps.push(format!("{path}: invalid trace snapshot"));
         }
+        if value["pin"].is_string() {
+            let state = trace::recorded_state(&value);
+            if state.is_none() {
+                report.gaps.push(format!(
+                    "{path}: invalid review state: the state and reviewer do not agree"
+                ));
+            }
+            item["effective_state"] = json!(state);
+        }
         if name == "project.json" {
             item["policy"] = value;
+        } else if name.starts_with("reviews/") {
+            reviews.push(trace::Review {
+                path,
+                root,
+                data: value,
+            });
         }
         records.push((root, path, item, valid));
     }
+    trace::apply_reviews(&reviews, &mut records, |path, reason| {
+        report
+            .gaps
+            .push(format!("{path}: invalid review state: {reason}"));
+    });
     for (root, path, mut item, valid) in records {
         if let Some(policy) = policies.get(root) {
             item["source_project"] = policy["name"].clone();

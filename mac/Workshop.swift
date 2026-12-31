@@ -345,10 +345,15 @@ private struct Ledger: View {
             PagedRows(items: lots) { lot in
                 VStack(alignment: .leading, spacing: 5) {
                     Text("\(lot.item) · \(lot.location) · \(lot.unit)").font(.headline)
-                    if ledger.certain && ledger.reconciled && !lot.countRequired, let usable = lot.usable {
-                        Text("Usable \(usable) · Committed \(lot.committed) · Free \(lot.available)")
+                    if lot.orderCheckRequired {
+                        Text("Availability unknown. Reservations are blocked until you confirm or close the recovered orders for this lot. Clear the filters to see all projects.")
+                            .foregroundStyle(.orange)
+                    } else if ledger.certain && ledger.reconciled, let usable = lot.usable, let free = lot.available {
+                        Text("Usable \(usable) · Committed \(lot.committed) · Free \(free)")
                         if lot.shortage > 0 { Text("Overcommitted by \(lot.shortage)").foregroundStyle(.orange) }
-                    } else { Text("Availability unknown. Check the count and reconciliation.").foregroundStyle(.orange) }
+                    } else {
+                        Text("Availability unknown. Check the count and reconciliation.").foregroundStyle(.orange)
+                    }
                     if let time = lot.observedAt { Text("Last count \(date(time))").foregroundStyle(.secondary) }
                 }.monospacedDigit().textSelection(.enabled)
             }.id(filter)
