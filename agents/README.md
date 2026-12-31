@@ -254,12 +254,15 @@ timeout.
 [protected worker](../worker/README.md) in a new guest and keeps the files as a
 draft. The guest gets the complete base tree, and the model sees the end of
 each log. The delegation must therefore permit every path with `""` and use a
-mode other than `assess`. The host checks authority every `--poll` seconds and
+mode other than `assess`. It also needs a checkpoint, and each assignment needs
+a `base`. Otherwise the host stops with `missing_input` before it starts an
+attempt or sends a request. The host checks authority every `--poll` seconds and
 interrupts the guest after a revocation. There is no host shell tool.
 
-If the tool image is not in `~/.etra-worker`, set `ETRA_WORKER_HOME` for the
-host command. The host passes it to the worker. It does not pass other worker
-settings or provider keys.
+The host passes `ETRA_WORKER_HOME` and `ETRA_WORKER_MAX_JOBS` to the worker. Set
+the first if the tool image is not in `~/.etra-worker`, and the second to change
+the number of VMs that can run at the same time. The host does not pass provider
+keys.
 
 ## Limits
 

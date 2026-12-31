@@ -466,15 +466,32 @@ print(json.dumps({"protocol": 1, "ok": True, "job": "j", "status": "interrupted"
         self.run_model(self.paid("openai"), "openai", server, *guest, fails="denied")
         delegation, home = self.paid("openai", read_paths=[""]), str(self.root / "guest-home")
         done = self.run_model(
-            delegation, "openai", server, *guest, env={"ETRA_WORKER_HOME": home}
+            *(delegation, "openai", server, *guest),
+            env={"ETRA_WORKER_HOME": home, "ETRA_WORKER_MAX_JOBS": "3"},
         )
         self.assertEqual(done["reason"], "awaiting_owner")
         argv, environment = json.loads((self.root / "started").read_text())
         self.assertEqual(environment.get("ETRA_WORKER_HOME"), home)
+        self.assertEqual(environment.get("ETRA_WORKER_MAX_JOBS"), "3")
         self.assertNotIn("OPENAI_API_KEY", environment)
         self.assertEqual((argv[0], argv[2]), ("run", self.base))
         self.assertEqual(argv[-3:], ["--", "python3", "sim.py"])
         self.assertIn("clearance=0.5", json.dumps(server.seen[1][2]))
+
+    def test_a_guest_needs_a_base_before_any_attempt_or_request(self):
+        server = self.provider(lambda *_: openai_call("etra_guest_run", {"argv": ["true"]}))
+        guest = ("--guest", "--worker", self.worker)
+        empty = self.paid("openai", read_paths=[""], checkpoints=[])
+        self.run_model(empty, "openai", server, *guest, fails="missing_input")
+        self.assertEqual(self.api(op="agent.status")["assignments"], [])
+        unbased = self.paid("openai", read_paths=[""])
+        self.api(
+            **{"op": "agent.assign", "request_id": "no-base", "delegation": unbased},
+            **{"question": "Which width fits?", "approach": "Simulate", "next_check": "Run it"},
+        )
+        self.run_model(unbased, "openai", server, *guest, fails="missing_input")
+        self.assertEqual(self.api(op="agent.status")["attempts"], [])
+        self.assertEqual(server.seen, [])
 
     def test_a_pause_interrupts_the_guest_command(self):
         server = self.provider(lambda *_: openai_call("etra_guest_run", {"argv": ["sleep"]}))

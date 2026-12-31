@@ -122,6 +122,10 @@ class Host:
             return intent
         return checkpoints[0] if checkpoints else None
 
+    def has_base(self, delegation, assignment):
+        found = self.client.call("agent.status", delegation=delegation)["assignments"]
+        return any(a["id"] == assignment and a["body"]["base"] for a in found)
+
     def start(self, assignment, provider, model, lease):
         return self.write(
             "agent.start",
@@ -283,6 +287,8 @@ class Host:
         # A guest gets the complete base tree, so its output can contain any file.
         if args.guest and ("" not in terms["read_paths"] or terms["mode"] == "assess"):
             raise EtraError("denied: --guest needs read_paths [\"\"] and a mode other than assess")
+        if args.guest and not terms["checkpoints"]:
+            raise EtraError("missing_input: --guest needs a delegated checkpoint")
         provider = providers.PROVIDERS[args.adapter](
             *(args.model, args.max_output_tokens, args.price_input, args.price_output),
             *(args.base_url, args.timeout),
@@ -295,6 +301,8 @@ class Host:
                 assignment = None
             if assignment is None:
                 return {**step, "attempts": attempts}
+            if args.guest and not self.has_base(args.delegation, assignment):
+                raise EtraError(f"missing_input: --guest needs a base on assignment {assignment}")
             started = self.start(assignment, args.adapter, args.model, args.lease)
             attempts.append(started["attempt"])
             try:
@@ -435,7 +443,7 @@ class Broker:
             *(sys.executable, str(self.args.worker), "run", str(self.host.client.store)),
             *(self.checkpoint, f"agent-{job}", "--job", job, "--", *argv),
         ]
-        allowed = ("HOME", "PATH", "TMPDIR", "USER", "ETRA_WORKER_HOME")
+        allowed = ("HOME", "PATH", "TMPDIR", "USER", "ETRA_WORKER_HOME", "ETRA_WORKER_MAX_JOBS")
         environment = {k: v for k, v in os.environ.items() if k in allowed}
         environment["ETRAD_BIN"] = self.host.client.etrad
         with tempfile.TemporaryFile() as output:
