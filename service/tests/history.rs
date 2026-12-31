@@ -339,6 +339,33 @@ fn directory_read_failures_report_the_relative_path() {
 }
 
 #[test]
+fn capture_only_needs_staging_for_new_bytes() {
+    let dir = sample();
+    let root = dir.path();
+    fs::write(root.join("tree/board/a.bin"), b"alt").unwrap();
+    let first = ok(root, &capture("base", "tree", "r1", None));
+    let id = first["checkpoint"].as_str().unwrap();
+    let project = first["project"].as_str().unwrap();
+    let reserved = root.join(format!("store/staging/.etrad-{project}.part"));
+    fs::create_dir(&reserved).unwrap();
+
+    // Same-size edit to bytes already retained under a different path.
+    let run = root.join("tree/run");
+    fs::write(&run, b"alt").unwrap();
+    let second = ok(root, &capture("base", "tree", "r2", Some(id)));
+    assert_ne!(second["manifest"], first["manifest"]);
+
+    fs::write(run, b"new").unwrap();
+    let head = second["checkpoint"].as_str().unwrap();
+    fail(
+        root,
+        &capture("base", "tree", "r3", Some(head)),
+        "cannot capture \"run\"",
+    );
+    assert!(reserved.is_dir());
+}
+
+#[test]
 fn damaged_or_missing_objects_cannot_publish_a_tree_or_a_branch() {
     let dir = sample();
     let root = dir.path();

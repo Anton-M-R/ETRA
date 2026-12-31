@@ -67,33 +67,45 @@ fn verify(input: &File, sha256: &str, size: u64, output: impl Write) -> Result<(
     Ok(())
 }
 
+fn open_object(path: &Path) -> rustix::io::Result<File> {
+    openat(CWD, path, READ, Mode::empty()).map(File::from)
+}
+
 pub(crate) fn read_object(root: &Path, sha256: &str, size: u64, output: impl Write) -> Result<()> {
     ensure!(
         sha256.len() == 64 && sha256.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid object address"
     );
-    let object = File::from(openat(
-        CWD,
-        root.join(OBJECTS).join(sha256),
-        READ,
-        Mode::empty(),
-    )?);
+    let object = open_object(&root.join(OBJECTS).join(sha256))?;
     verify(&object, sha256, size, output)
 }
 
-fn stage(project: &Project, input: &File) -> Result<(String, u64)> {
+fn stage(project: &Project, mut input: &File) -> Result<(String, u64)> {
     let root = &project.root;
+    let (sha256, size) = copy_hashed(input, io::sink())?;
+    let destination = root.join(OBJECTS).join(&sha256);
+    match open_object(&destination) {
+        Ok(object) => {
+            verify(&object, &sha256, size, io::sink()).context("object integrity failure")?;
+            return Ok((sha256, size));
+        }
+        Err(rustix::io::Errno::NOENT) => (),
+        Err(e) => return Err(e).context("object integrity failure"),
+    }
+
     let mut tmp = tempfile::Builder::new()
         .prefix(&project.staging_name())
         .rand_bytes(0)
         .tempfile_in(root.join(STAGING))?;
-    let (sha256, size) = copy_hashed(input, &mut tmp)?;
+    // Verify the staged copy against the first read, even if the source changed.
+    input.rewind()?;
+    io::copy(&mut input, &mut tmp)?;
     tmp.as_file()
         .set_permissions(Permissions::from_mode(0o400))?;
     tmp.as_file().sync_all()?;
     tmp.rewind()?;
     verify(tmp.as_file(), &sha256, size, io::sink()).context("staging integrity failure")?;
-    match paths::install(tmp.path(), &root.join(OBJECTS).join(&sha256)) {
+    match paths::install(tmp.path(), &destination) {
         Ok(()) => (),
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
             read_object(root, &sha256, size, io::sink()).context("object integrity failure")?;
