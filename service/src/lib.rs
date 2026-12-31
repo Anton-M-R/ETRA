@@ -1,4 +1,6 @@
 //! Single-owner local history. A Project holds the store lock until its connection closes.
+mod api;
+mod decisions;
 mod paths;
 mod tree;
 
@@ -150,10 +152,12 @@ impl Project {
             fs::create_dir_all(root.join(OBJECTS))?;
             fs::create_dir(root.join(STAGING))?;
             File::open(root.join("objects"))?.sync_all()?;
-            let db = connect(root, true)?;
-            db.execute_batch(include_str!("schema.sql"))?;
+            let mut db = connect(root, true)?;
+            let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+            tx.execute_batch(include_str!("schema.sql"))?;
             let id = Uuid::new_v4().to_string();
-            db.execute("INSERT INTO project VALUES (1, ?)", [&id])?;
+            tx.execute("INSERT INTO project VALUES (1, ?)", [&id])?;
+            tx.commit()?;
             db.close().map_err(|(_, e)| e)?;
             Ok(id)
         })
@@ -292,6 +296,10 @@ impl Project {
             ensure!(hash == request_hash, "request_mismatch");
             return Ok(result);
         }
+        ensure!(
+            self.decision_receipt(request_id)?.is_none(),
+            "request_mismatch"
+        );
 
         let expected = match source {
             Source::Capture { expected, .. } => expected,

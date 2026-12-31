@@ -67,7 +67,7 @@ fn verify(input: &File, sha256: &str, size: u64, output: impl Write) -> Result<(
     Ok(())
 }
 
-fn read_object(root: &Path, sha256: &str, size: u64, output: impl Write) -> Result<()> {
+pub(crate) fn read_object(root: &Path, sha256: &str, size: u64, output: impl Write) -> Result<()> {
     ensure!(
         sha256.len() == 64 && sha256.bytes().all(|c| c.is_ascii_hexdigit()),
         "invalid object address"

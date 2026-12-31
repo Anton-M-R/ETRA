@@ -1,15 +1,18 @@
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use etrad::Project;
+use serde::de::{Deserialize, Deserializer, Error, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
-use std::io;
 use std::path::PathBuf;
+use std::{fmt, io};
 
 #[derive(Parser)]
 #[command(version, about)]
 enum Cli {
     /// Initialize a separate project in a new directory.
     Create { store: PathBuf },
+    /// Run one local owner request from stdin as JSON.
+    Api { store: PathBuf },
     /// Run one local operation on an existing store.
     Open {
         store: PathBuf,
@@ -47,9 +50,70 @@ enum Operation {
     },
 }
 
+// A Value alone would silently retain the last occurrence of a repeated key.
+struct Request(Value);
+
+impl<'de> Deserialize<'de> for Request {
+    fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+        input.deserialize_any(Json)
+    }
+}
+
+struct Json;
+
+impl<'de> Visitor<'de> for Json {
+    type Value = Request;
+
+    fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        out.write_str("JSON without duplicate keys")
+    }
+
+    fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Request, M::Error> {
+        let mut object = serde_json::Map::new();
+        while let Some(key) = map.next_key::<String>()? {
+            if object.contains_key(&key) {
+                return Err(M::Error::custom(format!("duplicate key: {key}")));
+            }
+            object.insert(key, map.next_value::<Request>()?.0);
+        }
+        Ok(Request(Value::Object(object)))
+    }
+
+    fn visit_seq<S: SeqAccess<'de>>(self, mut seq: S) -> Result<Request, S::Error> {
+        let mut values = Vec::new();
+        while let Some(Request(value)) = seq.next_element()? {
+            values.push(value);
+        }
+        Ok(Request(Value::Array(values)))
+    }
+
+    fn visit_bool<E: Error>(self, value: bool) -> Result<Request, E> {
+        Ok(Request(value.into()))
+    }
+    fn visit_str<E: Error>(self, value: &str) -> Result<Request, E> {
+        Ok(Request(value.into()))
+    }
+    fn visit_i64<E: Error>(self, value: i64) -> Result<Request, E> {
+        Ok(Request(value.into()))
+    }
+    fn visit_u64<E: Error>(self, value: u64) -> Result<Request, E> {
+        Ok(Request(value.into()))
+    }
+    fn visit_f64<E: Error>(self, value: f64) -> Result<Request, E> {
+        Ok(Request(value.into()))
+    }
+    fn visit_unit<E: Error>(self) -> Result<Request, E> {
+        Ok(Request(Value::Null))
+    }
+}
+
 fn execute() -> Result<Value> {
     let (project, mut response) = match Cli::parse() {
         Cli::Create { store } => (Project::create(&store)?, json!({})),
+        Cli::Api { store } => {
+            let Request(request) = serde_json::from_reader(io::stdin().lock())?;
+            return Project::open(&store)?.api(&request);
+        }
         Cli::Open { store, operation } => {
             let mut project = Project::open(&store)?;
             let result = match operation {
