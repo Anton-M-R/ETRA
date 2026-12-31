@@ -64,10 +64,13 @@ ID fails with `request_mismatch`. On `refresh_required`, inspect status before
 making another decision.
 
 The service holds an exclusive lock during each operation, including a full
-file check. A `store busy` error means this invocation committed nothing.
-Retry with the same request ID and body when the lock clears. In particular,
+file check. In the CLI, `pause` and `observe` wait up to three seconds for the
+lock. Other operations extend the wait in steps of three seconds while the
+modification time of `project.sqlite` advances, up to 12 seconds in total.
+The Rust call `Project::open` does not wait. A `store busy` error means that
+the request did not run. Retry with the same request ID and body. In particular,
 a failed `pause` leaves work authorized and a failed `observe` creates no
-pending report. Confirm the receipt. If the revision changed, refresh the
+pending report. Confirm the receipt. If the retry returns `refresh_required`, refresh the
 overview and submit the decision on that basis with a new request ID.
 
 The service rejects duplicate keys, unknown action fields and unsupported
