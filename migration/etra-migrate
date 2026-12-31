@@ -1,0 +1,501 @@
+#!/usr/bin/env -S python3 -I
+"""Review, copy and reverse one local project migration with the etrad owner CLI."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import uuid
+from pathlib import Path
+
+if sys.version_info < (3, 11):  # noqa: UP036 - users can run this script without installation.
+    sys.exit("etra-migrate requires Python 3.11 or later")
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
+
+
+def etrad(plan, *args, request=None):
+    binary = os.environ.get("ETRAD_BIN")
+    if not binary:
+        here = Path(__file__).resolve().parent
+        binary = next((p for p in (here / "etrad", here.parent / "etrad") if p.is_file()), "etrad")
+    command = [binary, "api" if request else "open", plan["store"], *args]
+    proc = subprocess.run(
+        command,
+        input=json.dumps(request) if request else "",
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    require(proc.returncode == 0, proc.stderr.strip())
+    reply = json.loads(proc.stdout)
+    require(reply["protocol"] == 1, "unsupported etrad protocol")
+    require(reply["project"] == plan.get("project", reply["project"]), "store project changed")
+    return reply
+
+
+def native(plan, action, **fields):
+    return etrad(plan, request={"op": f"native.{action}", **fields})
+
+
+def absolute(value):
+    path = Path(value).absolute()
+    require(".." not in path.parts, "unsafe path containing '..'")
+    for part in (path, *path.parents):
+        require(not part.is_symlink(), f"unsafe symlink {part}")
+    return path
+
+
+def identity(path):
+    info = path.stat()
+    require(stat.S_ISDIR(info.st_mode), f"expected directory {path}")
+    if hasattr(info, "st_birthtime"):
+        return [info.st_ino, info.st_birthtime]
+    return [info.st_dev, info.st_ino]
+
+
+def separate(*paths):
+    # Check directory identities too. A second spelling can name the same directory.
+    for path in paths:
+        for other in paths:
+            if path is other:
+                continue
+            require(not path.is_relative_to(other), f"path overlap with {other}")
+            if other.exists():
+                for parent in (path, *path.parents):
+                    require(
+                        not (parent.exists() and parent.samefile(other)),
+                        f"path overlap with {other}",
+                    )
+
+
+def new_path(plan, path):
+    require(not path.exists(), f"destination exists {path}")
+    require(native(plan, "check_path", path=str(path))["allowed"], f"unsafe path {path}")
+
+
+def save(path, data):
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as out:
+        json.dump(data, out, sort_keys=True, indent=2)
+        out.flush()
+        os.fsync(out.fileno())
+    os.replace(out.name, path)
+    fd = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def unread_revisions(report):
+    # Keep the service's reader limits. Only the format 1 filename suggests a pin here.
+    by_path = {r["path"]: r for r in report["records"]}
+    unread = []
+    for file in report["files"]:
+        path = file["path"]
+        record = by_path.get(path)
+        if not file["selected"] or file["format"] != "trace" or (record and record["pin"]):
+            continue
+        match = re.fullmatch(
+            r"(.*?)(?:\.engtrace/records/)([a-z][a-z0-9_-]{0,62})/([0-9]{9,20})\.json", path
+        )
+        if not match:
+            continue
+        root, name, revision = match.groups()
+        if record is None:
+            record = {
+                "path": path,
+                "root": root,
+                "sha256": file["sha256"],
+                "authority": "historical",
+                "spec": None,
+                "inputs": None,
+            }
+            report["records"].append(record)
+        record.update(pin=f"{name}@{int(revision)}", basis="filename only")
+        unread.append(path)
+        report["gaps"].append(f"{path}: inferred pin only. Revision contents and links unknown")
+    report["unread_revisions"] = unread
+
+
+def scope(report, include):
+    files = report["files"]
+    selected = set()
+    for name in include:
+        matches = {
+            f["path"]
+            for f in files
+            if name == "." or f["path"] == name or f["path"].startswith(name + "/")
+        }
+        require(matches, f"empty or excluded selection {name!r}")
+        selected.update(matches)
+    for file in files:
+        file["selected"] = file["path"] in selected
+    report["omitted"] = [f["path"] for f in files if not f["selected"]]
+    report["include"] = include
+    report["selected"] = len(selected)
+    report["selected_bytes"] = sum(f["size"] for f in files if f["selected"])
+    unread_revisions(report)
+
+    # Keep paths and declared links for review. Do not copy the full record bodies.
+    git_roots = {repo["root"] for repo in report["repositories"]}
+    untracked = set()
+    for repo in report["repositories"]:
+        for item in repo["changes"]:
+            if item["kind"] == "untracked":
+                # The outer repository also sees files tracked by a nested repository.
+                parents = Path(item["path"]).parents
+                nearest = next((str(p) for p in parents if str(p) in git_roots), None)
+                if nearest == repo["root"]:
+                    untracked.add(item["path"])
+    revisions = set()
+    roots = []
+    references = 0
+    for record in report["records"]:
+        path = record["path"]
+        record["selected"] = path in selected
+        spec = record.pop("spec")
+        record["kind"] = spec.get("kind") if isinstance(spec, dict) else None
+        record.pop("policy", None)
+        if record["selected"] and record["pin"]:
+            revisions.add(path)
+            if isinstance(record["inputs"], dict):
+                references += len(record["inputs"])
+            if record["kind"] == "configuration":
+                roots.append(path)
+    # Walk back from all selected configurations, never prune history to their inputs.
+    incoming = {}
+    report["omitted_inputs"] = []
+    omitted = set(report["omitted"])
+    for edge in report["dependencies"]:
+        if edge["to"] in selected:
+            if edge["from"] in selected:
+                incoming.setdefault(edge["to"], []).append(edge["from"])
+            elif edge["from"] in omitted:
+                report["omitted_inputs"].append(edge)
+    reached = set()
+    while roots:
+        path = roots.pop()
+        if path not in reached:
+            reached.add(path)
+            roots.extend(incoming.get(path, []))
+    report["standalone"] = sorted(revisions - reached)
+    report["untracked_revisions"] = sorted(revisions & untracked)
+    report["revisions"] = len(revisions)
+    report["references"] = references
+
+
+def make_plan(args, session):
+    source, store, dest = map(absolute, (args.source, args.store, args.destination))
+    separate(source, store, dest, session)
+    plan = {
+        "store": str(store),
+        "store_id": identity(store),
+        "source": str(source),
+        "source_id": identity(source),
+        "destination": str(dest),
+        "destination_parent_id": identity(dest.parent),
+        "session": str(session),
+        "restore": str(session / "restore"),
+        "proposal": "migration-" + str(uuid.uuid4()),
+    }
+    new_path(plan, session)
+    new_path(plan, dest)
+    report = native(plan, "inventory", source=plan["source"])
+    scope(report, args.include or ["."])
+    plan.update({key: value for key, value in report.items() if key not in ("facts", "impact")})
+    session.mkdir(mode=0o700)
+    plan["session_id"] = identity(session)
+    save(session / "plan.json", plan)
+    state = {"stage": "planned", "authority": "original", "copy_id": digest(plan)}
+    save(session / "state.json", state)
+    return summary(plan, state)
+
+
+def summary(plan, state):
+    keys = (
+        "store",
+        "source",
+        "destination",
+        "restore",
+        "proposal",
+        "project",
+        "inventory",
+        "include",
+        "selected",
+        "selected_bytes",
+        "revisions",
+        "references",
+        "collisions",
+        "gaps",
+        "missing",
+    )
+    result = {key: plan[key] for key in keys}
+    for key in (
+        "standalone",
+        "untracked_revisions",
+        "excluded",
+        "unknown",
+        "omitted",
+        "omitted_inputs",
+    ):
+        result[key] = len(plan[key])
+    result["review"] = str(Path(plan["session"]) / "plan.json")
+    result["unread_revisions"] = len(plan.get("unread_revisions", []))
+    result["historical_only"] = True
+    result.update(state)
+    if state["stage"] not in ("planned", "copying", "staged"):
+        result.pop("copy_id")
+    if state["stage"] != "verified":
+        result.pop("transfer_id", None)
+    return result
+
+
+def same_source(plan):
+    dest = absolute(plan["destination"])
+    require(identity(dest.parent) == plan["destination_parent_id"], "destination parent changed")
+    require(identity(absolute(plan["source"])) == plan["source_id"], "source directory changed")
+    current = native(plan, "inventory", source=plan["source"])
+    require(current["inventory"] == plan["inventory"], "inventory_changed, make a new plan")
+    require(current["collisions"] == plan["collisions"], "reimport conflicts changed, replan")
+
+
+def check_restore(plan):
+    restored = native(plan, "inventory", source=plan["restore"])
+
+    def manifest(files):
+        return {f["path"]: (f["size"], f["sha256"], f["execute"]) for f in files}
+
+    selected = (f for f in plan["files"] if f["selected"])
+    require(
+        not restored["excluded"] and manifest(restored["files"]) == manifest(selected),
+        "restore changed or differs from selected source bytes",
+    )
+
+
+def restore(plan, checkpoint, dest):
+    new_path(plan, dest)
+    return etrad(plan, "restore", checkpoint, dest)
+
+
+def workspace(plan, action="status"):
+    status = native(plan, action, proposal=plan["proposal"])
+    require(status["destination"] == plan["destination"], "working directory changed")
+    return status
+
+
+def clean(view):
+    require(
+        view["published"] and view["unsettled"] == 0 and not view.get("excluded"),
+        f"working copy changed, excluded or unavailable. Check status and preserve edits: {view['gaps']}",
+    )
+
+
+def verify(plan, state):
+    checkpoint = state["checkpoint"]
+    view = workspace(plan)
+    clean(view)
+    require(view["checkpoint"] == checkpoint, "working checkpoint changed")
+    inspection = native(plan, "inspect", checkpoint=checkpoint)
+    require(inspection["provenance"]["inventory"] == plan["inventory"], "intake changed")
+    check_restore(plan)
+    same_source(plan)
+    return {
+        "verified_checkpoint": checkpoint,
+        "gaps": view["gaps"],
+        "missing": inspection["missing"],
+        "collisions": inspection["collisions"],
+    }
+
+
+def copy(plan, state, path):
+    if state["stage"] != "staged":
+        same_source(plan)
+        state["stage"] = "copying"
+        save(path, state)
+        receipt = native(
+            plan,
+            "adopt",
+            source=plan["source"],
+            inventory=plan["inventory"],
+            include=plan["include"],
+            proposal=plan["proposal"],
+            destination=plan["destination"],
+            request_id=plan["proposal"],
+        )
+        state.update(stage="staged", checkpoint=receipt["checkpoint"], manifest=receipt["manifest"])
+        save(path, state)
+    try:
+        restore(plan, state["checkpoint"], Path(plan["restore"]))
+    except (OSError, ValueError) as err:
+        raise ValueError(
+            f"test restore failed. Keep the original and cancel or retry. {err}"
+        ) from err
+    state.update(verify(plan, state))
+    state["stage"] = "verified"
+    state["transfer_id"] = digest(state)
+
+
+def export(plan, state, dest):
+    separate(dest, *(absolute(plan[k]) for k in ("store", "source", "destination", "session")))
+    new_path(plan, dest)
+    saved = workspace(plan, "rescan")
+    clean(saved)
+    restore(plan, saved["checkpoint"], dest)
+    if state["authority"] == "original" and state["checkpoint"] != saved["checkpoint"]:
+        state["stage"] = "changed"
+    state.update(
+        checkpoint=saved["checkpoint"],
+        manifest=saved["manifest"],
+        export=str(dest),
+        gaps=saved["gaps"],
+        missing=saved["missing"],
+    )
+
+
+def detach(plan, state, path, final):
+    # Keep the expected checkpoint across a lost detach response.
+    if "detaching" not in state:
+        if final == "cancelled":
+            saved = workspace(plan, "rescan")
+            clean(saved)
+            state.update(checkpoint=saved["checkpoint"], manifest=saved["manifest"])
+        state["detaching"] = final
+        save(path, state)
+    native(
+        plan,
+        "detach",
+        proposal=plan["proposal"],
+        expected=state["checkpoint"],
+        request_id=f"detach-{plan['proposal']}-{state['checkpoint']}",
+    )
+    state.pop("detaching")
+    state.update(authority="original", stage=final, detached=True)
+
+
+def operate(args, session):
+    path = session / "state.json"
+    plan = json.loads((session / "plan.json").read_bytes())
+    state = json.loads(path.read_bytes())
+    require(state["copy_id"] == digest(plan), "review changed, make a new plan")
+    require(
+        plan["session"] == str(session) and identity(session) == plan["session_id"],
+        "session changed",
+    )
+    require(identity(absolute(plan["store"])) == plan["store_id"], "store directory changed")
+    action, stage = args.action, state["stage"]
+    if action == "status":
+        result = summary(plan, state)
+        if (
+            stage in ("staged", "verified", "changed", "active", "cancelling")
+            and "detaching" not in state
+        ):
+            view = workspace(plan)
+            result["workspace"] = view
+            if stage == "active":
+                for key in ("checkpoint", "manifest", "gaps", "missing"):
+                    if key in view:
+                        result[key] = view[key]
+        return result
+
+    allowed = {
+        "copy": ("planned", "copying", "staged"),
+        "transfer": ("verified",),
+        "cancel": ("planned", "copying", "staged", "verified", "changed", "cancelling"),
+        "export": ("active", "verified", "staged", "changed"),
+        "rollback": ("active",),
+    }
+    require(stage in allowed[action], f"cannot {action} at stage {stage}")
+    if "detaching" in state:
+        require(action in ("cancel", "rollback"), "finish pending detach first")
+        if any(w["proposal"] == plan["proposal"] for w in native(plan, "list")["workspaces"]):
+            # The pending detach did not commit. Capture any intervening edits again.
+            state.pop("detaching")
+            save(path, state)
+    if action in ("copy", "transfer"):
+        require(args.approve == state[action + "_id"], f"wrong {action} approval")
+    if action == "copy":
+        copy(plan, state, path)
+    elif action == "transfer":
+        checked = verify(plan, state)
+        require(all(state[k] == v for k, v in checked.items()), "verified evidence changed")
+        state.update(stage="active", authority="etra")
+    elif action == "cancel":
+        if stage == "planned" or (
+            stage == "copying"
+            and not any(
+                w["proposal"] == plan["proposal"] for w in native(plan, "list")["workspaces"]
+            )
+        ):
+            state["stage"] = "cancelled"
+        else:
+            state["stage"] = "cancelling"
+            save(path, state)
+            detach(plan, state, path, "cancelled")
+    else:
+        dest = absolute(args.output)
+        if "detaching" in state:
+            require(state["export"] == str(dest), "repeat rollback with the same export")
+        else:
+            export(plan, state, dest)
+        if action == "rollback":
+            detach(plan, state, path, "rolled_back")
+    save(path, state)
+    return summary(plan, state)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    commands = parser.add_subparsers(dest="action", required=True)
+    plan = commands.add_parser("plan", help="inventory a source and create a private review")
+    for name in ("store", "source", "destination", "session"):
+        plan.add_argument(name)
+    plan.add_argument("--include", nargs="+", action="extend", help="exact file or directory paths")
+    for action, help_text in {
+        "copy": "owner consents to this selection, draft, working copy and test restore",
+        "transfer": "owner accepts the verified working copy as authoritative",
+        "status": "show the current decision and working copy",
+        "cancel": "decline or withdraw before transfer, keep the files",
+        "export": "save surviving edits and restore to a fresh folder",
+        "rollback": "export, detach and return authority to the original",
+    }.items():
+        command = commands.add_parser(action, help=help_text, allow_abbrev=False)
+        command.add_argument("session")
+        if action in ("copy", "transfer"):
+            command.add_argument("--approve", metavar=action.upper() + "_ID", required=True)
+        if action in ("export", "rollback"):
+            command.add_argument("output")
+    args = parser.parse_args()
+    session = absolute(args.session)
+    if args.action == "plan":
+        return make_plan(args, session)
+    info = session.stat()
+    require(
+        info.st_uid == os.geteuid() and not info.st_mode & 0o077, "private owner session required"
+    )
+    fd = os.open(session, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return operate(args, session)
+    finally:
+        os.close(fd)
+
+
+if __name__ == "__main__":
+    try:
+        print(json.dumps(main()))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        sys.exit(f"etra-migrate: {error}")
