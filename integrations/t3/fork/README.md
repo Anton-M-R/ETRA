@@ -40,6 +40,14 @@ a local build with its own app identity. It has no official T3 update feed.
 Use the [update procedure](../../../docs/install.md#update-workbench) to
 check an upstream release and rebuild.
 
+The build has an ad hoc signature, so macOS treats each rebuild as a
+different app. On the first start after a rebuild, macOS can ask for your
+login password to use `ETRA Workbench Safe Storage`. Workbench waits until
+you answer. Choose **Always Allow** if you just built the app.
+
+A Homebrew pnpm can add `@pnpm/exe` lines to `pnpm-lock.yaml` during the
+build. Run `git checkout -- pnpm-lock.yaml` before you merge an update.
+
 ## Bind a project
 
 Start with the [disposable project](../../../docs/testing.md#disposable-project).
