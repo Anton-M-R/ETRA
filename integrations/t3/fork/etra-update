@@ -69,6 +69,7 @@ def merge(ref, message):
 
 
 def check_merged():
+    git("checkout", "--", "pnpm-lock.yaml", check=False)  # Homebrew's pnpm adds lines to it.
     if files := git("diff", "--name-only", "--diff-filter=U"):
         stop(f"resolve and commit these conflicts in {SOURCE}:\n{files}")
     if git("status", "--porcelain", "--untracked-files=no"):
@@ -110,7 +111,6 @@ def prepare(_app):
     if (SOURCE / ".env.example").exists():
         shutil.copy(SOURCE / ".env.example", SOURCE / ".env")  # Public T3 Connect settings.
     step("pnpm", "exec", "vp", "run", "dist:desktop:etra")
-    git("checkout", "--", "pnpm-lock.yaml")  # Homebrew's pnpm adds lines to it.
     # A stable identity lets macOS keep the keychain and privacy permissions across builds.
     identities = subprocess.check_output(
         ["security", "find-identity", "-v", "-p", "codesigning"], text=True

@@ -14,6 +14,7 @@ UPDATE = Path(__file__).resolve().parent / "etra-update"
 # Records each call. A build packages the current source as the app.
 TOOL = """#!/bin/sh
 echo "$(basename "$0") $*" >> "$HOME/calls"
+[ "$(basename "$0")" != pnpm ] || echo "Homebrew entry" >> pnpm-lock.yaml
 [ -z "$FAIL" ] || case "$*" in *"$FAIL"*) echo "$FAIL broke"; exit 1;; esac
 case "$(basename "$0") $*" in
 curl*) printf '{"tag_name":"%s"}' "$(cat "$HOME/release")";;
