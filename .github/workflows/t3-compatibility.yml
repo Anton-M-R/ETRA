@@ -45,30 +45,17 @@ jobs:
           pnpm --filter . --filter 't3...' --filter '@t3tools/desktop...' \
             --filter '@t3tools/web...' --filter '@t3tools/scripts' \
             --filter '@t3tools/oxlint-plugin-t3code...' install --frozen-lockfile --ignore-scripts
-      - name: Test ETRA workspaces, providers and desktop behavior
+      - name: Run every T3 test file that the fork changes
         if: steps.trial.outputs.build == 'true'
         working-directory: t3
         shell: bash
+        env:
+          BASE: ${{ steps.trial.outputs.base }}
         run: |
-          tests=(
-            apps/server/stories/EtraWorkspace.story.ts
-            apps/server/src/mcp/McpToolAccess.test.ts
-            apps/server/src/mcp/OrchestratorMcpService.test.ts
-            apps/server/src/mcp/WorktreeMcpService.test.ts
-            apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.test.ts
-            apps/server/src/orchestration-v2/ProviderTurnStartWorkspace.test.ts
-            apps/server/src/orchestration-v2/ProviderSessionManager.test.ts
-            apps/server/src/orchestration-v2/RuntimePolicy.test.ts
-            apps/server/src/orchestration-v2/ThreadLaunchService.test.ts
-            apps/server/src/persistence/Sqlite.test.ts
-            apps/server/src/project/ProjectService.test.ts
-            apps/server/src/provider/ProviderInstanceRegistry.test.ts
-            apps/desktop/src/app/DesktopCliCommand.test.ts
-            apps/desktop/src/app/DesktopEnvironment.test.ts
-            apps/desktop/src/backend/DesktopBackendConfiguration.test.ts
-            apps/desktop/src/updates/DesktopUpdates.test.ts
-            scripts/build-desktop-artifact.test.ts
-          )
+          # HEAD is the fork. The merge itself is only in the working tree.
+          mapfile -t tests < <(git diff --name-only --no-renames --diff-filter=d "$BASE" HEAD -- \
+            '*.test.ts' '*.story.ts')
+          test "${#tests[@]}" -gt 0
           # A missing Vitest filter can silently drop a suite when others still match.
           for file in "${tests[@]}"; do
             test -s "$file" || { echo "Missing T3 test file $file" >&2; exit 1; }

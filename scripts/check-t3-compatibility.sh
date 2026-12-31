@@ -47,4 +47,7 @@ if [[ "$needs_merge" == true ]]; then
     fi
     report "Trial merge of $tag into etra succeeded. The fork is unchanged."
 fi
-echo "build=true" >> "${GITHUB_OUTPUT:-/dev/null}"
+{
+    echo "build=true"
+    echo "base=$(git merge-base "$release" "$fork")"
+} >> "${GITHUB_OUTPUT:-/dev/null}"

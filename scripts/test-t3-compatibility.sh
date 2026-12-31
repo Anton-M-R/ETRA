@@ -49,6 +49,7 @@ test "$(cat manual/t3/shared)" = fork
 trial clean schedule v1.1.0
 grep -qx 'build=true' clean/output
 grep -q 'Trial merge' clean/summary
+grep -qx "base=$(git -C upstream rev-parse v1.0.0)" clean/output
 test "$(cat clean/t3/shared)" = fork
 test "$(cat clean/t3/new)" = release
 test "$(git -C clean/t3 rev-parse HEAD)" = "$fork_head"
