@@ -1,0 +1,439 @@
+#!/usr/bin/env -S python3 -I
+"""Install and run an independent, managed T3 Code project on macOS."""
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import re
+import runpy
+import shutil
+import signal
+import socket
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import closing, contextmanager
+from pathlib import Path
+
+T3 = Path(__file__).resolve().parents[1]
+ROOT = T3.parents[1]
+TAG = "v0.1.18"
+COMMIT = "54edf6af83e72fefa86c2977afdd762b9075101c"
+UPSTREAM = "https://github.com/pingdotgg/t3code.git"
+PATCH = T3 / f"t3-{TAG}.patch"
+BRIDGE = T3 / "bridge/etra-t3"
+ISOLATE = T3 / "isolation/etra-isolate"
+DIST = Path("source/apps/server/dist")
+CHROME = Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+
+
+def require(ok, message):
+    if not ok:
+        sys.exit(f"etra-t3-start: {message}")
+
+
+def run(args, cwd, env, *, capture=False, body=None):
+    return subprocess.run(
+        args,
+        check=True,
+        cwd=cwd,
+        env=env,
+        input=body,
+        text=True,
+        stdout=subprocess.PIPE if capture else None,
+    ).stdout
+
+
+def fingerprint(home):
+    # Check the shipped patch and the executable chunks, even after an interrupted upgrade.
+    digest = hashlib.sha256(PATCH.read_bytes())
+    for chunk in sorted((home / DIST).glob("*.mjs")):
+        digest.update(chunk.name.encode())
+        digest.update(chunk.read_bytes())
+    return f"{COMMIT} {digest.hexdigest()}\n"
+
+
+def install(home, source):
+    require(not os.path.lexists(home), "home already exists. Choose a new --home.")
+    for folder in home.parents:
+        require(not (folder / ".git").exists(), "choose a home outside Git repositories")
+        require(
+            folder.name not in (".t3", ".codex", "T3 Code")
+            and not (folder / "project.sqlite").exists(),
+            "choose a home outside existing projects, stores and profiles",
+        )
+    with tempfile.TemporaryDirectory(dir=home.parent, prefix=".etra-t3-") as tmp:
+        stage = Path(tmp)
+        app = stage / "app"
+        checkout = app / "source"
+        env = {
+            "HOME": tmp,
+            "PATH": os.environ["PATH"],
+            "CI": "1",
+            "GIT_TERMINAL_PROMPT": "0",
+            "GIT_CONFIG_NOSYSTEM": "1",
+            "T3CODE_WEB_SOURCEMAP": "false",
+        }
+        remote = source.resolve(strict=True) if source else UPSTREAM
+        clone_mode = "--no-hardlinks" if source else "--depth=1"
+        print(f"Getting T3 Code {TAG} ...", flush=True)
+        run(
+            ["git", "clone", "--no-checkout", clone_mode, "--branch", TAG, "--", remote, checkout],
+            stage,
+            env,
+        )
+        actual = run(["git", "rev-parse", "HEAD"], checkout, env, capture=True).strip()
+        require(actual == COMMIT, f"{TAG} does not match the pinned commit")
+        # Skip T3's checked-in reference repositories (over 29,000 unused files).
+        run(["git", "sparse-checkout", "set", "--no-cone", "/*", "!/.repos/"], checkout, env)
+        run(["git", "checkout", "--detach", COMMIT], checkout, env)
+        patch = PATCH.read_bytes()
+        run(["git", "apply", PATCH], checkout, env)
+        run(
+            [
+                "pnpm",
+                "--filter",
+                ".",
+                "--filter",
+                "t3...",
+                "--filter",
+                "@t3tools/scripts",
+                "--filter",
+                "@t3tools/oxlint-plugin-t3code...",
+                "install",
+                "--frozen-lockfile",
+                "--ignore-scripts",
+            ],
+            checkout,
+            env,
+        )
+        run(["node_modules/.bin/vp", "run", "--filter", "t3", "build"], checkout, env)
+        require((app / DIST / "client/index.html").is_file(), "missing T3 web client")
+        require((app / DIST / "bin.mjs").is_file(), "missing T3 server")
+        require(
+            patch == PATCH.read_bytes(), "the patch changed during installation. Retry install."
+        )
+        (app / "installed").write_text(fingerprint(app))
+        for name in ("project", "profile", "t3"):
+            (app / name).mkdir()
+        app.rename(home)
+    print(f"Installed T3 Code {TAG} in {home}. Run bind next.")
+
+
+def regular(path):
+    require(path.is_file() and path.resolve() == path, f"missing or linked {path.name}")
+    return path
+
+
+def rows(db, query):
+    # SQLite on macOS may need to create the WAL sidecars after T3 stops.
+    # mode=rw refuses a missing database. Never ignore an existing WAL.
+    with closing(sqlite3.connect(regular(db).as_uri() + "?mode=rw", uri=True)) as conn:
+        conn.execute("PRAGMA query_only=ON")
+        return conn.execute(query).fetchall()
+
+
+def project_id(home):
+    state = home / "t3/userdata"
+    projects = rows(
+        state / "statev2.sqlite",
+        "SELECT project_id, workspace_root, tracked_folders_json "
+        "FROM projection_projects WHERE deleted_at IS NULL",
+    )
+    require(len(projects) == 1, "expected exactly one T3 project")
+    pid, root, extra = projects[0]
+    require(
+        pid and root == str(home / "project") and json.loads(extra) == [],
+        "T3 project must use only the empty placeholder",
+    )
+    return pid
+
+
+def check_store(etrad, store, home, env):
+    require(not store.is_relative_to(home), "keep the store outside this installation")
+    require(os.access(etrad, os.X_OK), "missing etrad. Set ETRAD_BIN before bind.")
+    body = json.dumps({"op": "native.check_path", "path": str(home)})
+    result = run([etrad, "api", store], home, env, capture=True, body=body)
+    require(json.loads(result)["allowed"] is True, "unsafe installation path")
+
+
+def binding(home, env):
+    pid = project_id(home)
+    expected = regular(home / "t3/userdata/etra-required")
+    records = rows(
+        home / "registry.sqlite", "SELECT project_id, store, etrad, workspaces FROM project"
+    )
+    require(
+        json.loads(expected.read_text()) == [pid] and len(records) == 1 and records[0][0] == pid,
+        "T3, etra-required and the registry disagree. Restore a matching backup.",
+    )
+    _, store, etrad, writers = records[0]
+    folder = Path(writers)
+    require(
+        folder.parent == home / "workspaces" and folder.is_dir() and folder.resolve() == folder,
+        "missing or linked workspace folder",
+    )
+    check_store(Path(etrad), Path(store), home, env)
+    return pid
+
+
+def bind(home, args, cli, env):
+    store = args.store.resolve(strict=True)
+    default = ROOT / "etrad"
+    if not default.is_file():
+        default = ROOT / "service/target/debug/etrad"
+    etrad = Path(os.environ.get("ETRAD_BIN", default)).resolve(strict=True)
+    check_store(etrad, store, home, env)
+    state = home / "t3/userdata"
+    registry = home / "registry.sqlite"
+    required = state / "etra-required"
+    database = state / "statev2.sqlite"
+    if not os.path.lexists(registry):
+        require(not os.path.lexists(required), "restore the missing registry")
+        tables = (
+            {name for (name,) in rows(database, "SELECT name FROM sqlite_schema")}
+            if os.path.lexists(database)
+            else set()
+        )
+        require(
+            "etra_project_guard" not in tables, "restore the missing registry and etra-required"
+        )
+        if "projection_projects" not in tables or not rows(
+            database, "SELECT 1 FROM projection_projects LIMIT 1"
+        ):
+            run(
+                [*cli, "project", "add", home / "project", "--title", "ETRA"],
+                home / "project",
+                env,
+                capture=True,
+            )
+    pid = project_id(home)
+    if os.path.lexists(registry):
+        require(
+            rows(registry, "SELECT project_id FROM project") == [(pid,)],
+            "T3 and the registry disagree. Restore a matching backup.",
+        )
+    if os.path.lexists(required):
+        try:
+            require(
+                json.loads(regular(required).read_text()) == [pid],
+                "T3 and etra-required disagree. Restore a matching backup.",
+            )
+        except ValueError:
+            pass  # A previous bind stopped while writing the marker.
+    env["T3_ETRA_REGISTRY"] = str(registry)
+    run(
+        [
+            BRIDGE,
+            "bind",
+            "--project-id",
+            pid,
+            "--store",
+            store,
+            "--checkpoint",
+            args.checkpoint,
+            "--workspaces",
+            home / "workspaces",
+            "--etrad",
+            etrad,
+        ],
+        home,
+        env,
+        capture=True,
+    )
+    with tempfile.NamedTemporaryFile(mode="w", dir=state, delete=False) as marker:
+        json.dump([pid], marker)
+    os.replace(marker.name, required)
+    print(f"Bound ETRA project {pid} to {args.checkpoint}. Run launch next.")
+
+
+def model_name(name):
+    require(
+        isinstance(name, str)
+        and name
+        and name == name.strip()
+        and name.isprintable()
+        and name != "Default",
+        "supply a valid model name (--model-name for a manual port)",
+    )
+    return name
+
+
+@contextmanager
+def model_endpoint(args):
+    if args.model:
+        module = runpy.run_path(str(T3 / "live/local_model.py"))
+        with module["server"](args.model) as port:
+            name = json.loads(module["get"](port, "/props"))["model_alias"]
+            yield port, model_name(name)
+        return
+    port = int(args.responses_port)
+    try:
+        with socket.create_connection(("127.0.0.1", port), timeout=2):
+            pass
+    except OSError:
+        require(False, f"start the trusted Responses service on 127.0.0.1:{port} first")
+    yield port, args.model_name
+
+
+def launch(home, args, cli, env):
+    pid = binding(home, env)
+    require(
+        sys.platform == "darwin" and os.access("/usr/bin/sandbox-exec", os.X_OK),
+        "managed sessions require macOS with sandbox-exec",
+    )
+    require(shutil.which("codex", path=env["PATH"]), "install Codex CLI on PATH")
+    regular(ROOT / "qualification/native/run.py")
+    env.update(
+        T3_ETRA_BRIDGE=str(BRIDGE),
+        T3_ETRA_PROJECT_IDS=json.dumps([pid]),
+        T3_ETRA_REGISTRY=str(home / "registry.sqlite"),
+        T3_ETRA_MANAGED_ONLY="1",
+        T3_ETRA_ISOLATE=str(ISOLATE),
+    )
+
+    def stop(*_):
+        raise KeyboardInterrupt
+
+    for sig in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(sig, stop)
+    cmd = [*cli, "--host", "127.0.0.1", "--no-browser"]
+    with (
+        model_endpoint(args) as (port, name),
+        subprocess.Popen(
+            cmd,
+            cwd=home / "project",
+            env=dict(env, T3_ETRA_RESPONSES_PORT=str(port), T3_ETRA_MODEL=name),
+        ) as server,
+    ):
+        print(
+            "Use only the ETRA project. Keep the pairing URL private. Press Ctrl-C to stop.",
+            flush=True,
+        )
+        try:
+            if not args.no_browser and CHROME.is_file():
+                open_window(home, server, env)
+            return server.wait()
+        finally:
+            if server.poll() is None:
+                server.terminate()
+
+
+def open_window(home, server, env):
+    runtime = home / "t3/userdata/server-runtime.json"
+    for _ in range(600):
+        if server.poll() is not None:
+            return
+        if runtime.is_file():
+            info = json.loads(runtime.read_text())
+            if info["pid"] == server.pid and info["host"] == "127.0.0.1":
+                # Never put a pairing secret in browser arguments.
+                subprocess.Popen(
+                    [
+                        CHROME,
+                        f"--user-data-dir={home / 'browser'}",
+                        "--no-first-run",
+                        "--no-default-browser-check",
+                        f"--app=http://127.0.0.1:{int(info['port'])}",
+                    ],
+                    cwd=home,
+                    env={"PATH": env["PATH"], "HOME": env["HOME"]},
+                    start_new_session=True,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+                return
+        time.sleep(0.1)
+
+
+def main():
+    require(sys.version_info >= (3, 11), "Python 3.11 or later is required")
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--home", type=Path, default=Path.home() / "Library/Application Support/ETRA T3"
+    )
+    commands = parser.add_subparsers(dest="action", required=True)
+    setup = commands.add_parser("install", help="build the pinned T3 in a new private home")
+    setup.add_argument(
+        "--source", type=Path, help="clone a local Git repository with the pinned tag"
+    )
+    select = commands.add_parser("bind", help="select the checkpoint for new conversations")
+    select.add_argument("--store", type=Path, required=True)
+    select.add_argument("--checkpoint", required=True)
+    start = commands.add_parser("launch", help="start T3 on loopback")
+    endpoint = start.add_mutually_exclusive_group()
+    endpoint.add_argument("--responses-port", default=os.environ.get("T3_ETRA_RESPONSES_PORT"))
+    endpoint.add_argument("--model", type=Path, help="start llama-server with a local GGUF model")
+    start.add_argument("--model-name", help="model ID served by --responses-port")
+    start.add_argument("--no-browser", action="store_true", help="print the pairing URL only")
+    args = parser.parse_args()
+    if args.action == "launch" and args.model:
+        require(args.model.is_file(), "supply an existing GGUF model file")
+        require(not args.model_name, "use --model-name only with --responses-port")
+    elif args.action == "launch":
+        port = args.responses_port or ""
+        require(
+            re.fullmatch(r"[1-9][0-9]{0,4}", port) and int(port) <= 65535,
+            "supply --model FILE or --responses-port PORT (1 to 65535)",
+        )
+        if args.model_name is None:
+            args.model_name = os.environ.get("T3_ETRA_MODEL", "")
+        model_name(args.model_name)
+    home = args.home.absolute()
+    home = home.parent.resolve(strict=True) / home.name
+    if args.action == "install":
+        return install(home, args.source)
+    require(home.is_dir() and home.resolve() == home, "run install first or check --home")
+    lock = os.open(home, os.O_DIRECTORY | os.O_RDONLY)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        require(False, "stop this T3 server before you bind or launch")
+    require(
+        regular(home / "installed").read_text() == fingerprint(home),
+        "the patch or server changed. Install in a new home.",
+    )
+    for name in ("project", "profile", "t3"):
+        path = home / name
+        require(path.is_dir() and path.resolve() == path, f"missing or linked {name} folder")
+    for path in (home / "t3/userdata", home / "browser", home / "workspaces"):
+        require(path.resolve() == path, f"linked {path.name} folder")
+    for entry in (home / "project").iterdir():
+        require(
+            entry.name == ".DS_Store" and entry.is_file() and not entry.is_symlink(),
+            "the T3 project placeholder must stay empty",
+        )
+    require(
+        os.access(BRIDGE, os.X_OK) and os.access(ISOLATE, os.X_OK), "missing bridge or isolator"
+    )
+    cli = ["node", str(regular(home / DIST / "bin.mjs"))]
+    profile = str(home / "profile")
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": profile,
+        "ZDOTDIR": profile,
+        "SHELL": "/bin/zsh",
+        "CI": "1",
+        "T3CODE_HOME": str(home / "t3"),
+        "T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD": "false",
+        "T3CODE_TELEMETRY_ENABLED": "false",
+    }
+    if args.action == "bind":
+        return bind(home, args, cli, env)
+    return launch(home, args, cli, env)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(0)
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"etra-t3-start: {error.cmd[0]} failed (exit {error.returncode}).")
+    except (OSError, sqlite3.Error, ValueError, KeyError) as error:
+        sys.exit(f"etra-t3-start: {error}")
