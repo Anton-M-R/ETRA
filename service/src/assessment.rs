@@ -67,7 +67,7 @@ impl Project {
         Ok(report)
     }
 
-    fn engineering_input(&self, selection: &Value) -> Result<Option<Value>> {
+    pub(crate) fn engineering_input(&self, selection: &Value) -> Result<Option<Value>> {
         let entries = by_path(selection)?;
         let Some(model) = entries.get(MODEL).filter(|e| e["kind"] == "file") else {
             return Ok(None);

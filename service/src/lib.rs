@@ -6,6 +6,7 @@ mod decisions;
 pub mod engineering;
 mod evidence;
 mod library;
+mod manufacturing;
 mod native;
 mod paths;
 mod recovery;
