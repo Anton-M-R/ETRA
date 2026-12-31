@@ -79,6 +79,10 @@ impl Case {
 fn adoption() -> Value {
     json!({"op":"native.adopt","proposal":"one","destination":"work","source":"input","include":["."],"request_id":"r1"})
 }
+fn manual_fork(base: &Value) -> Value {
+    json!({"op":"native.fork","proposal":"manual","destination":"manual",
+        "request_id":"r2","checkpoint":base["checkpoint"],"auto_sync":false})
+}
 fn has(v: &Value, key: &str, value: &str) -> bool {
     v.as_array().unwrap().iter().any(|a| a[key] == value)
 }
@@ -574,6 +578,156 @@ fn managed_list_reports_each_workspace_without_capturing_while_paused() {
     assert_eq!(copies[1]["gaps"], json!([]));
     assert_eq!(c.ok(json!({"op":"status"})), prior);
     c.fail(json!({"op":"native.list","save":true}), "unknown field");
+}
+
+#[test]
+fn managed_sync_leaves_manual_forks_for_explicit_rescan() {
+    let c = Case::new();
+    c.write("input/item", "original");
+    let base = c.adopt();
+    let mut fork = manual_fork(&base);
+    let first = c.ok(fork.clone());
+    assert_eq!(c.ok(fork.clone()), first);
+    fork["auto_sync"] = json!(true);
+    c.fail(fork.clone(), "request_mismatch");
+    fork["auto_sync"] = json!("false");
+    c.fail(fork, "expected boolean auto_sync");
+
+    c.ok(
+        json!({"op":"native.fork","proposal":"t3-default","destination":"automatic",
+        "request_id":"r3","checkpoint":first["checkpoint"]}),
+    );
+    c.write("manual/item", "unfinished");
+    c.write("automatic/item", "complete");
+    let sync = c.ok(json!({"op":"native.sync"}));
+    let manual = &sync["workspaces"][0];
+    assert_eq!(manual["proposal"], "manual");
+    assert_eq!(manual["auto_sync"], false);
+    assert_eq!(manual["checkpoint"], first["checkpoint"]);
+    assert_eq!(manual["state"], "editing");
+    assert_eq!(manual["unsettled"], 1);
+    assert_eq!(manual["saved"], false);
+    assert_eq!(sync["workspaces"][2]["auto_sync"], true);
+    assert_eq!(sync["workspaces"][2]["saved"], true);
+
+    let saved = c.ok(json!({"op":"native.rescan","proposal":"manual","interrupted":true}));
+    assert_eq!(saved["parent"], first["checkpoint"]);
+    assert_eq!(c.inspect(&saved)["interrupted"], true);
+    fs::remove_file(c.root().join("manual/item")).unwrap();
+    let sync = c.ok(json!({"op":"native.sync"}));
+    let empty = &sync["workspaces"][0];
+    assert_eq!(empty["checkpoint"], saved["checkpoint"]);
+    assert_eq!(empty["saved"], false);
+    assert!(has(&empty["changes"], "kind", "removed"));
+    let detach = json!({"op":"native.detach","proposal":"manual",
+        "request_id":"detach","expected":saved["checkpoint"]});
+    c.fail(detach.clone(), "unsaved");
+    fs::remove_dir(c.root().join("manual")).unwrap();
+    c.ok(detach);
+    assert_eq!(
+        c.ok(json!({"op":"native.list"}))["workspaces"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+}
+
+#[test]
+fn manual_rescan_refuses_loss_of_every_saved_file_even_after_a_clean_status() {
+    let c = Case::new();
+    c.write("input/item", "original");
+    let first = c.ok(manual_fork(&c.adopt()));
+    assert_eq!(
+        c.ok(json!({"op":"native.status","proposal":"manual"}))["unsettled"],
+        0
+    );
+    fs::remove_file(c.root().join("manual/item")).unwrap();
+    for replacement in [false, true] {
+        if replacement {
+            c.write("manual/item/new", "other file at a different path");
+        }
+        let blocked = c.ok(json!({"op":"native.rescan","proposal":"manual","interrupted":true}));
+        assert_eq!(blocked["unsettled"], Value::Null);
+        assert_eq!(blocked["checkpoint"], first["checkpoint"]);
+        assert_eq!(blocked["saved"], false);
+        assert!(
+            blocked["gaps"]
+                .to_string()
+                .contains("every saved file is gone")
+        );
+    }
+    assert_eq!(c.inspect(&first)["interrupted"], false);
+    fs::remove_file(c.root().join("work/item")).unwrap();
+    assert_eq!(c.rescan()["saved"], true);
+}
+
+#[test]
+fn manual_rescan_without_edits_keeps_the_previous_checkpoint_complete() {
+    let c = Case::new();
+    c.write("input/item", "original");
+    let base = c.adopt();
+    let first = c.ok(manual_fork(&base));
+    let unchanged = c.ok(json!({"op":"native.rescan","proposal":"manual","interrupted":true}));
+    assert_eq!(unchanged["checkpoint"], first["checkpoint"]);
+    assert_eq!(unchanged["saved"], false);
+    assert_eq!(c.inspect(&first)["interrupted"], false);
+    c.ok(json!({"op":"native.rescan","proposal":"one","interrupted":true}));
+    assert_eq!(c.inspect(&base)["interrupted"], true);
+}
+
+#[test]
+fn managed_check_path_protects_inherited_sources_without_creating_the_target() {
+    let c = Case::new();
+    let root = c.root().canonicalize().unwrap();
+    let check = |path: &str| json!({"op":"native.check_path","path":root.join(path)});
+    assert_eq!(c.ok(check("writers"))["allowed"], true);
+    assert!(!root.join("writers").exists());
+    c.fail(
+        json!({"op":"native.check_path","path":"writers"}),
+        "absolute",
+    );
+    c.fail(check("missing/file"), "cannot inspect");
+    assert!(!root.join("missing").exists());
+    c.write("input/design/item", "original");
+    let base = c.adopt();
+    fs::create_dir(root.join("writers")).unwrap();
+    let fork = c.ok(
+        json!({"op":"native.fork","proposal":"two","destination":"writers/two",
+        "request_id":"r2","checkpoint":base["checkpoint"]}),
+    );
+    c.ok(json!({"op":"native.detach","proposal":"one","expected":base["checkpoint"],"request_id":"detach"}));
+    assert_eq!(
+        c.inspect(&fork)["provenance"]["adopted_at"],
+        base["checkpoint"]
+    );
+    fs::rename(root.join("input"), root.join("renamed")).unwrap();
+    for path in [
+        "input",
+        "renamed",
+        "renamed/design/registry.sqlite",
+        "renamed/workspaces",
+    ] {
+        c.fail(check(path), "overlapping original source");
+    }
+    for path in [
+        "store",
+        "store/registry.sqlite",
+        "writers/two",
+        "writers/two/design/new",
+    ] {
+        assert!(!c.call(&check(path)).status.success(), "{path}");
+    }
+    symlink("renamed/design/item", root.join("alias")).unwrap();
+    c.fail(check("alias"), "symlink");
+    assert_eq!(c.ok(check("writers"))["allowed"], true);
+    assert_eq!(c.ok(check("registry.sqlite"))["allowed"], true);
+    assert!(!root.join("registry.sqlite").exists());
+    c.write("registry.sqlite", "existing");
+    assert_eq!(c.ok(check("registry.sqlite"))["allowed"], true);
+    assert_eq!(fs::read(root.join("registry.sqlite")).unwrap(), b"existing");
+    assert!(!root.join("renamed/design/registry.sqlite").exists());
+    assert!(!root.join("renamed/workspaces").exists());
 }
 
 #[test]

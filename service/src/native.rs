@@ -104,6 +104,11 @@ enum CopyStage<'a> {
     Rescan(&'a tempfile::TempDir),
 }
 
+enum Destination<'a> {
+    Check,
+    Publish(Option<&'a Path>),
+}
+
 fn verified_copy(
     project: &Project,
     scan: &Scan,
@@ -133,6 +138,13 @@ fn verified_copy(
 impl Project {
     pub(crate) fn native_api(&mut self, request: &Value) -> Result<Value> {
         let op = field(request, "op")?;
+        if op == "native.check_path" {
+            fields(request, &["path"])?;
+            let path = Path::new(field(request, "path")?);
+            ensure!(path.is_absolute(), "expected absolute path");
+            self.native_destination(path, Destination::Check)?;
+            return Ok(json!({"allowed":true}));
+        }
         if matches!(op, "native.list" | "native.sync") {
             fields(request, &[])?;
             let mut workspaces = Vec::new();
@@ -143,7 +155,7 @@ impl Project {
                     .query_map([], |r| r.get::<_, String>(0))?
                     .collect::<rusqlite::Result<Vec<_>>>()?;
                 for proposal in proposals {
-                    workspaces.push(self.reconcile(&proposal, op == "native.sync", false)?);
+                    workspaces.push(self.reconcile(&proposal, op, false)?);
                 }
             }
             return Ok(json!({"workspaces":workspaces}));
@@ -178,7 +190,13 @@ impl Project {
                     "destination",
                     "request_id",
                 ],
-                "native.fork" => &["checkpoint", "proposal", "destination", "request_id"],
+                "native.fork" => &[
+                    "checkpoint",
+                    "proposal",
+                    "destination",
+                    "request_id",
+                    "auto_sync",
+                ],
                 "native.status" => &["proposal"],
                 "native.rescan" => &["proposal", "interrupted"],
                 "native.detach" => &["proposal", "expected", "request_id"],
@@ -205,11 +223,7 @@ impl Project {
                     .map(|v| v.as_bool().context("expected boolean interrupted"))
                     .transpose()?
                     .unwrap_or(false);
-                self.reconcile(
-                    field(request, "proposal")?,
-                    request["op"] == "native.rescan",
-                    interrupted,
-                )
+                self.reconcile(field(request, "proposal")?, op, interrupted)
             }
             "native.detach" => self.detach_native(request),
             "native.inspect" => {
@@ -282,17 +296,30 @@ impl Project {
     }
 
     pub(crate) fn ensure_independent_destination(&self, path: &Path) -> Result<()> {
-        self.native_destination(path, None).map(|_| ())
+        self.native_destination(path, Destination::Publish(None))
+            .map(|_| ())
     }
 
-    fn native_destination(&self, requested: &Path, source: Option<&Path>) -> Result<PathBuf> {
+    fn native_destination(&self, requested: &Path, use_as: Destination<'_>) -> Result<PathBuf> {
         let path = paths::absolute(requested)?;
         let parent = paths::directory(path.parent().context("missing parent")?)?;
-        paths::ensure_outside(&parent, &self.root)?;
-        if let Some(source) = source {
-            paths::ensure_outside(&parent, source)?;
-        }
         let dest = parent.join(path.file_name().context("missing name")?);
+        // A preflight can name an existing folder. Include it in the identity checks.
+        let mut directory = parent.as_path();
+        match use_as {
+            Destination::Check => match fs::symlink_metadata(&dest) {
+                Ok(m) if m.is_dir() => directory = &dest,
+                Ok(m) => {
+                    ensure!(!m.is_symlink(), "unsafe symlink: {}", dest.display());
+                    ensure!(m.is_file() && m.nlink() == 1, "expected independent file");
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => (),
+                Err(e) => return Err(e.into()),
+            },
+            Destination::Publish(Some(source)) => paths::ensure_outside(directory, source)?,
+            Destination::Publish(None) => (),
+        }
+        paths::ensure_outside(directory, &self.root)?;
         // Keep the original root protected after detach without retaining its host path.
         if self.db.table_exists(None, "intake_receipt")? {
             let mut ancestors = dest
@@ -300,7 +327,7 @@ impl Project {
                 .map(|a| digest(a.as_os_str().as_encoded_bytes()))
                 .collect::<BTreeSet<_>>();
             // Also protect the directory under another mount alias or after a rename.
-            for path in parent.ancestors() {
+            for path in directory.ancestors() {
                 ancestors.insert(digest(identity(path)?.as_bytes()));
             }
             let mut stmt = self.db.prepare(
@@ -329,7 +356,8 @@ impl Project {
         })? {
             let (destination, source, published) = entry?;
             ensure!(
-                !published || dest != Path::new(&destination),
+                (!published && matches!(use_as, Destination::Publish(_)))
+                    || dest != Path::new(&destination),
                 "destination already managed: use native.detach before reuse"
             );
             for other in [Some(destination.as_str()), source.as_deref()]
@@ -338,11 +366,11 @@ impl Project {
             {
                 let other = Path::new(other);
                 ensure!(
-                    !parent.starts_with(other),
+                    !directory.starts_with(other),
                     "overlapping working copies or source"
                 );
                 if other.try_exists()? {
-                    paths::ensure_outside(&parent, other)?;
+                    paths::ensure_outside(directory, other)?;
                 }
             }
         }
@@ -377,7 +405,7 @@ impl Project {
             !used && self.decision_receipt(id)?.is_none(),
             "request_mismatch"
         );
-        let view = self.reconcile(proposal, false, false)?;
+        let view = self.reconcile(proposal, "native.status", false)?;
         ensure!(view["checkpoint"] == expected, "head_changed");
         let folder = Path::new(field(&view, "destination")?);
         match fs::symlink_metadata(folder) {
@@ -407,6 +435,11 @@ impl Project {
     fn start_native(&mut self, request: &Value) -> Result<Value> {
         let proposal = field(request, "proposal")?;
         let id = field(request, "request_id")?;
+        let auto_sync = request
+            .get("auto_sync")
+            .map(|v| v.as_bool().context("expected boolean auto_sync"))
+            .transpose()?
+            .unwrap_or(true);
         let already_detached: bool = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM native_detachment WHERE request_id=?)",
             [id],
@@ -447,7 +480,8 @@ impl Project {
         }
         check_head(&self.db, proposal, None)?;
         let source = source.as_deref().map(paths::directory).transpose()?;
-        let destination = self.native_destination(&requested, source.as_deref())?;
+        let destination =
+            self.native_destination(&requested, Destination::Publish(source.as_deref()))?;
         let reserved: bool = self.db.query_row(
             "SELECT EXISTS(SELECT 1 FROM native_workspace WHERE destination=?)",
             [destination.to_str()],
@@ -524,6 +558,12 @@ impl Project {
                     source.as_deref().and_then(Path::to_str)
                 ],
             )?;
+            if !auto_sync {
+                tx.execute_batch("CREATE TABLE IF NOT EXISTS native_manual_sync (
+                    proposal TEXT PRIMARY KEY REFERENCES native_workspace(proposal) ON DELETE CASCADE
+                ) STRICT;")?;
+                tx.execute("INSERT INTO native_manual_sync VALUES(?)", [proposal])?;
+            }
             tx.commit()?;
             Ok(receipt)
         })?;
@@ -544,10 +584,18 @@ impl Project {
         Ok(())
     }
 
-    fn reconcile(&mut self, proposal: &str, save: bool, interrupted: bool) -> Result<Value> {
+    fn reconcile(&mut self, proposal: &str, op: &str, interrupted: bool) -> Result<Value> {
         let (dest,expected,published,mut response)=self.db.query_row(
             "SELECT d.*,w.destination,w.identity,w.published FROM native_workspace w JOIN draft d ON d.checkpoint=w.head WHERE w.proposal=?",[proposal],
             |r|Ok((r.get::<_,String>("destination")?,r.get::<_,String>("identity")?,r.get::<_,bool>("published")?,receipt(r)?))).optional()?.context("unknown workspace")?;
+        let auto_sync = !self.db.table_exists(None, "native_manual_sync")?
+            || self.db.query_row(
+                "SELECT NOT EXISTS(SELECT 1 FROM native_manual_sync WHERE proposal=?)",
+                [proposal],
+                |r| r.get::<_, bool>(0),
+            )?;
+        let save = op == "native.rescan" || (op == "native.sync" && auto_sync);
+        response["auto_sync"] = json!(auto_sync);
         response["destination"] = json!(dest);
         response["published"] = json!(published);
         response["saved"] = json!(false);
@@ -602,6 +650,16 @@ impl Project {
                     .filter_map(|s| s.as_str().map(str::to_owned)),
             );
             if save && !delta.is_empty() {
+                // verified_copy requires the staged manifest to match this exact selection.
+                let is_file = |entry: &Value| entry["kind"] == "file";
+                if !auto_sync && old.values().any(is_file) {
+                    ensure!(
+                        scan.entries.iter().any(|(path, entry)| {
+                            is_file(entry) && old.get(path).is_some_and(is_file)
+                        }),
+                        "every saved file is gone"
+                    );
+                }
                 let stage = tempfile::tempdir_in(self.root.join(STAGING))?;
                 let entries = verified_copy(
                     self,
@@ -640,7 +698,7 @@ impl Project {
                     .extend(saved.as_object().unwrap().clone());
                 response["saved"] = json!(true);
                 response["unsettled"] = json!(0);
-            } else if save && interrupted {
+            } else if save && auto_sync && interrupted {
                 self.db.execute(
                     "INSERT OR IGNORE INTO native_interruption VALUES(?)",
                     [&checkpoint],

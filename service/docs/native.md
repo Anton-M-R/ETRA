@@ -1,35 +1,58 @@
 # Native files and working copies
 
 Use the owner API with one JSON object on stdin to `etrad api STORE`. Supply
-the fields below at the top level. Paths can be absolute or relative to the
-service working directory. Use stable local directories. Keep the store,
+the fields below at the top level. Use an absolute path for `native.check_path`.
+Other paths can also be relative to the service working directory.
+Use stable local directories. Keep the store,
 source and each working copy separate. Choose a new destination with an
 existing parent. Use one proposal and directory per writer.
 
 | Operation | Required fields | Optional fields | Result |
 | --- | --- | --- | --- |
+| `native.check_path` | `path` | | Return `allowed: true` if the path is outside the store, adopted sources and managed working copies. |
 | `native.inventory` | `source` | | Read the source without running it. Return `inventory` (digest), `files`, `bytes`, `repositories`, `excluded`, `unknown`, `missing`, `records` and `gaps`. |
 | `native.adopt` | `source`, `include`, `proposal`, `destination`, `request_id` | `inventory` | Save selected bytes as a draft and publish a new working copy. A supplied inventory digest must still match. |
-| `native.fork` | `checkpoint`, `proposal`, `destination`, `request_id` | | Start another writer at an exact retained draft. |
+| `native.fork` | `checkpoint`, `proposal`, `destination`, `request_id` | `auto_sync` (boolean, default `true`) | Start another writer at an exact retained draft. |
 | `native.status` | `proposal` | | Compare the folder to its last receipt without saving. |
 | `native.rescan` | `proposal` | `interrupted` (boolean) | Read the folder again and save surviving edits. Set interrupted after an incomplete save. |
 | `native.list` | | | Return the status of each managed proposal in `workspaces` without saving. This works while paused. |
-| `native.sync` | | | Rescan all managed proposals and save edits. Return an array in `workspaces`. |
+| `native.sync` | | | Report all managed proposals in `workspaces`. Save edits only when `auto_sync` is true. |
 | `native.detach` | `proposal`, `expected`, `request_id` | | Stop managing a clean or missing folder. Keep the files and history. Return `detached: true` and the last `checkpoint`. |
 | `native.inspect` | `checkpoint` | `previous` (checkpoint) | Inspect retained inputs. Return `files`, `facts`, `dependencies`, `records`, `missing`, `gaps` and `impact`. |
+
+Use `native.check_path` before you create a registry file or a workspace
+directory. The parent must exist. The last component can be absent, a
+directory or a regular file with one link. The service rejects symbolic
+links and `..` components. It checks all adopted sources, even after detach.
+The check does not create, change or reserve the path.
 
 Use an array of exact relative file or directory paths for `include`. Use
 `["."]` for all allowed files. Adoption and fork return `proposal`,
 `destination`, `checkpoint` and `manifest`. Retry the same request to recover
 its receipt. A receipt refers to that save only. Read status for later edits.
 
-Status and rescan return `proposal`, `destination`, `published`, the last
+Status and rescan return `proposal`, `destination`, `published`, `auto_sync`, the last
 saved `checkpoint`, `request_id` and `manifest`. They report `state` (`captured`,
 `editing` or `partial`), `unsettled` (count or null), `changes` (each with
 `path`, `kind` and `generated`), `saved` (boolean) and `gaps`. A partial set
 can have a durable receipt.
 No state proves that a tool finished a save. An inspection concerns the
 named immutable checkpoint only. The reader grants no physical credit.
+
+Set `auto_sync: false` on a fork when the writer must decide when to save.
+For that writer, `native.sync` reports pending changes and `saved: false`.
+Use `native.rescan` to save them. The choice applies to that working copy
+only. Existing writers and new forks without the field use automatic sync.
+Use an updated service for every client that calls `native.sync`. Older
+versions save all managed writers.
+
+For a fork with `auto_sync: false`, a rescan must keep at least one saved
+file path if the last checkpoint contained files. A file at that path can
+have different contents. A directory cannot take its place. If all saved
+files disappear or move, the service keeps the last checkpoint and reports
+`saved: false`, `unsettled: null` and a gap. This check cannot detect a partial
+loss. An interrupted rescan marks only a new checkpoint. With no changes,
+the previous checkpoint keeps its original interruption status.
 
 Use `native.list` to check for edits without saving. When recording is active,
 call `native.sync` on restart, at handoff and before choosing inputs to check.
