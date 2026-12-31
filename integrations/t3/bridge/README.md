@@ -24,7 +24,12 @@ registry. Its parent folder must exist. Bind creates the workspace folder if
 necessary and adds an `etra-*` folder for this project. Do not rename it.
 Keep both outside Git repositories, the store and the original project. Bind
 checks both paths before it writes to either. Use one store for each T3 project.
-A failed first bind does not create a registry.
+The first bind commits the registry in a private folder. An exclusive rename
+publishes it only if the destination is still free. If the process stops or
+the reply is lost, repeat the same bind. A retry can use the published file
+even if the process stopped before it removed the temporary folder.
+Keep the registry as a regular file with one name. The bridge refuses symbolic
+links and files with more than one hard link.
 
 Repeat bind to change `--checkpoint` or `--etrad`. A new checkpoint applies only
 to new conversations. Bind refuses a different store. It accepts a

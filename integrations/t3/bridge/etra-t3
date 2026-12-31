@@ -86,7 +86,10 @@ def registry_path():
 
 def open_registry(path):
     info = os.lstat(path)
-    need(stat.S_ISREG(info.st_mode), "the registry is not a regular file")
+    need(
+        stat.S_ISREG(info.st_mode) and info.st_nlink == 1,
+        "the registry must be an independent regular file",
+    )
     need(
         info.st_uid == os.geteuid() and not info.st_mode & 0o022,
         "the registry must belong to this user, and no one else may write to it",
@@ -123,6 +126,29 @@ def enable_handoff(db):
         db.execute("COMMIT")
 
 
+def publish_registry(new, path):
+    """Move the committed database into place without replacing a competing bind."""
+    import ctypes
+
+    # A crash between link and unlink leaves two names. native.check_path refuses both.
+    libc = ctypes.CDLL(None, use_errno=True)
+    if sys.platform == "darwin" and hasattr(libc, "renameatx_np"):
+        rename, exclusive = libc.renameatx_np, 4  # RENAME_EXCL
+    elif sys.platform == "linux" and hasattr(libc, "renameat2"):
+        rename, exclusive = libc.renameat2, 1  # RENAME_NOREPLACE
+    else:
+        raise Refused("this system cannot publish a registry with an exclusive rename")
+    parent = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        source = os.fsencode(new.relative_to(path.parent))
+        if rename(parent, source, parent, os.fsencode(path.name), exclusive) != 0:
+            code = ctypes.get_errno()
+            raise OSError(code, os.strerror(code), path)
+        os.fsync(parent)
+    finally:
+        os.close(parent)
+
+
 @contextmanager
 def owner_change(path):
     """Commit one binding. Publish a new registry only after that commit."""
@@ -144,8 +170,7 @@ def owner_change(path):
         yield db
         db.execute("COMMIT")
         db.close()
-        # An existing file is never replaced.
-        os.link(new, path)
+        publish_registry(new, path)
 
 
 def need_bindings(db):

@@ -19,6 +19,24 @@ ETRAD = Path(os.environ.get("ETRAD_BIN", HERE.parents[2] / "service/target/debug
 TEXT = b"first\n"
 BINARY = bytes(range(256)) * 40
 
+# Run the bind CLI with a Python audit hook. The filesystem calls and service are real.
+BIND_FAULT = """
+import os, runpy, signal, sys
+fault, sys.argv = sys.argv[1], sys.argv[2:]
+registry = os.environ["T3_ETRA_REGISTRY"]
+workspaces = sys.argv[sys.argv.index("--workspaces") + 1]
+
+def interrupt(event, args):
+    if fault == "crash" and event == "shutil.rmtree" and os.path.exists(registry):
+        os.kill(os.getpid(), signal.SIGKILL)
+    if fault == "compete" and event == "os.mkdir" and args[0] == workspaces:
+        with open(registry, "xb") as file:
+            file.write(b"other owner")
+
+sys.addaudithook(interrupt)
+runpy.run_path(sys.argv[0], run_name="__main__")
+"""
+
 # Interrupt one exact call. All other calls reach the real service.
 INTERRUPT = """#!{python} -I
 import json, os, signal, subprocess, sys
@@ -91,11 +109,12 @@ class BridgeTest(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
-    def run_bridge(self, *args, stdin=b"", env=None):
+    def run_bridge(self, *args, stdin=b"", env=None, fault=None):
         env = {**os.environ, "T3_ETRA_REGISTRY": str(self.registry), **(env or {})}
-        return subprocess.run([BRIDGE, *args], input=stdin, capture_output=True, env=env)
+        prefix = [sys.executable, "-I", "-c", BIND_FAULT, fault] if fault else []
+        return subprocess.run([*prefix, BRIDGE, *args], input=stdin, capture_output=True, env=env)
 
-    def bind(self, fails=False, **changes):
+    def bind(self, fails=False, fault=None, **changes):
         options = {
             "project-id": "p1",
             "store": self.store,
@@ -105,7 +124,7 @@ class BridgeTest(unittest.TestCase):
             **{k.replace("_", "-"): v for k, v in changes.items()},
         }
         args = [str(a) for k, v in options.items() for a in (f"--{k}", v)]
-        done = self.run_bridge("bind", *args)
+        done = self.run_bridge("bind", *args, fault=fault)
         self.assertEqual(done.returncode != 0, fails, done.stderr)
         return done
 
@@ -825,6 +844,34 @@ class BridgeTest(unittest.TestCase):
         self.assertFalse(self.registry.exists())
         self.refused()
         self.refused("capture")
+
+    def test_first_bind_can_retry_after_publication_before_cleanup(self):
+        self.registry.unlink()
+        done = self.bind(fails=True, fault="crash")
+        self.assertEqual(done.returncode, -9, done.stderr)
+        published = self.registry.stat()
+        self.bind()
+        self.assertTrue(os.path.samestat(published, self.registry.stat()))
+        self.assertEqual(published.st_nlink, 1)
+        self.assertEqual(files(self.ok("prepare")[0]), self.original)
+
+    def test_first_bind_never_replaces_a_file_created_after_preflight(self):
+        self.registry.unlink()
+        self.bind(fails=True, fault="compete", workspaces=self.root / "other")
+        self.assertEqual(self.registry.read_bytes(), b"other owner")
+
+    def test_linked_registry_is_refused_without_changing_the_target(self):
+        target = self.registry.rename(self.root / "other-registry")
+        for link in (self.registry.hardlink_to, self.registry.symlink_to):
+            with self.subTest(link=link.__name__):
+                original = target.read_bytes()
+                link(target)
+                try:
+                    self.bind(fails=True)
+                    self.refused()
+                    self.assertEqual(target.read_bytes(), original)
+                finally:
+                    self.registry.unlink()
 
     def test_registry_without_bindings_is_refused(self):
         db = sqlite3.connect(self.registry)
