@@ -1,0 +1,126 @@
+# ETRA Workbench on a Mac
+
+Use your usual T3 agents and models with a saved ETRA checkpoint. Workbench
+keeps its own projects, settings and conversations. Your existing T3 app
+and its conversations stay in place. You can also use ordinary projects
+in Workbench. Only projects you bind through [etra-fork](etra-fork) get
+ETRA working copies and save receipts.
+
+Use a provider you trust with this project. A turn can send the brief,
+prompts, files and tool results to the provider and incur charges. The
+provider and its tools run with their host permissions. ETRA selects the
+working folder. It cannot stop a trusted agent from acting outside that
+folder. Use the [isolated trial](../setup/README.md) if you need a provider
+that runs under the macOS sandbox with a local model.
+
+## Build once
+
+Use Apple silicon, the Xcode Command Line Tools, Rust, Python 3.11 or later,
+Git and the fork's Node and pnpm versions. The fork specifies Node 26.15.1
+and pnpm 12.26.0. Keep Python, Node and the agent CLIs on `PATH`.
+
+Use a checkout of the [etra branch](https://github.com/Anton-M-R/t3code/tree/etra)
+of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. Keep the existing checkout
+if you already have this branch. Do not apply the offline trial patch.
+In the fork root, run these commands.
+
+```sh
+export T3_FORK="$(pwd -P)"
+pnpm --filter . --filter 't3...' --filter '@t3tools/desktop...' \
+  --filter '@t3tools/scripts...' --filter '@t3tools/oxlint-plugin-t3code...' \
+  install --frozen-lockfile --ignore-scripts
+CSC_IDENTITY_AUTO_DISCOVERY=false node_modules/.bin/vp run dist:desktop:etra
+test -f apps/server/dist/bin.mjs
+test -x 'release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench'
+```
+
+Keep the build and the unpacked ETRA 0.3.1 archive in place. Workbench is
+a local build with its own app identity. It has no official T3 update feed.
+Use the [update procedure](../../../docs/install.md#update-workbench) to
+check an upstream release and rebuild.
+
+## Bind a project
+
+Start with the [disposable project](../../../docs/testing.md#disposable-project).
+For an existing ETRA project, back up the store and working files first.
+Each saved turn writes to the selected store. Use an owner terminal and
+quit Workbench before you bind.
+
+From the ETRA archive root, list the saved working copies. Replace the
+paths and choose the exact `checkpoint` of the proposal you want. Unsaved
+edits are absent from this checkpoint.
+
+```sh
+export T3_FORK=/absolute/path/to/built/t3code
+fork="$PWD/integrations/t3/fork/etra-fork"
+store=/absolute/path/to/store
+printf '%s\n' '{"op":"native.list"}' | ./etrad api "$store" | python3 -m json.tool
+"$fork" bind --name "Sensor hub" --store "$store" --checkpoint CHECKPOINT_UUID
+"$fork" launch
+```
+
+The first bind creates `~/Library/Application Support/ETRA Fork`. For a
+different profile, put `--home "/path/to/new folder"` before each command,
+including `bind` and `launch`. Use a new folder name in an existing parent
+outside Git repositories, sources, stores and other T3 profiles. You can
+pass `--t3 PATH` before the command instead of setting `T3_FORK`.
+
+## Work in T3
+
+Open **Sensor hub** and choose **Project folder**. Leave the empty project
+folder under `projects/` alone. Each independent conversation gets a
+separate copy under `workspaces/`. Do not add a source, store or working
+copy as another T3 project.
+
+Choose your provider and model in T3. The desktop uses your normal home
+directory. The agent CLI can use its existing sign-in. If it asks you to
+sign in, use its regular sign-in flow. Do not copy credentials, settings
+or conversation databases. You do not need a local model or a model port.
+
+For a bound project, T3 limits the requested agent permissions to
+`auto-accept-edits` or lower. Check the provider's actual permissions
+before you allow a tool call. The [conversation terminal](../isolation/README.md)
+has a separate sandbox. It can write to the assigned copy even when the
+agent needs approval. Closing the terminal alone does not save edits.
+
+Check the opening and save receipts. Verify the changed files in ETRA.
+For a [restart check](../../../docs/testing.md#check-the-saved-edit),
+quit Workbench after the save. Run `"$fork" launch` again from the same
+shell and reopen the conversation. Always use the launcher. Keep the
+terminal open while Workbench runs.
+
+To select a new starting point, quit Workbench and repeat `bind` with
+the same name and store and a new checkpoint. Existing conversations keep
+their files. To add another managed project, use another name and store.
+To add an ordinary project, use T3's usual project picker.
+
+## If a check fails
+
+The launcher uses the fork's offline `project add` command for each new
+project. It checks the T3 project ID and folder against `fork.json`, the
+bridge registry and `t3/userdata/etra-required`. The server also remembers
+the IDs and provider mode in its database.
+
+If a bind stops midway or the records disagree, keep the files. Do not
+remove a marker, change a database or start stock T3 on this profile.
+For an interrupted first setup, choose a new home. For an existing
+profile, [restore a matching backup](../../../docs/install.md#update-and-recover)
+of the stopped profile and stores. Preserve newer edits separately.
+See [bridge recovery](../bridge/README.md#recovery) for a failed save.
+
+## Verify the launcher
+
+In an ETRA source checkout, build the local service first. The launcher
+uses the archive's `./etrad` or the checkout's `service/target/debug/etrad`.
+Set `ETRAD_BIN` before binding to choose another executable.
+
+```sh
+cargo build --locked --manifest-path service/Cargo.toml
+python3 -B integrations/t3/fork/test_fork.py -v
+ETRA_T3_TEST_FORK="$T3_FORK" python3 -B integrations/t3/fork/test_fork.py -v
+```
+
+The default tests run offline. The last command also runs the built T3
+project CLI and the real bridge on disposable files. A stand-in desktop
+checks the launch settings. These tests do not start a provider or
+verify the desktop UI.

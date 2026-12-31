@@ -1,0 +1,286 @@
+"""Exercise the owner CLI without starting a desktop or a provider."""
+
+import fcntl
+import json
+import os
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[2]
+START = HERE / "etra-fork"
+BRIDGE = HERE.parent / "bridge/etra-t3"
+ETRAD = Path(os.environ.get("ETRAD_BIN", ROOT / "etrad"))
+if not ETRAD.is_file():
+    ETRAD = ROOT / "service/target/debug/etrad"
+FORK = os.environ.get("ETRA_T3_TEST_FORK")
+CLI = "apps/server/dist/bin.mjs"
+APP = "release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench"
+
+# Only the external desktop is a stand-in. Never start a provider or read login data.
+DESKTOP = """#!/usr/bin/env -S python3 -I
+import json, os
+from pathlib import Path
+fields = {k: v for k, v in os.environ.items()
+          if k.startswith(("T3CODE_", "T3_ETRA_")) or k == "HOME"}
+Path(os.environ["HOME"], "launch.json").write_text(json.dumps(fields))
+"""
+
+
+class ForkTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        self.fork = self.root / "T3 fork"
+        self.home = self.root / "ETRA Fork"
+        self.state = self.home / "t3/userdata"
+        self.marker = self.state / "etra-required"
+        self.profile = self.root / ".t3"
+        self.profile.mkdir()
+        (self.profile / "keep").touch()
+        self.env = {
+            "PATH": os.environ["PATH"],
+            "HOME": str(self.root),
+            "ETRAD_BIN": str(ETRAD.resolve()),
+            "T3_FORK": str(self.fork),
+            "T3CODE_HOME": str(self.profile),
+            "T3CODE_HOST": "0.0.0.0",
+            "T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD": "true",
+            "T3_ETRA_MANAGED_ONLY": "1",
+            "T3_ETRA_MODEL": "stale",
+            "T3_ETRA_RESPONSES_PORT": "1234",
+            "T3_ETRA_PROJECT_IDS": '["wrong"]',
+            "T3_ETRA_REGISTRY": str(self.profile / "registry.sqlite"),
+        }
+        self.project = "Test project"
+        self.store, self.checkpoint = self.adopt("one")
+        self.args = [
+            "bind",
+            "--name",
+            self.project,
+            "--store",
+            self.store,
+            "--checkpoint",
+            self.checkpoint,
+        ]
+        app = self.fork / APP
+        app.parent.mkdir(parents=True)
+        app.write_text(DESKTOP)
+        app.chmod(0o700)
+        cli = self.fork / CLI
+        cli.parent.mkdir(parents=True)
+        if FORK:
+            cli.symlink_to((Path(FORK) / CLI).resolve(strict=True))
+        else:
+            cli.write_text("process.exit(1)")
+
+    def tearDown(self):
+        self.assertEqual(list(self.profile.iterdir()), [self.profile / "keep"])
+        self.assertEqual((self.root / "one/original").read_text(), "one")
+
+    def adopt(self, name):
+        original = self.root / name
+        original.mkdir()
+        (original / "original").write_text(name)
+        store = self.root / (name + "-store")
+        subprocess.run([ETRAD, "create", store], check=True, env=self.env, capture_output=True)
+        result = self.request(
+            [ETRAD, "api", store],
+            self.env,
+            op="native.adopt",
+            proposal="owner",
+            source=str(original),
+            include=["."],
+            destination=str(self.root / (name + "-copy")),
+            request_id="adopt",
+        )
+        return store, result["checkpoint"]
+
+    def request(self, cmd, env, **body):
+        result = subprocess.run(
+            cmd,
+            check=False,
+            input=json.dumps(body),
+            text=True,
+            capture_output=True,
+            env=env,
+            cwd=self.root,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def start(self, *args, error=None, home=None):
+        result = subprocess.run(
+            [START, "--home", home or self.home, *args],
+            check=False,
+            env=self.env,
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+            timeout=90,
+        )
+        if error is None:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        else:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(error, result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            self.assertFalse((self.root / "launch.json").exists())
+        return result
+
+    def launch(self):
+        self.start("--t3", self.fork, "launch")
+        capture = self.root / "launch.json"
+        fields = json.loads(capture.read_text())
+        capture.unlink()
+        return dict(fields, PATH=self.env["PATH"])
+
+    def test_requires_an_explicit_project_checkpoint_and_private_home(self):
+        self.start("launch", error="bind")
+        self.start(*self.args[:-2], error="--checkpoint")
+        self.start(*self.args, home=self.profile, error="home")
+        self.start(*self.args, home=self.profile / "child", error="home")
+        self.home.symlink_to(self.profile)
+        self.start(*self.args, error="home")
+        self.home.unlink()
+        self.start(*self.args, home=self.root / "one/nested", error="source")
+        self.assertFalse((self.root / "one/nested").exists())
+        self.start(*self.args, "--name", "../outside", error="name")
+        self.start(*self.args, "--checkpoint", "missing", error="checkpoint")
+        self.assertFalse(self.home.exists())
+
+    def test_refuses_a_store_in_git_before_creating_a_project(self):
+        (self.store / ".git").mkdir()
+        self.start(*self.args, error="Git")
+        self.assertFalse(self.home.exists())
+
+    def test_refuses_a_home_inside_the_official_desktop_profile(self):
+        profile = self.root / "Library/Application Support/t3code-v2"
+        profile.mkdir(parents=True)
+        alias = self.root / "alias"
+        alias.symlink_to(profile)
+        self.start(*self.args, home=alias / "child", error="home")
+        self.assertEqual(list(profile.iterdir()), [])
+
+    def test_refuses_a_relocated_t3_profile(self):
+        destination = self.profile.rename(self.root / "relocated")
+        self.profile.symlink_to(destination)
+        self.start(*self.args, home=destination / "child", error="home")
+
+    @unittest.skipUnless(FORK, "set ETRA_T3_TEST_FORK to a built checkout")
+    def test_normal_launch_rebind_and_another_project_keep_their_own_files(self):
+        self.start(*self.args)
+        (pid,) = json.loads(self.marker.read_text())
+        env = self.launch()
+        self.assertEqual(env["HOME"], str(self.root))
+        self.assertEqual(env["T3CODE_HOME"], str(self.home / "t3"))
+        self.assertEqual(env["T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD"], "false")
+        self.assertEqual(env["T3_ETRA_PROVIDER_MODE"], "normal")
+        self.assertEqual(env["T3_ETRA_BRIDGE"], str(BRIDGE))
+        self.assertEqual(env["T3_ETRA_ISOLATE"], str(HERE.parent / "isolation/etra-isolate"))
+        self.assertEqual(env["T3_ETRA_REGISTRY"], str(self.home / "registry.sqlite"))
+        self.assertEqual(json.loads(env["T3_ETRA_PROJECT_IDS"]), [pid])
+        for key in (
+            "T3_ETRA_MANAGED_ONLY",
+            "T3_ETRA_MODEL",
+            "T3_ETRA_RESPONSES_PORT",
+            "T3CODE_HOST",
+        ):
+            self.assertNotIn(key, env)
+
+        def writer(project, thread):
+            reply = self.request(
+                [BRIDGE], env, op="prepare", project_id=project, thread_id=thread, terminal=True
+            )
+            return Path(reply["cwd"])
+
+        first = writer(pid, "first")
+        self.assertEqual((first / "original").read_text(), "one")
+        (self.root / "one-copy/original").write_text("updated")
+        updated = self.request(
+            [ETRAD, "api", self.store], self.env, op="native.rescan", proposal="owner"
+        )["checkpoint"]
+        self.start(*self.args[:-1], updated)
+        self.assertEqual(writer(pid, "first"), first)
+        self.assertEqual((first / "original").read_text(), "one")
+        self.assertEqual((writer(pid, "later") / "original").read_text(), "updated")
+
+        plain = self.root / "ordinary"
+        plain.mkdir()
+        subprocess.run(
+            ["node", self.fork / CLI, "project", "add", plain],
+            env=env,
+            check=True,
+            cwd=self.root,
+            capture_output=True,
+        )
+        store, checkpoint = self.adopt("two")
+        self.start(
+            "bind",
+            "--name",
+            self.project,
+            "--store",
+            store,
+            "--checkpoint",
+            checkpoint,
+            error="another store",
+        )
+        self.start("bind", "--name", "Second", "--store", store, "--checkpoint", checkpoint)
+        env = self.launch()
+        ids = json.loads(env["T3_ETRA_PROJECT_IDS"])
+        self.assertEqual(ids, json.loads(self.marker.read_text()))
+        self.assertEqual(len(ids), 2)
+        ids.remove(pid)
+        self.assertEqual((writer(ids[0], "other") / "original").read_text(), "two")
+        self.assertEqual(list(plain.iterdir()), [])
+        self.assertEqual(list((self.home / "projects" / self.project).iterdir()), [])
+
+    @unittest.skipUnless(FORK, "set ETRA_T3_TEST_FORK to a built checkout")
+    def test_guard_a_running_server_and_linked_desktop_profile(self):
+        self.start(*self.args)
+        # T3 holds an exclusive SQLite lock while it owns this state directory.
+        with (self.state / "server-owner.sqlite").open("r+b") as owner:
+            fcntl.lockf(owner, fcntl.LOCK_EX)
+            self.start(*self.args, error="quit")
+            self.start("launch", error="quit")
+        desktop = self.home / "t3/desktop"
+        desktop.symlink_to(self.profile)
+        self.start("launch", error="desktop")
+        desktop.unlink()
+        self.launch()
+
+    @unittest.skipUnless(FORK, "set ETRA_T3_TEST_FORK to a built checkout")
+    def test_missing_or_changed_registration_never_recreates_a_binding(self):
+        self.start(*self.args)
+        marker = self.marker.read_text()
+        self.marker.write_text('["another"]')
+        for args in (self.args, ["launch"]):
+            self.start(*args, error="etra-required")
+            self.assertEqual(self.marker.read_text(), '["another"]')
+        self.marker.write_text(marker)
+        for path in (
+            self.marker,
+            self.home / "registry.sqlite",
+            self.state / "statev2.sqlite",
+            self.home / "fork.json",
+        ):
+            saved = path.rename(path.with_suffix(".missing"))
+            for args in (self.args, ["launch"]):
+                self.start(*args, error=path.name)
+                self.assertFalse(path.exists())
+            saved.rename(path)
+        dummy = self.home / "projects" / self.project
+        (dummy / "file").touch()
+        self.start("launch", error="empty")
+        (dummy / "file").unlink()
+        dummy.rmdir()
+        dummy.symlink_to(self.profile)
+        self.start(*self.args, error="project")
+        self.start("launch", error="project")
+
+
+if __name__ == "__main__":
+    unittest.main()

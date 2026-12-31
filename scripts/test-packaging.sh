@@ -88,6 +88,7 @@ PY
 
 # 1. Missing required component must fail fast.
 for missing in agents worker mac qualification docs/specification integrations/t3/bridge/etra-t3 \
+    integrations/t3/fork/README.md integrations/t3/fork/etra-fork integrations/t3/fork/test_fork.py \
     integrations/t3/isolation/etra-isolate integrations/t3/setup/etra-t3-start \
     integrations/t3/live/test_live.py \
     migration/AGENT.md qualification/native/run.py; do
@@ -135,9 +136,11 @@ archive="$out/$name.tar.gz"
 test -f "$archive" || fail "Expected archive not produced: $archive"
 pass "package.sh built $name.tar.gz"
 
-# Run check-archive.sh with TMPDIR=/tmp to prove macOS otool -L skips the executable header path.
-(cd "$repo" && TMPDIR=/tmp bash scripts/check-archive.sh "$out") 2>&1 | tee "$tmp/archive.log"
-for suite in test_etra_t3 test_migration test_native; do
+# Check that the offline suite ignores a configured T3 fork. Keep TMPDIR=/tmp
+# to prove macOS otool -L skips the executable header path.
+(cd "$repo" && TMPDIR=/tmp ETRA_T3_TEST_FORK="$tmp/absent" bash scripts/check-archive.sh "$out") \
+    2>&1 | tee "$tmp/archive.log"
+for suite in test_etra_t3 test_fork test_migration test_native; do
     grep -Fq "($suite." "$tmp/archive.log" || fail "Installed check skipped $suite"
 done
 pass "check-archive.sh verified $name.tar.gz end-to-end (including TMPDIR=/tmp)"
@@ -164,8 +167,9 @@ git -C "$repo" archive HEAD "${trees[@]}" | tar -xf - -C "$tmp/expected"
 for tree in "${trees[@]}"; do
     diff -ru "$tmp/expected/$tree" "$inspect/$name/$tree"
 done
-for tool in integrations/t3/bridge/etra-t3 integrations/t3/isolation/etra-isolate \
-    integrations/t3/setup/etra-t3-start migration/etra-migrate qualification/native/run.py; do
+for tool in integrations/t3/bridge/etra-t3 integrations/t3/fork/etra-fork \
+    integrations/t3/isolation/etra-isolate integrations/t3/setup/etra-t3-start \
+    migration/etra-migrate qualification/native/run.py; do
     test -x "$inspect/$name/$tool" || fail "Archive missing executable $tool"
 done
 pass "Archive binaries and source tree are free of builder paths and scratch artifacts"
@@ -200,6 +204,7 @@ tamper_missing_rusqlite_notice() { rm -rf "$1"/THIRD_PARTY/rusqlite-*; }
 tamper_dev_path() { printf '\n/Users/devuser/private/project\n' >> "$1/README.md"; }
 tamper_missing_qualification() { rm -rf "$1/qualification"; }
 tamper_bridge_mode() { chmod -x "$1/integrations/t3/bridge/etra-t3"; }
+tamper_fork_mode() { chmod -x "$1/integrations/t3/fork/etra-fork"; }
 tamper_native_mode() { chmod -x "$1/qualification/native/run.py"; }
 tamper_migration_guide() { rm "$1/migration/AGENT.md"; }
 tamper_registry() { touch "$1/integrations/t3/registry.sqlite-wal"; }
@@ -211,6 +216,7 @@ run_tamper_case "missing_rusqlite_notice" tamper_missing_rusqlite_notice
 run_tamper_case "dev_path" tamper_dev_path
 run_tamper_case "missing_qualification" tamper_missing_qualification
 run_tamper_case "bridge_mode" tamper_bridge_mode
+run_tamper_case "fork_mode" tamper_fork_mode
 run_tamper_case "native_mode" tamper_native_mode
 run_tamper_case "migration_guide" tamper_migration_guide
 run_tamper_case "registry" tamper_registry

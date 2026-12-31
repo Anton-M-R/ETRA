@@ -28,7 +28,12 @@ def run_group_tests(root: Path, group: str) -> None:
         sys.exit(f"Expected offline unit tests under {group}/")
     env = dict(os.environ)
     env["PYTHONDONTWRITEBYTECODE"] = "1"
-    for opt_in in ("ETRA_AGENTS_LIVE_HOME", "ETRA_T3_TEST_SOURCE", "ETRA_TEST_CODEX"):
+    for opt_in in (
+        "ETRA_AGENTS_LIVE_HOME",
+        "ETRA_T3_TEST_SOURCE",
+        "ETRA_T3_TEST_FORK",
+        "ETRA_TEST_CODEX",
+    ):
         env.pop(opt_in, None)
     for path in test_files:
         # Run each test module in an isolated Python process with top-level set
@@ -89,6 +94,7 @@ def main() -> int:
         "worker",
         "migration",
         "integrations/t3/bridge",
+        "integrations/t3/fork",
         "integrations/t3/isolation",
         "integrations/t3/setup",
         "qualification/native",

@@ -1,0 +1,335 @@
+#!/usr/bin/env -S python3 -I
+"""Bind checkpoints and run the ETRA Workbench fork of T3 Code on macOS."""
+
+import argparse
+import fcntl
+import json
+import os
+import runpy
+import sqlite3
+import subprocess
+import sys
+import tempfile
+from contextlib import closing
+from pathlib import Path
+
+T3 = Path(__file__).resolve().parents[1]
+ROOT = T3.parents[1]
+BRIDGE = T3 / "bridge/etra-t3"
+ISOLATE = T3 / "isolation/etra-isolate"
+CLI = "apps/server/dist/bin.mjs"
+APP = "release/etra/mac-arm64/ETRA Workbench.app/Contents/MacOS/ETRA Workbench"
+DEFAULT_HOME = Path.home() / "Library/Application Support/ETRA Fork"
+IDENTITY = ("project_id", "store", "store_project", "etrad", "workspaces", "workspaces_identity")
+
+
+def require(ok, message):
+    if not ok:
+        sys.exit(f"etra-fork: {message}")
+
+
+def directory(path):
+    require(path.is_dir() and path.resolve() == path, f"missing or linked folder {path}")
+    return path
+
+
+def regular(path):
+    require(
+        path.is_file() and path.resolve() == path and path.stat().st_nlink == 1,
+        f"missing or linked {path.name}. Restore a matching backup.",
+    )
+    return path
+
+
+def read_json(path):
+    try:
+        return json.loads(regular(path).read_text())
+    except ValueError:
+        require(False, f"invalid {path.name}. Restore a matching backup.")
+
+
+def save_json(path, value):
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as f:
+        json.dump(value, f)
+    os.replace(f.name, path)
+
+
+def rows(path, query):
+    uri = regular(path).as_uri() + "?mode=ro"
+    # macOS SQLite can require WAL sidecars even for read-only access. Only use
+    # immutable mode on a stopped database with no transaction files to replay.
+    sidecars = False
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(path) + suffix)
+        if os.path.lexists(sidecar):
+            regular(sidecar)
+            sidecars = True
+    if not sidecars:
+        uri += "&immutable=1"
+    with closing(sqlite3.connect(uri, uri=True)) as db:
+        db.row_factory = sqlite3.Row
+        return [dict(row) for row in db.execute(query)]
+
+
+def check_name(name):
+    require(
+        isinstance(name, str)
+        and name.isprintable()
+        and name == name.strip()
+        and name
+        and not name.startswith((".", "-"))
+        and "/" not in name,
+        "use a project name without slashes or leading dots or dashes",
+    )
+
+
+def project_id(home, name):
+    check_name(name)
+    folder = directory(home / "projects" / name)
+    for entry in folder.iterdir():
+        require(entry.name == ".DS_Store" and regular(entry), "keep the project folder empty")
+    projects = rows(
+        home / "t3/userdata/statev2.sqlite",
+        "SELECT project_id,workspace_root,tracked_folders_json FROM projection_projects "
+        "WHERE deleted_at IS NULL",
+    )
+    matches = [p for p in projects if p["workspace_root"] == str(folder)]
+    require(
+        len(matches) == 1
+        and matches[0]["project_id"]
+        and json.loads(matches[0]["tracked_folders_json"]) == [],
+        f"missing or changed T3 project {name}. Restore a matching backup.",
+    )
+    return matches[0]["project_id"]
+
+
+def check_home(home):
+    require(not home.is_symlink(), "linked --home")
+    owner = Path.home()
+    # A user can move the official profile and leave a link at the old name.
+    for location in (
+        owner / ".t3",
+        owner / ".codex",
+        owner / "Library/Application Support/t3code-v2",
+    ):
+        require(not home.is_relative_to(location.resolve()), "choose a separate --home")
+    profiles = {".t3", ".codex", "t3 code", "t3 code (beta)", "t3code-v2"}
+    for parent in (home, *home.parents):
+        require(
+            parent.name.casefold() not in profiles
+            and not (parent / ".git").exists()
+            and not (parent / "project.sqlite").exists()
+            and not (parent / "userdata/statev2.sqlite").exists()
+            and not (parent != home and (parent / "fork.json").exists()),
+            "choose a private --home outside T3 profiles, repositories and stores",
+        )
+    if home.exists():
+        require(
+            home.is_dir()
+            and home.stat().st_uid == os.getuid()
+            and not home.stat().st_mode & 0o077
+            and (home / "fork.json").is_file(),
+            "expected a private fork home with fork.json. Use a new --home or restore a matching backup.",
+        )
+        for folder in (home / "t3/desktop", home / "t3/desktop/t3code-v2"):
+            if os.path.lexists(folder):
+                directory(folder)
+
+
+def check_stopped(state):
+    # Match the T3 server's read-only ownership probe. A desktop that outlives
+    # its launcher can still hold this exclusive lock.
+    owner = regular(state / "server-owner.sqlite")
+    with closing(sqlite3.connect(owner.as_uri() + "?mode=ro", uri=True, timeout=0)) as db:
+        try:
+            db.execute("SELECT 1 FROM sqlite_schema").fetchone()
+        except sqlite3.OperationalError:
+            require(False, "quit ETRA Workbench and check the server ownership lock")
+
+
+def environment(home, ids):
+    env = {
+        "PATH": os.environ["PATH"],
+        "HOME": str(home),
+        "T3CODE_HOME": str(home / "t3"),
+        "T3CODE_AUTO_BOOTSTRAP_PROJECT_FROM_CWD": "false",
+        "T3CODE_TELEMETRY_ENABLED": "false",
+        "T3CODE_DISABLE_AUTO_UPDATE": "true",
+    }
+    if ids:
+        env.update(
+            T3_ETRA_PROVIDER_MODE="normal",
+            T3_ETRA_PROJECT_IDS=json.dumps(ids),
+            T3_ETRA_REGISTRY=str(home / "registry.sqlite"),
+            T3_ETRA_BRIDGE=str(BRIDGE),
+            T3_ETRA_ISOLATE=str(ISOLATE),
+        )
+    return env
+
+
+def ids_for(projects):
+    return [binding["project_id"] for binding in projects.values()]
+
+
+def verify(home):
+    projects = read_json(home / "fork.json")
+    require(isinstance(projects, dict) and projects, "empty fork.json")
+    state = directory(home / "t3/userdata")
+    marker = read_json(state / "etra-required")
+    require(marker == ids_for(projects), "etra-required disagrees with fork.json")
+    registry = rows(home / "registry.sqlite", f"SELECT {','.join(IDENTITY)} FROM project")
+    require(len(registry) == len(projects), "missing or extra project in registry.sqlite")
+    for name, binding in projects.items():
+        require(
+            project_id(home, name) == binding["project_id"] and binding in registry,
+            f"T3, fork.json and registry.sqlite disagree for {name}. Restore a matching backup.",
+        )
+        writers = directory(Path(binding["workspaces"]))
+        require(
+            writers.parent == home / "workspaces"
+            and bridge["identity"](writers.stat()) == binding["workspaces_identity"],
+            f"changed workspace folder for {name}",
+        )
+        service = bridge["Service"](binding["etrad"], binding["store"], binding["store_project"])
+        service.call("native.check_path", path=str(home))
+    require(
+        {p.name for p in (home / "projects").iterdir() if p.name != ".DS_Store"} == set(projects),
+        "unregistered project folder. Restore a matching backup.",
+    )
+    return projects
+
+
+def bind(home, args, projects):
+    name = args.name
+    path = home / "projects" / name
+    if name not in projects:
+        require(not os.path.lexists(path), "project folder already exists")
+        require(
+            all(item["store"] != str(args.store) for item in projects.values()),
+            "another project already uses this store",
+        )
+        path.mkdir()
+        subprocess.run(
+            ["node", args.t3 / CLI, "project", "add", path, "--title", name],
+            check=True,
+            cwd=path,
+            env=environment(home, ids_for(projects)),
+            capture_output=True,
+        )
+    pid = project_id(home, name)
+    response = subprocess.check_output(
+        [
+            BRIDGE,
+            "bind",
+            "--project-id",
+            pid,
+            "--store",
+            args.store,
+            "--checkpoint",
+            args.checkpoint,
+            "--workspaces",
+            home / "workspaces",
+            "--etrad",
+            args.etrad,
+        ],
+        env={"PATH": os.environ["PATH"], "T3_ETRA_REGISTRY": str(home / "registry.sqlite")},
+        cwd=home,
+    )
+    # Retain the identity independently. The bridge owns checkpoint selection.
+    reply = json.loads(response)
+    projects[name] = {k: reply[k] for k in IDENTITY}
+    save_json(home / "fork.json", projects)
+    save_json(home / "t3/userdata/etra-required", ids_for(projects))
+    verify(home)
+    print(f"Bound {name} ({pid}) to {args.checkpoint} for new conversations.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--home", type=Path, default=DEFAULT_HOME, help="private fork profile")
+    parser.add_argument(
+        "--t3",
+        type=Path,
+        default=os.getenv("T3_FORK"),
+        help="built fork checkout (default T3_FORK)",
+    )
+    commands = parser.add_subparsers(dest="action", required=True)
+    select = commands.add_parser("bind", help="select the starting checkpoint for a project")
+    select.add_argument("--name", required=True, help="project name in the private profile")
+    select.add_argument("--store", type=Path, required=True)
+    select.add_argument("--checkpoint", required=True)
+    commands.add_parser("launch", help="start ETRA Workbench with normal providers")
+    args = parser.parse_args()
+    require(args.t3, "supply --t3 PATH or set T3_FORK")
+    args.t3 = args.t3.resolve(strict=True)
+    require(
+        os.access(BRIDGE, os.X_OK) and os.access(ISOLATE, os.X_OK), "missing bridge or isolator"
+    )
+    home = bridge["on_disk"](args.home.absolute().parent) / args.home.name
+    check_home(home)
+    fresh = not home.exists()
+    if args.action == "bind":
+        os.umask(0o077)
+        check_name(args.name)
+        require((args.t3 / CLI).is_file(), "build the fork server first")
+        args.store = bridge["on_disk"](args.store)
+        bridge["ensure_outside"](args.store)
+        require(not args.store.is_relative_to(home), "keep the store outside the fork home")
+        default = ROOT / "etrad"
+        if not default.is_file():
+            default = ROOT / "service/target/debug/etrad"
+        args.etrad = Path(os.environ.get("ETRAD_BIN", default)).resolve(strict=True)
+        service = bridge["Service"](str(args.etrad), str(args.store))
+        service.call("native.check_path", path=str(home))
+        service.verify(args.checkpoint, query="")
+        if fresh:
+            home.mkdir()
+            (home / "projects").mkdir()
+    else:
+        require(not fresh, "bind a project first")
+    lock = os.open(home, os.O_DIRECTORY | os.O_RDONLY | os.O_NOFOLLOW)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        require(False, "quit ETRA Workbench before you bind or launch")
+    if not fresh:
+        check_stopped(directory(home / "t3/userdata"))
+    projects = {} if fresh else verify(home)
+    if args.action == "bind":
+        return bind(home, args, projects)
+    require(
+        sys.platform == "darwin" and os.access("/usr/bin/sandbox-exec", os.X_OK),
+        "ETRA Workbench requires macOS with sandbox-exec",
+    )
+    app = args.t3 / APP
+    require(app.is_file() and os.access(app, os.X_OK), "build ETRA Workbench first")
+    env = environment(home, ids_for(projects))
+    # The desktop and provider CLIs resolve accounts themselves under the normal HOME.
+    for key in (
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "LANG",
+        "TMPDIR",
+        "CODEX_HOME",
+        "CLAUDE_CONFIG_DIR",
+    ):
+        if key in os.environ:
+            env[key] = os.environ[key]
+    return subprocess.run(
+        [app], check=False, env=env, cwd=home, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+    ).returncode
+
+
+if __name__ == "__main__":
+    require(sys.version_info >= (3, 11), "Python 3.11 or later is required")
+    bridge = runpy.run_path(str(BRIDGE))
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"etra-fork: {error.cmd[0]} failed (exit {error.returncode}).")
+    except (OSError, sqlite3.Error, ValueError, KeyError, TypeError, bridge["Refused"]) as error:
+        sys.exit(f"etra-fork: {error}")
