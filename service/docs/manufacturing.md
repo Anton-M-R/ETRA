@@ -92,6 +92,8 @@ Each write needs a fresh `request_id` across manufacturing operations in this st
 
 ## Compare against the pinned plan
 
+Use `{"op":"manufacturing.list"}` to find the batches in this store. It returns `batches` in creation order, each with `batch`, `checkpoint` and the latest `version`.
+
 Use `{"op":"manufacturing.inspect","batch":"pilot"}` for the latest record. Add `"version":1` to read the first confirmation after later edits. The result names the checkpoint and manifest. Each unit lists the planned and actual item, state and lot by position. A recorded position includes the source, time and request ID of its last observation.
 
 `affected_checks` maps each engineering check to the positions that need review. The service follows dependencies from a position and its enclosing assemblies up to the unit root. This includes checks that use an assembly quantity. Sharing a parent alone does not implicate a sibling position. The result also includes checks whose evidence needs review. A dependency path alone cannot order a retest.

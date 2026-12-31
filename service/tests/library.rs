@@ -784,6 +784,179 @@ fn current_bill_credits_only_this_projects_explicit_job_holds_up_to_demand() {
     assert_eq!(released["buy"], 4);
 }
 
+/// Two projects reuse one job ID. A pack holds four studs.
+fn studs(jobs: Value, item: Value) -> Vec<u8> {
+    let mut plan = json!({"schema":"etra.engineering/1", "definitions":{}, "occurrences":{},
+        "items":{"stud":item}});
+    for (job, quantity) in jobs.as_object().unwrap() {
+        plan["definitions"][format!("{job}-parts")] = json!({"parts":{"stud":quantity}});
+        plan["occurrences"][job] = json!({"definition":format!("{job}-parts")});
+    }
+    plan["occurrences"]["extra"] = json!({"definition":"job-A-parts", "usage":"spare"});
+    if plan["items"]["stud"].is_null() {
+        plan["items"] = json!({});
+    }
+    plan.to_string().into_bytes()
+}
+
+fn stud() -> Value {
+    json!({"unit":"each", "location":"bin-4", "variant":"M4", "offer":{"date":"2026-12-01",
+        "pack":4, "price":"1.25", "fee":"0.40", "currency":"EUR", "tax":"included"}})
+}
+
+fn demand(project: &Store, jobs: Value, item: Value) -> Value {
+    let checkpoint = project.capture(&fresh(), &[("etra.json", &studs(jobs, item))]);
+    project.read(json!({"op":"library.stock.demand", "checkpoint":checkpoint}))
+}
+
+fn combined(plans: Value) -> Value {
+    json!({"op":"library.stock.bill", "plans":plans})
+}
+
+#[test]
+fn a_combined_bill_rounds_once_and_credits_each_project_job_once() {
+    let world = World::new();
+    let (a, b, me) = (world.store("a"), world.store("b"), world.store("personal"));
+    let ours = demand(&a, json!({"job-A":5, "job-B":8}), stud());
+    assert_eq!(ours["jobs"], json!(["job-A", "job-B"]));
+    let theirs = demand(&b, json!({"job-A":3}), stud());
+    let plans = json!([{"demand":ours["demand"], "jobs":["job-A"]}, {"demand":theirs["demand"]}]);
+    me.refuse(combined(plans.clone()), "stock_authority_required");
+    me.write(json!({"op":"library.stock.open"}));
+    let lot = me.write(
+        json!({"op":"library.stock.observe", "item":"stud", "location":"bin-4",
+        "unit":"each", "usable":0, "observed_at":now()-100}),
+    )["lot"]
+        .clone();
+    let line = || me.read(combined(plans.clone()))["lines"]["stud"].clone();
+    // Separate bills would buy eight and four.
+    let first = me.read(combined(plans.clone()));
+    let stud = &first["lines"]["stud"];
+    assert_eq!(
+        [
+            &stud["fitted"],
+            &stud["missing"],
+            &stud["packs"],
+            &stud["buy"]
+        ],
+        [8, 8, 2, 8]
+    );
+    assert_eq!(first["subtotal"]["EUR"], "2.9");
+    assert_eq!(first["plans"][0]["jobs"], json!(["job-A"]));
+    assert_eq!(
+        first["plans"][1]["checkpoint"],
+        theirs["demand"]["checkpoint"]
+    );
+    assert_eq!(first["excluded"].as_array().unwrap().len(), 2);
+    assert_eq!(first["authority"], me.id);
+    assert_eq!(
+        (&first["planning_only"], &first["orders_checked"]),
+        (&json!(true), &json!(false))
+    );
+
+    // Each credit belongs to one project, although both use the same job ID.
+    me.write(json!({"op":"library.stock.observe", "lot":lot, "usable":1, "observed_at":now()-50}));
+    let mut hold = reserve(&a, &lot, 1);
+    hold["purpose"] = json!("etra:job:job-A");
+    me.read(hold);
+    let order = |holder: &Store, job: &str, quantity: u64| {
+        me.write(
+            json!({"op":"library.stock.order", "source":fresh(), "holder":holder.id,
+            "job":job, "item":"stud", "location":"bin-4", "unit":"each", "quantity":quantity}),
+        )
+    };
+    order(&b, "job-A", 2);
+    // A known job outside the selection keeps its own order.
+    order(&a, "job-B", 8);
+    let before = me.read(json!({"op":"library.stock.status"}));
+    let stud = line();
+    assert_eq!(
+        [
+            &stud["free"],
+            &stud["held_for_jobs"],
+            &stud["covered_by_orders"],
+            &stud["pending"],
+            &stud["missing"],
+            &stud["uncovered"],
+            &stud["buy"]
+        ],
+        [0, 1, 2, 2, 7, 5, 8]
+    );
+    assert_eq!(stud["orders"][0]["holder"], b.id);
+    assert_eq!(me.read(json!({"op":"library.stock.status"})), before);
+
+    order(&b, "job-X", 1);
+    let stud = line();
+    assert_eq!(stud["stock_issue"], "order_unmatched");
+    assert!(stud["buy"].is_null() && stud["missing"].is_null());
+}
+
+#[test]
+fn a_combined_bill_does_not_guess_between_conflicting_plans() {
+    let world = World::new();
+    let (a, b, me) = (world.store("a"), world.store("b"), world.store("personal"));
+    lot(&me, 0);
+    me.write(
+        json!({"op":"library.stock.observe", "item":"stud", "location":"bin-4",
+        "unit":"each", "usable":1, "observed_at":now()-5}),
+    );
+    let ours = demand(&a, json!({"job-A":5}), stud())["demand"].clone();
+    let with = |field: &str, value: Value| {
+        let mut item = stud();
+        item[field] = value;
+        let theirs = demand(&b, json!({"job-A":3}), item)["demand"].clone();
+        me.read(combined(json!([{"demand":ours}, {"demand":theirs}])))
+    };
+    for (field, value) in [("variant", "M5"), ("location", "bin-5"), ("unit", "pack")] {
+        let bill = with(field, json!(value));
+        let line = &bill["lines"]["stud"];
+        assert_eq!(line["stock_issue"], "item_conflict", "{bill}");
+        assert!(line["buy"].is_null() && line["missing"].is_null());
+        // Different items have no common total. Each project keeps its own quantity.
+        assert!(line["fitted"].is_null() && line["held_for_jobs"].is_null());
+        for (n, (project, quantity)) in [(&a, 5), (&b, 3)].into_iter().enumerate() {
+            assert_eq!(line["paths"][n]["project"], project.id);
+            assert_eq!(line["paths"][n]["quantity"], quantity);
+        }
+        assert_eq!(bill["conflicts"]["stud"][1]["project"], b.id);
+        assert_eq!(bill["incomplete"], true);
+    }
+    // A project that does not describe the item leaves its unit unknown.
+    let theirs = demand(&b, json!({"job-A":3}), Value::Null)["demand"].clone();
+    let bill = me.read(combined(json!([{"demand":ours}, {"demand":theirs}])));
+    assert_eq!(bill["lines"]["stud"]["stock_issue"], "item_conflict");
+    assert!(bill["lines"]["stud"]["fitted"].is_null());
+    assert!(bill["conflicts"]["stud"][1]["item"].is_null());
+    // Different offers leave the units known and the packs open.
+    let mut offer = stud()["offer"].clone();
+    offer["pack"] = json!(10);
+    let bill = with("offer", offer);
+    assert_eq!(bill["lines"]["stud"]["uncovered"], 7);
+    assert!(bill["lines"]["stud"]["buy"].is_null());
+    assert_eq!(bill["unpriced"], json!(["stud"]));
+    assert_eq!(bill["conflicts"]["stud"].as_array().unwrap().len(), 2);
+    // One offer serves a project that has none.
+    let bill = with("offer", Value::Null);
+    assert_eq!(bill["lines"]["stud"]["buy"], 8);
+    assert_eq!(
+        (&bill["conflicts"], &bill["incomplete"]),
+        (&json!({}), &json!(false))
+    );
+
+    me.refuse(combined(json!([])), "no plans");
+    me.refuse(
+        combined(json!([{"demand":ours}, {"demand":ours}])),
+        "duplicate_project",
+    );
+    for job in ["extra", "job-X"] {
+        me.refuse(
+            combined(json!([{"demand":ours, "jobs":[job]}])),
+            "unknown_job",
+        );
+    }
+    me.refuse(combined(json!([{"demand":ours, "jobs":[]}])), "no jobs");
+}
+
 #[test]
 fn shared_stock_is_promised_once_and_a_lost_reply_keeps_its_hold() {
     let world = World::new();

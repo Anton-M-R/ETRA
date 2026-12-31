@@ -11,7 +11,7 @@ mod checks;
 mod evidence;
 mod library;
 mod math;
-pub(crate) use bill::bills;
+pub(crate) use bill::{Selection, bills, combine, demand};
 use checks::{Check, Quantity};
 pub(crate) use evidence::timestamp;
 

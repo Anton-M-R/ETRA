@@ -50,6 +50,12 @@ enum Op {
     Pending {},
     #[serde(rename = "library.stock.status")]
     StockStatus {},
+    #[serde(rename = "library.stock.demand")]
+    StockDemand { checkpoint: String },
+    #[serde(rename = "library.stock.bill")]
+    StockBill {
+        plans: Vec<crate::engineering::Selection>,
+    },
 
     #[serde(rename = "library.save")]
     Save(Box<entries::Save>),
@@ -122,6 +128,8 @@ impl Op {
                 | Op::Discover(_)
                 | Op::Pending {}
                 | Op::StockStatus {}
+                | Op::StockDemand { .. }
+                | Op::StockBill { .. }
         )
     }
 
@@ -319,6 +327,8 @@ impl<'a> Library<'a> {
             Op::Discover(query) => self.discover(&query),
             Op::Pending {} => self.pending(),
             Op::StockStatus {} => self.stock_status(),
+            Op::StockDemand { checkpoint } => self.stock_demand(&checkpoint),
+            Op::StockBill { plans } => self.stock_bill(&plans),
             Op::Save(save) => self.save(*save),
             Op::Fork { from } => self.fork(&from),
             Op::Adopt {

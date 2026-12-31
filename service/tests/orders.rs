@@ -387,6 +387,135 @@ fn a_restored_order_covers_nothing_until_the_owner_confirms_it() {
 }
 
 #[test]
+fn a_restored_order_blocks_new_reservations_of_its_lot_until_it_is_checked() {
+    let shop = Shop::new(6);
+    let pad = shop.write(
+        json!({"op":"library.stock.observe", "item":"pad", "location":"bin-2", "unit":"each",
+        "usable":2, "observed_at":ago(900)}),
+    )["lot"]
+        .clone();
+    // The order belongs to another project. Its receipt could still change this lot.
+    let mut request = shop.order("ACME 7 line 1", "job-B", 8);
+    request["holder"] = json!("11111111-1111-4111-8111-111111111111");
+    shop.write(request.clone());
+    let refunded = shop.record("ACME 8 line 1", "job-A", 4);
+    let copied = Command::new("cp")
+        .args(["-R", "stock", "copy"])
+        .current_dir(shop.dir.path())
+        .status();
+    assert!(copied.unwrap().success());
+    let write = |request: Value| parsed(shop.send("copy", request));
+    let reserve = |lot: &Value| {
+        json!({"op":"library.stock.reserve", "holder":shop.project, "purpose":"etra:job:job-A",
+            "lines":[{"lot":lot, "quantity":1}]})
+    };
+    let refuse = |lot: &Value, reason: &str| {
+        let out = shop.send("copy", reserve(lot));
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(!out.status.success(), "wanted {reason}: {out:?}");
+        assert!(stderr.contains(reason), "wanted {reason}: {stderr}");
+    };
+    refuse(&shop.lot, "stock_uncertain");
+    write(json!({"op":"library.stock.recover", "former_writer_retired":true}));
+    refuse(&shop.lot, "reconciliation_required");
+    write(json!({"op":"library.stock.reconcile", "all_receipts_supplied":true, "holders":{}}));
+    refuse(&shop.lot, "count_required");
+    for (lot, usable) in [(&shop.lot, 6), (&pad, 2)] {
+        write(
+            json!({"op":"library.stock.observe", "lot":lot, "usable":usable,
+            "observed_at":ago(0)}),
+        );
+    }
+    refuse(&shop.lot, "order_uncertain");
+    let checks = || {
+        let lots = write(json!({"op":"library.stock.status"}))["lots"].clone();
+        [&lots[0], &lots[1]].map(|l| l["order_check_required"].clone())
+    };
+    assert_eq!(checks(), [false, true]);
+    // An order for one lot does not block another.
+    write(reserve(&pad));
+    // A refund closes one order. The same record confirms the other.
+    write(cancel(&refunded, "refund 1", 4));
+    refuse(&shop.lot, "order_uncertain");
+    write(request);
+    assert_eq!(checks(), [false, false]);
+    write(reserve(&shop.lot));
+}
+
+#[test]
+fn a_restored_order_outside_the_bill_withholds_the_purchase_until_it_is_checked() {
+    for other_project in [false, true] {
+        let shop = Shop::new(0);
+        let mut request = shop.order("ACME 7 line 1", "job-B", 8);
+        if other_project {
+            request["holder"] = json!("11111111-1111-4111-8111-111111111111");
+        }
+        shop.write(request.clone());
+        let copied = Command::new("cp")
+            .args(["-R", "stock", "copy"])
+            .current_dir(shop.dir.path())
+            .status();
+        assert!(copied.unwrap().success());
+        let write = |request: Value| parsed(shop.send("copy", request));
+        write(json!({"op":"library.stock.recover", "former_writer_retired":true}));
+        write(json!({"op":"library.stock.reconcile", "all_receipts_supplied":true, "holders":{}}));
+        write(
+            json!({"op":"library.stock.observe", "lot":shop.lot, "usable":2,
+            "observed_at":ago(0)}),
+        );
+
+        let read = |store: &str, request: Value| {
+            parsed(etrad(
+                shop.dir.path(),
+                &["api", store],
+                &request.to_string(),
+            ))
+        };
+        let demand = read(
+            "project",
+            json!({"op":"library.stock.demand", "checkpoint":shop.checkpoint}),
+        )["demand"]
+            .clone();
+        let bill = || {
+            read(
+                "copy",
+                json!({"op":"library.stock.bill",
+                    "plans":[{"demand":demand, "jobs":["job-A"]}]}),
+            )
+        };
+        let single = || shop.bill_from("copy")["current"]["lines"]["stud"].clone();
+        let unchecked = bill();
+        assert_eq!(unchecked["incomplete"], true);
+        for line in [&unchecked["lines"]["stud"], &single()] {
+            assert_eq!(line["stock_issue"], "order_uncertain", "{line}");
+            assert!(line["buy"].is_null() && line["missing"].is_null());
+        }
+        write(request);
+        let checked = bill()["lines"]["stud"].clone();
+        assert_eq!(
+            [&checked["free"], &checked["missing"], &checked["buy"]],
+            [2, 2, 4]
+        );
+        assert!(single()["stock_issue"].is_null());
+    }
+}
+
+#[test]
+fn a_count_at_the_time_of_a_notice_leaves_the_purchase_open() {
+    let shop = Shop::new(0);
+    let order = shop.record("ACME 7 line 1", "job-B", 8);
+    let at = ago(500);
+    shop.write(noted("reported", &order, "parcel 1", 5, at));
+    shop.count(0, at - 1);
+    amounts(&shop.stud(), 0, 12, 8, 4);
+    shop.count(5, at);
+    let line = shop.stud();
+    assert_eq!(line["stock_issue"], "receipt_unresolved");
+    assert_eq!(line["pending"], 8);
+    assert!(line["buy"].is_null() && line["missing"].is_null());
+}
+
+#[test]
 fn a_store_from_before_order_records_keeps_working() {
     let shop = Shop::new(3);
     // Reads and stock writes leave the store as an earlier version made it.

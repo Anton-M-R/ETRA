@@ -4,7 +4,7 @@ use serde::Serialize;
 
 #[derive(Default, Deserialize, Serialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-pub(super) enum Usage {
+pub(crate) enum Usage {
     #[default]
     Fitted,
     Spare,
@@ -14,9 +14,9 @@ pub(super) enum Usage {
     Option,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
-pub(super) struct Item {
+pub(crate) struct Item {
     unit: String,
     location: String,
     variant: Option<String>,
@@ -24,7 +24,7 @@ pub(super) struct Item {
     offer: Option<Offer>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, Clone, PartialEq)]
 #[serde(deny_unknown_fields)]
 struct Offer {
     date: String,
@@ -79,6 +79,81 @@ fn increase(n: &mut u64, by: u64) -> Result<()> {
     Ok(())
 }
 
+/// The fitted demand of one checkpoint, for a bill in the stock store.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Demanded {
+    pub project: String,
+    checkpoint: String,
+    manifest: Value,
+    items: Table<Item>,
+    lines: Table<Vec<Place>>,
+    excluded: Vec<Excluded>,
+    incomplete: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Place {
+    path: Vec<String>,
+    quantity: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Excluded {
+    path: Vec<String>,
+    usage: Usage,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Selection {
+    pub demand: Demanded,
+    /// All fitted jobs if omitted.
+    jobs: Option<Ids>,
+}
+
+impl Selection {
+    fn selects(&self, job: &str) -> bool {
+        self.jobs.as_ref().is_none_or(|jobs| jobs.contains(job))
+    }
+
+    /// Whether an order serves a known job that this bill leaves out.
+    pub fn leaves_out(&self, item: &str, job: &str) -> bool {
+        let mut places = self.demand.lines.get(item).into_iter().flatten();
+        !self.selects(job) && places.any(|p| p.path.first().is_some_and(|root| root == job))
+    }
+
+    fn jobs(&self) -> Result<Ids> {
+        let mut known = Ids::new();
+        for place in self.demand.lines.values().flatten() {
+            ensure!(place.quantity > 0, "zero demand");
+            known.insert(place.path.first().context("empty path")?.clone());
+        }
+        let Some(jobs) = &self.jobs else {
+            return Ok(known);
+        };
+        ensure!(!jobs.is_empty(), "no jobs selected");
+        if let Some(job) = jobs.difference(&known).next() {
+            bail!(
+                "unknown_job: {job} has no fitted demand in project {}",
+                self.demand.project
+            );
+        }
+        Ok(jobs.clone())
+    }
+}
+
+/// Two projects can use the same job ID. Only a combined bill names the holder.
+fn job_key(holder: &Value, job: &str) -> String {
+    match holder.as_str() {
+        Some(holder) => format!("{holder}/{job}"),
+        None => job.to_owned(),
+    }
+}
+
+#[derive(Default)]
 struct Plan {
     demand: Table<Demand>,
     excluded: Vec<Value>,
@@ -202,7 +277,7 @@ pub(super) fn calculate(d: &Document, a: &mut Analysis) -> Result<Value> {
         }
     }
 
-    let mut bill = price(d, a, plan)?;
+    let mut bill = price(&d.items, a, plan)?;
     bill["lots"] = json!(lots);
     bill["reservations"] = json!(d.reservations);
     bill["stock_confirmed"] = json!(false);
@@ -232,12 +307,18 @@ fn apply_balance(line: &mut Demand, item: &Item, lot: &Value) -> Result<()> {
                 .and_then(|s| s.strip_prefix("etra:job:"));
             if let Some(job) = job.filter(|s| !s.trim().is_empty()) {
                 increase(
-                    line.reserved.entry(job.to_owned()).or_default(),
+                    line.reserved
+                        .entry(job_key(&hold["holder"], job))
+                        .or_default(),
                     hold["quantity"].as_u64().context("missing held quantity")?,
                 )?;
             } else {
                 line.stock_issue.get_or_insert("unassigned_hold");
             }
+        }
+        // The count is open to a missing receipt or refund, whichever job the order serves.
+        if lot["order_check_required"] != false {
+            line.stock_issue.get_or_insert("order_uncertain");
         }
     }
     Ok(())
@@ -253,10 +334,8 @@ fn apply_orders(line: &mut Demand, item: &Item, lot: Option<&Value>) -> Result<(
         }
         increase(&mut line.pending, pending)?;
         let job = order["job"].as_str().context("missing order job")?;
-        increase(
-            line.pending_jobs.entry(job.to_owned()).or_default(),
-            pending,
-        )?;
+        let job = job_key(&order["holder"], job);
+        increase(line.pending_jobs.entry(job.clone()).or_default(), pending)?;
         // A count at or after a delivery notice could already contain the pending units.
         let recounted = order["events"]
             .as_array()
@@ -267,7 +346,7 @@ fn apply_orders(line: &mut Demand, item: &Item, lot: Option<&Value>) -> Result<(
             line.stock_issue.get_or_insert("order_mismatch");
         } else if order["certain"] != true {
             line.stock_issue.get_or_insert("order_uncertain");
-        } else if !line.jobs.contains_key(job) {
+        } else if !line.jobs.contains_key(&job) {
             line.stock_issue.get_or_insert("order_unmatched");
         } else if recounted {
             line.stock_issue.get_or_insert("receipt_unresolved");
@@ -279,15 +358,130 @@ fn apply_orders(line: &mut Demand, item: &Item, lot: Option<&Value>) -> Result<(
 /// The lookup gives the balance of an item at a location, and this project's orders for it.
 pub(crate) fn bills(
     input: &Value,
-    mut lookup: impl FnMut(&str, &str) -> Result<(Option<Value>, Vec<Value>)>,
+    lookup: impl FnMut(&str, &str) -> Result<(Option<Value>, Vec<Value>)>,
 ) -> Result<Value> {
     let (mut a, mut report, d) = analyze(input)?;
-    let mut plan = collect(&d, &mut a)?;
+    let plan = collect(&d, &mut a)?;
+    let current = reconcile(&d.items, &mut a, plan, lookup)?;
+    Ok(json!({"snapshot":report["bill"].take(), "current":current}))
+}
+
+pub(crate) fn demand(project: &str, selection: &Value, input: &Value) -> Result<Value> {
+    let (mut a, _, d) = analyze(input)?;
+    let plan = collect(&d, &mut a)?;
+    let jobs: BTreeSet<_> = plan.demand.values().flat_map(|l| l.jobs.keys()).collect();
+    let lines: Table<_> = plan
+        .demand
+        .iter()
+        .map(|(id, l)| (id.clone(), &l.paths))
+        .collect();
+    let items: BTreeMap<_, _> = d
+        .items
+        .iter()
+        .filter(|(id, _)| lines.contains_key(*id))
+        .collect();
+    Ok(json!({"jobs":jobs, "demand":{
+        "project":project, "checkpoint":selection["checkpoint"], "manifest":selection["manifest"],
+        "items":items, "lines":lines, "excluded":plan.excluded, "incomplete":plan.incomplete}}))
+}
+
+/// Add the demand of several projects before any credit for stock or rounding to packs.
+pub(crate) fn combine(
+    selections: &[Selection],
+    lookup: impl FnMut(&str, &str) -> Result<(Option<Value>, Vec<Value>)>,
+) -> Result<Value> {
+    ensure!(!selections.is_empty(), "no plans");
+    let mut plan = Plan::default();
+    let mut plans = vec![];
+    let mut projects = BTreeSet::new();
+    let mut sources = Table::<Vec<(&str, Option<&Item>)>>::new();
+    for selection in selections {
+        let d = &selection.demand;
+        let project = json!(d.project);
+        ensure!(
+            projects.insert(&d.project),
+            "duplicate_project: {} needs one checkpoint",
+            d.project
+        );
+        plans.push(
+            json!({"project":project, "checkpoint":d.checkpoint, "manifest":d.manifest,
+            "jobs":selection.jobs()?}),
+        );
+        plan.incomplete |= d.incomplete;
+        for row in &d.excluded {
+            plan.excluded
+                .push(json!({"project":project, "path":row.path, "usage":row.usage}));
+        }
+        for (id, places) in &d.lines {
+            let mut places = places
+                .iter()
+                .filter(|p| selection.selects(&p.path[0]))
+                .peekable();
+            if places.peek().is_none() {
+                continue;
+            }
+            sources
+                .entry(id.clone())
+                .or_default()
+                .push((&d.project, d.items.get(id)));
+            let line = plan.demand.entry(id.clone()).or_default();
+            for place in places {
+                line.paths
+                    .push(json!({"project":project, "path":place.path, "quantity":place.quantity}));
+                let job = job_key(&project, &place.path[0]);
+                increase(line.jobs.entry(job).or_default(), place.quantity)?;
+            }
+        }
+    }
+
+    let mut items = Table::new();
+    let mut conflicts = Table::new();
+    for (id, sources) in sources {
+        let identity = |item: &Item| Item {
+            offer: None,
+            ..item.clone()
+        };
+        let first = sources[0].1.map(identity);
+        let same = sources.len() == 1
+            || first.is_some() && sources.iter().all(|s| s.1.map(identity) == first);
+        let mut offers = sources.iter().filter_map(|s| s.1?.offer.as_ref());
+        let offer = offers.next();
+        let priced = offers.all(|o| Some(o) == offer);
+        if !same || !priced {
+            let rows: Vec<_> = sources
+                .iter()
+                .map(|(project, item)| json!({"project":project, "item":item}))
+                .collect();
+            conflicts.insert(id.clone(), rows);
+        }
+        if !same {
+            plan.demand.get_mut(&id).expect("line").stock_issue = Some("item_conflict");
+            continue;
+        }
+        let Some(mut item) = first else { continue };
+        if priced {
+            item.offer = offer.cloned();
+        }
+        items.insert(id, item);
+    }
+    let mut bill = reconcile(&items, &mut Analysis::default(), plan, lookup)?;
+    bill["plans"] = json!(plans);
+    bill["conflicts"] = json!(conflicts);
+    Ok(bill)
+}
+
+/// Compare demand with the stock authority. One lookup serves the whole line.
+fn reconcile(
+    items: &Table<Item>,
+    a: &mut Analysis,
+    mut plan: Plan,
+    mut lookup: impl FnMut(&str, &str) -> Result<(Option<Value>, Vec<Value>)>,
+) -> Result<Value> {
     let mut lots = Table::new();
     let mut pending_receipts = vec![];
     for (id, line) in &mut plan.demand {
-        let Some(item) = d.items.get(id) else {
-            line.stock_issue = Some("missing_item");
+        let Some(item) = items.get(id) else {
+            line.stock_issue.get_or_insert("missing_item");
             continue;
         };
         let (lot, orders) = lookup(id, &item.location)?;
@@ -303,16 +497,16 @@ pub(crate) fn bills(
         let Some(lot) = lot else { continue };
         lots.insert(lot["lot"].as_str().context("missing lot")?.to_owned(), lot);
     }
-    let mut current = price(&d, &mut a, plan)?;
+    let mut current = price(items, a, plan)?;
     current["lots"] = json!(lots);
     current["planning_only"] = json!(true);
     // Records cannot show an order that nobody recorded.
     current["orders_checked"] = json!(false);
     current["pending_receipts"] = json!(pending_receipts);
-    Ok(json!({"snapshot":report["bill"].take(), "current":current}))
+    Ok(current)
 }
 
-fn price(d: &Document, a: &mut Analysis, plan: Plan) -> Result<Value> {
+fn price(items: &Table<Item>, a: &mut Analysis, plan: Plan) -> Result<Value> {
     let Plan {
         demand,
         excluded,
@@ -336,8 +530,13 @@ fn price(d: &Document, a: &mut Analysis, plan: Plan) -> Result<Value> {
         }
         let missing = (fitted - held).saturating_sub(line.free);
         let uncovered = (fitted - held - covered).saturating_sub(line.free);
-        let item = d.items.get(&id);
-        let mut row = json!({"item":item,"paths":line.paths,"fitted":fitted,"held_for_jobs":held});
+        let item = items.get(&id);
+        let mut row = json!({"item":item,"paths":line.paths});
+        // Different units or variants have no common total. The paths keep each quantity.
+        if line.stock_issue != Some("item_conflict") {
+            row["fitted"] = json!(fitted);
+            row["held_for_jobs"] = json!(held);
+        }
         if !line.orders.is_empty() {
             row["orders"] = json!(line.orders);
             row["pending"] = json!(line.pending);
@@ -348,6 +547,7 @@ fn price(d: &Document, a: &mut Analysis, plan: Plan) -> Result<Value> {
         } else {
             row["free"] = json!(line.free);
             row["missing"] = json!(missing);
+            row["uncovered"] = json!(uncovered);
             if !line.orders.is_empty() {
                 row["covered_by_orders"] = json!(covered);
             }

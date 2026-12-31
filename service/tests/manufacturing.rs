@@ -27,7 +27,8 @@ fn sensors(tree: &Path) -> Value {
     model["definitions"]["sensor"] = json!({"parts":{"ic":1}});
     model["definitions"]["wire"] = json!({"parts":{"lead":1}});
     for item in ["standard", "alternate", "ic", "lead"] {
-        model["items"][item] = json!({"unit":"each","location":"lab"});
+        model["items"][item] = json!({"unit":"each","location":"lab","offer":{
+            "date":"2026-12-01","pack":1,"price":"1.00","currency":"EUR","tax":"included"}});
     }
     for key in ["occurrences", "installations", "observations"] {
         model[key] = json!({});
@@ -92,6 +93,8 @@ fn bulk_confirmation_preserves_the_plan_and_localizes_the_heater_substitution() 
     let units = sensors(&tree);
     Project::create(&store).unwrap();
     let mut project = Project::open(&store).unwrap();
+    let list = json!({"op":"manufacturing.list"});
+    assert_eq!(project.api(&list).unwrap()["batches"], json!([]));
     let draft = project.capture("plan", "sensor", &tree, None).unwrap();
     let checkpoint = draft["checkpoint"].as_str().unwrap();
     let plan = json!({"op":"engineering","checkpoint":checkpoint});
@@ -137,20 +140,22 @@ fn bulk_confirmation_preserves_the_plan_and_localizes_the_heater_substitution() 
         assert_eq!(joint["positions"], json!(["board5.P1", "board5.P2"]));
         let trial = &unit["evidence"][format!("trial{i}")];
         assert_eq!(trial["checkpoint_applicability"], "applicable");
-        for j in 1..=2 {
-            let position = &unit["positions"][format!("board{i}.P{j}")];
-            assert_eq!(position["planned"], "standard");
-            assert_eq!(position["at"], "2026-12-01T10:15Z");
-            assert_eq!(position["source"], "assembly sheet 7");
-            if i == 5 {
-                assert_eq!(position["state"], "substituted");
-                assert_eq!(position["actual"], "alternate");
-                assert_eq!(position["lot"], "B");
-            } else {
-                assert_eq!(position["state"], "matched");
-                assert_eq!(position["actual"], "standard");
-                assert_eq!(position["lot"], "A");
-            }
+        for n in 1..=21 {
+            let planned = match n {
+                1 | 2 => "standard",
+                3..=14 => "ic",
+                _ => "lead",
+            };
+            let (state, actual, lot) = match (i, n) {
+                (5, 1 | 2) => ("substituted", "alternate", json!("B")),
+                (_, 1 | 2) => ("matched", planned, json!("A")),
+                _ => ("matched", planned, Value::Null),
+            };
+            assert_eq!(
+                unit["positions"][format!("board{i}.P{n}")],
+                json!({"planned":planned,"state":state,"actual":actual,"lot":lot,
+                    "at":"2026-12-01T10:15Z","source":"assembly sheet 7","request_id":"bench-1"})
+            );
         }
         if i == 5 {
             assert_eq!(
@@ -174,6 +179,35 @@ fn bulk_confirmation_preserves_the_plan_and_localizes_the_heater_substitution() 
     let trial = &repaired["units"]["SN5"]["evidence"]["trial5"];
     assert_eq!(trial["applicability"], "unresolved");
     assert_eq!(trial["after_trial"], json!(["board5.P1", "board5.P2"]));
+    for i in 1..=5 {
+        for n in 1..=21 {
+            let (serial, position) = (format!("SN{i}"), format!("board{i}.P{n}"));
+            let mut expected = build["units"][&serial]["positions"][&position].clone();
+            if i == 5 && n <= 2 {
+                expected = json!({"planned":"standard","state":"matched","actual":"standard",
+                    "lot":null,"at":"2026-12-01T13:00Z","source":"rework log","request_id":"rework"});
+            }
+            assert_eq!(repaired["units"][&serial]["positions"][&position], expected);
+        }
+    }
+
+    // A new price changes the bill. It leaves the trials and the reworked batch alone.
+    let mut model: Value =
+        serde_json::from_slice(&fs::read(tree.join("etra.json")).unwrap()).unwrap();
+    model["items"]["standard"]["offer"]["price"] = json!("9.00");
+    fs::write(tree.join("etra.json"), model.to_string()).unwrap();
+    let repriced = project.capture("price", "repriced", &tree, None).unwrap();
+    let after = project
+        .api(&json!({"op":"engineering","checkpoint":repriced["checkpoint"]}))
+        .unwrap();
+    assert_ne!(after["bill"]["subtotal"], before["bill"]["subtotal"]);
+    assert_eq!(after["assessments"], before["assessments"]);
+    assert_eq!(after["checks"], before["checks"]);
+    assert_eq!(project.api(&inspect).unwrap(), repaired);
+    assert_eq!(
+        project.api(&list).unwrap()["batches"],
+        json!([{"batch":"pilot","checkpoint":checkpoint,"version":2}])
+    );
     fs::write(tree.join("etra.json"), r#"{"schema":"etra.engineering/1"}"#).unwrap();
     project
         .capture("revised", "sensor", &tree, Some(checkpoint))
@@ -337,7 +371,8 @@ fn timed_card(dir: &Path, premise: &str) -> Project {
     model["definitions"]["card"] = json!({});
     model["definitions"]["heater"] = json!({"parts":{"standard":1}});
     for item in ["standard", "alternate"] {
-        model["items"][item] = json!({"unit":"each","location":"lab"});
+        model["items"][item] = json!({"unit":"each","location":"lab","offer":{
+            "date":"2026-12-01","pack":1,"price":"1.00","currency":"EUR","tax":"included"}});
     }
     model["occurrences"]["assembly"] = json!({"definition":"card"});
     model["occurrences"]["port"]["parent"] = json!("assembly");

@@ -2,6 +2,7 @@
 mod orders;
 
 use super::*;
+use crate::engineering::Selection;
 use anyhow::bail;
 pub use orders::{Cancel, Correct, Order, Receive};
 use serde::Serialize;
@@ -131,30 +132,101 @@ impl Project {
         let mut orders = library.project_orders(holder)?;
         let mut result = crate::engineering::bills(input, |item, location| {
             let orders = orders.remove(item).unwrap_or_default();
-            let Some(id) = library.lot_id(item, location)? else {
+            let Some((mut lot, id)) = library.bill_lot(&authority, item, location)? else {
                 return Ok((None, orders));
             };
-            let mut balance = library.lot(&id, Some(&authority))?;
-            balance["project_holds"] = Value::Array(library.values(
-                "SELECT json_object('action', action, 'status', status, 'purpose', purpose,
-                        'quantity', quantity) FROM library_hold JOIN library_action USING (action)
-                 WHERE lot=? AND holder=? AND status IN ('held', 'uncertain') ORDER BY action",
-                [&id, holder],
-            )?);
-            Ok((Some(balance), orders))
+            lot["project_holds"] = json!(library.open_holds(&id, holder)?);
+            Ok((Some(lot), orders))
         })?;
         // The lookup took the orders of every item in the bill.
-        let mut unmatched: Vec<Value> = orders.into_values().flatten().collect();
-        unmatched.retain(|o| o["pending"] != 0);
-        result["current"]["unmatched_orders"] = json!(unmatched);
-        result["current"]["authority"] = json!(self.id());
-        result["current"]["generation"] = json!(authority.generation);
-        result["current"]["as_of"] = json!(library.now);
+        library.finish_bill(&mut result["current"], orders, &authority);
         Ok(result)
     }
 }
 
 impl Library<'_> {
+    fn bill_lot(
+        &self,
+        authority: &Authority,
+        item: &str,
+        location: &str,
+    ) -> Result<Option<(Value, String)>> {
+        let Some(id) = self.lot_id(item, location)? else {
+            return Ok(None);
+        };
+        Ok(Some((self.lot(&id, Some(authority))?, id)))
+    }
+
+    fn open_holds(&self, lot: &str, holder: &str) -> Result<Vec<Value>> {
+        self.values(
+            "SELECT json_object('action', action, 'status', status, 'purpose', purpose,
+                    'quantity', quantity) FROM library_hold JOIN library_action USING (action)
+             WHERE lot=? AND holder=? AND status IN ('held', 'uncertain') ORDER BY action",
+            [lot, holder],
+        )
+    }
+
+    /// The lines already show the orders of their own items.
+    fn finish_bill(
+        &self,
+        bill: &mut Value,
+        orders: BTreeMap<String, Vec<Value>>,
+        authority: &Authority,
+    ) {
+        let mut unmatched: Vec<Value> = orders.into_values().flatten().collect();
+        unmatched.retain(|o| o["pending"] != 0);
+        bill["unmatched_orders"] = json!(unmatched);
+        bill["authority"] = json!(self.id());
+        bill["generation"] = json!(authority.generation);
+        bill["as_of"] = json!(self.now);
+    }
+
+    /// The demand of one checkpoint here, for a combined bill in the stock store.
+    pub fn stock_demand(&self, checkpoint: &str) -> Result<Value> {
+        let selection = self.project.show(checkpoint)?;
+        let input = self.project.engineering_input(&selection)?;
+        crate::engineering::demand(self.id(), &selection, &input.context("missing etra.json")?)
+    }
+
+    /// Combine jobs of several projects against this authority. This reserves nothing.
+    pub fn stock_bill(&self, plans: &[Selection]) -> Result<Value> {
+        let authority = self.reconciled()?;
+        let named = |mut row: Value, holder: &str| {
+            row["holder"] = json!(holder);
+            row
+        };
+        let mut orders = BTreeMap::<String, Vec<Value>>::new();
+        for plan in plans {
+            let holder = &plan.demand.project;
+            uuid(holder)?;
+            for (item, mut rows) in self.project_orders(holder)? {
+                rows.retain(|o| {
+                    !o["job"]
+                        .as_str()
+                        .is_some_and(|job| plan.leaves_out(&item, job))
+                });
+                let rows = rows.into_iter().map(|o| named(o, holder));
+                orders.entry(item).or_default().extend(rows);
+            }
+        }
+        let mut bill = crate::engineering::combine(plans, |item, location| {
+            let orders = orders.remove(item).unwrap_or_default();
+            let Some((mut lot, id)) = self.bill_lot(&authority, item, location)? else {
+                return Ok((None, orders));
+            };
+            let mut holds = vec![];
+            for plan in plans {
+                let holder = &plan.demand.project;
+                let open = self.open_holds(&id, holder)?;
+                holds.extend(open.into_iter().map(|h| named(h, holder)));
+            }
+            lot["project_holds"] = json!(holds);
+            Ok((Some(lot), orders))
+        })?;
+        self.finish_bill(&mut bill, orders, &authority);
+        Ok(bill)
+    }
+
     fn authority(&self) -> Result<Option<Authority>> {
         let here = self.location()?;
         Ok(self
@@ -350,7 +422,8 @@ impl Library<'_> {
             json!({"lot":lot, "item":line.item, "location":line.location, "unit":line.unit,
             "usable":b.usable, "observed_at":b.observed_at, "committed":b.committed,
             "available":available, "shortage":(b.committed - usable).max(0),
-            "count_required":!counted}),
+            "count_required":!counted,
+            "order_check_required":!self.unchecked_orders(&line)?.is_empty()}),
         )
     }
 
@@ -379,6 +452,13 @@ impl Library<'_> {
                 lot["count_required"] == false,
                 "count_required: {}",
                 line.lot
+            );
+            // A receipt or refund after the backup could still change this lot.
+            let unchecked = self.unchecked_orders(&self.line(&line.lot)?)?;
+            ensure!(
+                unchecked.is_empty(),
+                "order_uncertain: confirm or close {} first",
+                unchecked.join(", ")
             );
             let available = lot["available"].as_i64().context("available")?;
             ensure!(

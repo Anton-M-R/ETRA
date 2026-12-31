@@ -471,6 +471,13 @@ impl Library<'_> {
         Ok(items)
     }
 
+    /// Pending orders of any project for this lot that nobody confirmed since a recovery.
+    pub(super) fn unchecked_orders(&self, line: &Line) -> Result<Vec<String>> {
+        let mut orders = self.orders("item=? AND location=?", [&line.item, &line.location])?;
+        orders.retain(|o| o.pending > 0 && !o.certain);
+        Ok(orders.into_iter().map(|o| o.order).collect())
+    }
+
     pub(super) fn received_at(&self, line: &Line, at: i64) -> Result<bool> {
         if !self.has_orders()? {
             return Ok(false);

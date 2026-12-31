@@ -144,6 +144,8 @@ that you choose. It has the same operations and no access of its own.
 | `library.stock.observe` | `usable`, `observed_at`, and `lot` or `item`, `location`, `unit` | The lot balance. |
 | `library.stock.reserve` | `holder` (project), `purpose`, `lines` of `lot` and `quantity` | `receipt` |
 | `library.stock.settle` | `action`, `expected`, `outcome`, `consumed_at?`, `used?` | `receipt` |
+| `library.stock.demand` | `checkpoint` | `jobs`, `demand`. Send this to each project store. See [Combined bill](#combined-bill). |
+| `library.stock.bill` | `plans` of `demand` and `jobs?` | One bill for the selected jobs of several projects. |
 | `library.stock.status` | | `authority`, `certain`, `generation`, `lots`, `actions`, `received`, `orders` |
 | `library.stock.retain` | `receipt` | Keeps a historic receipt in the holder's project. |
 | `library.stock.recover` | `former_writer_retired` | `generation`, `uncertain` (count) |
@@ -176,7 +178,13 @@ includes a copy from before `library.stock.open`. Take it over in this order.
    for a project without receipts. The service refuses a list that lacks a known holder.
    It adds each missing action. Open actions return as uncertain, closed ones as history.
 4. Count each lot again. A count from before the recovery is refused.
-5. Settle each uncertain hold.
+5. Check each restored order that is still pending. Record its missing receipts and refunds,
+   then [confirm it](#orders-and-receipts).
+6. Settle each uncertain hold.
+
+A pending order that nobody confirmed since the recovery blocks new reservations of its item
+at its location with `order_uncertain`. This includes orders of other projects. The lot then
+shows `order_check_required: true`. Other lots stay usable after their own count.
 
 Until step 3, every reservation fails with `reconciliation_required` and
 `library.receipt` reports an absent request as `conclusive: false`. Afterwards, `conclusive`
@@ -305,13 +313,16 @@ fields. Without `orders` on a line, its orders are unknown.
 | `pending` | Units of these orders that are neither confirmed nor cancelled. |
 | `covered_by_orders` | Pending units that cover demand of their own job. |
 
-`missing` is still the physical shortage. `buy` and the cost leave out the covered units.
+`missing` is still the physical shortage. `uncovered` is the shortage without the covered
+units, before rounding to packs. Every line with resolved stock has both fields. `buy` and the cost leave out the covered units.
 A surplus covers nothing else. `current.pending_receipts` lists the
 items whose receipt you must check. `current.unmatched_orders` lists this project's pending
 orders for items that the bill does not need. Look there for a wrong item ID. These states give a `stock_issue` and no `buy`:
 
 - `order_mismatch`: a pending order names another location or unit.
-- `order_uncertain`: a pending order predates a stock recovery.
+- `order_uncertain`: a pending order predates a stock recovery. This includes an order of
+  another project, or of a job outside the bill, for the same item and location. The lot
+  shows `order_check_required: true`.
 - `order_unmatched`: a pending order names a job that has no fitted demand for the item in
   this checkpoint. If the job is wrong, use `library.stock.correct`. If the order serves
   another plan or a spare, the line stays blocked until the order is received or cancelled.
@@ -322,8 +333,49 @@ orders for items that the bill does not need. Look there for a wrong item ID. Th
 order that nobody recorded. Even a counted zero can coexist with a paid order. Check
 orders and receipts before deciding to buy.
 
+## Combined bill
+
+Use one bill to buy for several projects. Separate bills would each count the same free
+stock and round to packs on their own. The projects exchange their demand by value.
+In this example, `A.checkpoint` and `B.checkpoint` hold the checkpoint IDs.
+
+```sh
+for p in A B; do
+  jq -n --arg c "$(cat "$p.checkpoint")" '{op:"library.stock.demand", checkpoint:$c}' |
+    etrad api "$p" > "$p.json"
+done
+jq -n --slurpfile a A.json --slurpfile b B.json '{op:"library.stock.bill", plans:[
+  {demand:$a[0].demand, jobs:["job-A"]}, {demand:$b[0].demand}]}' | etrad api STOCK_STORE
+```
+
+Pass each `demand` unchanged. The stock store cannot verify it against the project.
+Omit `jobs` to use every fitted job. A project can appear once, with one checkpoint. An
+unknown job, or one with only spares, tools or alternatives, returns `unknown_job`.
+
+The result has the fields of `current` in the [current bill](#current-bill), and `plans` with
+the project, checkpoint, manifest and jobs. Each path, hold, order and excluded row names its
+project. The service adds the demand first, then credits the free stock once, then rounds to
+packs. A hold or an order covers only its own job in its own project. An order for a known job
+that you left out is neither credited nor listed. It still withholds the purchase if it needs
+a check after a stock recovery. Any other pending order in these projects
+follows the rules above.
+
+`conflicts` lists the items that the plans describe differently, with each version.
+
+- If the unit, location, variant or substitution class differs, or a project does not
+  define the item, the line has the
+  `stock_issue` `item_conflict`. It omits `fitted`, `held_for_jobs` and the quantities to buy,
+  because the units have no common total. `paths` keeps the quantity of each project.
+- If only the offer differs, `uncovered` stays available and the item is in `unpriced`. An
+  offer from one project also serves a project without an offer.
+
+The combined bill changes no record and reserves nothing. Use the saved bill of each project
+from the `engineering` operation for comparison.
+
 ## Limits
 
+- A combined bill does not show orders or uncertain holds of projects that you left out.
+  Their holds still reduce the free stock.
 - The digest finds damage. It does not prove who made a package. Anyone with the owner
   channel can issue one.
 - Discovery and correction delivery run only when a client calls them for each store.

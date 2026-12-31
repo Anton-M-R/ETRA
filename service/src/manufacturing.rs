@@ -63,8 +63,12 @@ enum Lot {
 
 impl Project {
     pub(crate) fn manufacturing_api(&mut self, request: &Value) -> Result<Value> {
-        let batch = text(request, "batch")?;
         let op = text(request, "op")?;
+        if op == "manufacturing.list" {
+            fields(request, &[])?;
+            return self.list_batches();
+        }
+        let batch = text(request, "batch")?;
         if op == "manufacturing.inspect" {
             fields(request, &["batch", "version"])?;
             let version = request
@@ -129,6 +133,22 @@ impl Project {
         )?;
         tx.commit()?;
         Ok(receipt(version))
+    }
+
+    fn list_batches(&self) -> Result<Value> {
+        let mut batches: Vec<Value> = Vec::new();
+        if self.db.table_exists(None, "manufacturing_event")? {
+            let mut stmt = self.db.prepare(
+                "SELECT batch, checkpoint, (SELECT max(version) FROM manufacturing_event
+                    WHERE batch=e.batch) FROM manufacturing_event e WHERE version=0 ORDER BY rowid",
+            )?;
+            let rows = stmt.query_map([], |row| {
+                Ok(json!({"batch":row.get::<_, String>(0)?,
+                    "checkpoint":row.get::<_, String>(1)?, "version":row.get::<_, i64>(2)?}))
+            })?;
+            batches = rows.collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(json!({"batches":batches}))
     }
 
     fn start_build(&self, request: &Value) -> Result<Batch> {
