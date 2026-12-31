@@ -6,6 +6,7 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -142,7 +143,9 @@ class UpdateTest(unittest.TestCase):
 
     def install(self):
         self.update("prepare", expect="READY")
+        began = time.monotonic()
         self.update("switch", expect="now runs")
+        return time.monotonic() - began
 
     def test_a_clean_release_is_checked_installed_and_can_be_undone(self):
         self.install()
@@ -197,10 +200,12 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.running(), old)
 
     def test_a_version_that_does_not_start_is_undone(self):
-        self.install()
+        limit = 2 + 2 * self.install()  # The previous version must start in time on a slow Mac too.
         self.release("v1.1.0", shared="broken")
         self.update("prepare", expect="READY")
-        self.update("switch", expect="did not start", code=1, ETRA_START_TIMEOUT="3")
+        self.update(
+            "switch", expect="previous version runs again", code=1, ETRA_START_TIMEOUT=str(limit)
+        )
         self.assertEqual(self.opened_by(), ["base", "base"])
         self.running()
         processes = subprocess.check_output(["ps", "-axo", "command"], text=True)

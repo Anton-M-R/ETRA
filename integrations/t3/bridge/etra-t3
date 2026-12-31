@@ -72,7 +72,9 @@ def summarize(label, items, proposal):
         item if len(item) <= 110 else f"{item[:60]}...{item[-45:]}" for item in items[:3]
     )
     more = f"; and {len(items) - 3} more" if len(items) > 3 else ""
-    note(f"{label}: {shown}{more}. Full list: native.status for proposal {proposal}")
+    # T3 shows a line again only when it changes, so it must identify the whole list.
+    digest = hashlib.sha256("\n".join(items).encode(errors="surrogateescape")).hexdigest()[:8]
+    note(f"{label}: {shown}{more}. Full list {digest}: native.status for proposal {proposal}")
 
 
 # Registry

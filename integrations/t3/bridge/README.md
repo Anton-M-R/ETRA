@@ -83,7 +83,8 @@ A successful call can also write a short summary to stderr. A line that starts
 with `etra-t3: not saved:` has the number of paths that ETRA cannot restore and up
 to three examples. Show it to the user. A line that starts with `etra-t3: check:`
 does the same for gaps in the saved files. Long names are shortened. Each line
-names the proposal. The owner can get the complete `excluded` and `gaps` lists
+names the proposal and has a short digest of its complete list, so a repeated
+line has nothing new. t3etra shows it once per conversation. The owner can get the complete `excluded` and `gaps` lists
 from the service.
 
 ```sh

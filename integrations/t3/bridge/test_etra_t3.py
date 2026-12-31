@@ -573,6 +573,18 @@ class BridgeTest(unittest.TestCase):
         view = self.etrad(op="native.status", proposal=proposal)
         self.assertEqual(len(view["excluded"]), 201)
 
+    def test_a_summary_changes_with_every_path_it_covers(self):
+        cwd, _ = self.ok("prepare")
+        names = [f"password-{n}" for n in range(5)]
+        for name in names:
+            (cwd / name).touch()
+        lines = [self.request("capture").stderr for _ in range(2)]
+        (cwd / names[-1]).rename(cwd / "password-9")
+        lines.append(self.request("capture").stderr)
+        self.assertIn(b"not saved: 5 paths", lines[2])
+        self.assertEqual(lines[0], lines[1])
+        self.assertNotEqual(lines[0], lines[2])
+
     def test_failure_with_many_gaps_shows_its_cause(self):
         cwd, _ = self.ok("prepare")
         for n in range(200):
