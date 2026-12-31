@@ -55,3 +55,10 @@ open "$out/ETRA.app"
 The build requires an absolute service path. It refuses to overwrite an existing app. It preserves a valid signed service byte for byte. For an unsigned service it signs the copy inside the app. It signs the bundle locally with an ad hoc signature. The build does not notarize the app.
 
 Run `cargo test --locked --manifest-path service/Cargo.toml --test mac` on macOS. The [repository test](../service/tests/mac.rs) builds a bundle in a temporary directory. The [Swift owner flow](Tests/OwnerFlow.swift) uses that copy of the service to test file selection, handoff, recovery, evidence and owner decisions. It does not automate Finder panels or desktop focus changes.
+
+### Check sidebar navigation
+
+1. Create the sensor hub sample. Choose **Higher draw** as intent, keep the observation open and undo the choice.
+2. Click **Evidence**, **Engineering**, **Agents** and **History** in the sidebar. Each row must highlight and show its matching page.
+3. Click **Working copies**. Press Down four times. Check that the highlight and page move through all four Review rows in order.
+4. Return to **Decision** and click **View Evidence**. Check that **Evidence** highlights and shows the open observation.

@@ -45,8 +45,9 @@ struct Root: View {
                         }
                         Section("Review") {
                             ForEach([Page.evidence, .engineering, .agents, .history]) { page in
-                                Label(page.rawValue, systemImage: page.symbol).tag(page)
+                                Label(page.rawValue, systemImage: page.symbol)
                                     .badge(page == .evidence ? context.status.concerns.count : 0)
+                                    .tag(page)
                             }
                         }
                     }
