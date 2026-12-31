@@ -2,11 +2,12 @@
 
 ETRA keeps engineering files, design choices and evidence on your computer. You can compare two proposals, see which checks a change affects and recover the files behind a decision.
 
-**0.3.0 is a prerelease for testing on disposable copies.** Keep the original project and an independent backup. [Check the evidence and gaps for each milestone](docs/specification/roadmap.md#milestones) before you rely on a feature.
+**0.3.1 is a prerelease for testing on disposable copies.** Keep the original project and an independent backup. [Check the evidence and gaps for each milestone](docs/specification/roadmap.md#milestones) before you rely on a feature.
 
 | What you want to do | Where to start |
 | --- | --- |
 | Review two designs and undo a decision without an agent | [ETRA for Mac](#start-on-a-mac) and its local service `etrad` |
+| Use your usual T3 providers with ETRA | [Build ETRA Workbench on Apple silicon](integrations/t3/fork/README.md) |
 | Try a migration, give a T3 conversation a separate copy and return to the original workflow | [Disposable project walkthrough](docs/testing.md#disposable-project) |
 | Check a bill, inspect an order or find a substitution on one unit | [Workshop and builds](#workshop-and-builds) |
 | Trace requirements and test results in a Git repository | [`etra` and the reader example](#use-etra-in-a-git-repository) |
@@ -15,9 +16,9 @@ ETRA keeps engineering files, design choices and evidence on your computer. You 
 
 ## Install
 
-For 0.3.0, [build from this source](#build-from-source) or use a matching, [verified archive](docs/install.md#download-and-verify) if available. Keep the scripts with their matching service. Check that `etra --version` and `etrad --version` both report `0.3.0`. The command line tools run on macOS and Linux. The Mac app targets macOS 14 or later. It has an ad hoc signature and no Apple notarization.
+For 0.3.1, [build from this source](#build-from-source) or use a matching, [verified archive](docs/install.md#download-and-verify) if available. Keep the scripts with their matching service. Check that `etra --version` and `etrad --version` both report `0.3.1`. The command line tools run on macOS and Linux. The Mac app targets macOS 14 or later. It has an ad hoc signature and no Apple notarization.
 
-The published [v0.2.0 prerelease](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0) includes the Mac app and both command line tools. It lacks managed T3, staged migration, automatic project briefs, combined workshop bills, order tracking and serial build records. The [earlier local trial](docs/specification/acceptance.md#earlier-trial) is separate from both versions.
+The [0.3.0 trial](docs/specification/verification.md#prerelease) used a patched T3 web client and a local model. The [v0.2.0 prerelease](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0) includes the Mac app and both command line tools. It lacks managed T3, staged migration, automatic project briefs, combined workshop bills, order tracking and serial build records.
 
 ## Start on a Mac
 
@@ -29,7 +30,7 @@ Open `ETRA.app`. You need no account, network connection, database setup or agen
 
 For a simple trial, choose **Copy an existing project**. Select files from a disposable source. Keep the history folder and working copy separate. Edit only the working copy in your own tools. Finish saving, then choose **Save and Refresh** under **Working copies**. ETRA leaves the source in place. For a test restore and an explicit choice of authority, use the [migration workflow](migration/README.md) instead.
 
-In 0.3.0, open **Engineering** and choose a save. Search **Summary** for a part or issue. Follow **Records** and **Dependencies** to the source. Set **Compare from** to an earlier save, then check **Impact** and **Gaps**. Imported `.engtrace/` approvals stay historical. Calculations need a [model in `etra.json`](service/docs/engineering.md) at the root of the saved files.
+Open **Engineering** and choose a save. Search **Summary** for a part or issue. Follow **Records** and **Dependencies** to the source. Set **Compare from** to an earlier save, then check **Impact** and **Gaps**. Imported `.engtrace/` approvals stay historical. Calculations need a [model in `etra.json`](service/docs/engineering.md) at the root of the saved files.
 
 You make each decision. Choosing an intent sets a direction for further work. A local release records that the retained files passed a file check. It sends nothing and gives no approval to manufacture or operate a design.
 
@@ -37,13 +38,13 @@ Follow the [Mac test plan](docs/testing.md#mac-trial). For scripts and Linux, us
 
 ## Managed T3
 
-The [managed setup](integrations/t3/setup/README.md) builds a separate, patched T3 Code server and web client on macOS. Bind an exact checkpoint, then launch with a local GGUF model or a trusted local Responses endpoint. Use the **ETRA** project in that installation. Your usual T3 installation and its conversations stay separate.
+To use your usual providers, build [ETRA Workbench](integrations/t3/fork/README.md) locally on a Mac with Apple silicon. Only the `etra` branch of `Anton-M-R/t3code` has this integration. Workbench has its own T3 profile. There is no public Workbench binary or official update feed. [Check for upstream changes and rebuild](docs/install.md#update-workbench) separately.
 
-Ask a question in a normal Codex turn. The bridge prepares a working copy and supplies a short brief from saved files and decisions. Check the save receipt and exclusions after the turn. A new independent conversation starts at the bound checkpoint. A local T3 child gets a copy of the parent's latest files on disk. Processes within one turn share its copy. A save leaves your intent unchanged.
+Use `etra-fork` to name a project, bind a saved checkpoint and launch Workbench. Keep the placeholder folder empty. Select a provider and model in T3. The provider uses its usual sign-in on the host. You may need to sign in again. Use only trusted agents. They can send project data to the provider and act with their host permissions.
 
-Use the conversation terminal for direct edits. It can write even during a read-only provider turn. The [managed server](integrations/t3/README.md#write-limits) disables the file editor, Git worktrees and file rewind. Run [native calculations](qualification/native/README.md) only within the assigned worker. Populated-board KiCad DRC is [unsupported in this sandbox](integrations/t3/isolation/README.md#check-the-boundary).
+For an [offline trial](integrations/t3/setup/README.md), use the separate macOS web client with Codex and a local GGUF model or trusted local Responses endpoint. Only this trial runs the provider under the ETRA macOS sandbox. Both routes restrict the [conversation terminal](integrations/t3/README.md#write-limits).
 
-Use the [walkthrough](docs/testing.md#managed-t3) to compare the saved edit in the Mac app. If a save fails, keep the folder, stop surviving writers, correct the cause and resume the same conversation. [Recovery](integrations/t3/bridge/README.md#recovery) can restore only retained bytes. Closing a terminal alone does not save its edits.
+In both routes, each independent conversation gets a working copy from the bound checkpoint. The bridge supplies a brief from saved files and decisions. A save leaves your intent unchanged. [Check the receipt and exclusions](docs/testing.md#managed-t3) after each turn. Closing a terminal alone does not save edits. [Recovery](integrations/t3/bridge/README.md#recovery) cannot restore an edit overwritten between saves.
 
 ## Workshop and builds
 
@@ -164,7 +165,7 @@ For the firmware example, run `python3 examples/create.py firmware DESTINATION` 
 
 ## Build from source
 
-Start at the root of the reviewed 0.3.0 source. Use Rust 1.88 or later and a C compiler on Linux or macOS. Use Git for the Git CLI. These commands keep the build in the source tree and set paths for this shell.
+Start at the root of the reviewed 0.3.1 source. Use Rust 1.88 or later and a C compiler on Linux or macOS. Use Git for the Git CLI. These commands keep the build in the source tree and set paths for this shell.
 
 ```sh
 export ETRA_ROOT="$(pwd -P)" &&
@@ -190,7 +191,7 @@ You can also [install a specific source revision](docs/install.md#install-from-s
 
 These limits apply to ETRA for Mac and `etrad`.
 
-- **Owner access is advisory.** Anyone with an unrestricted shell that can open the store and run `etrad` can act as the owner. Managed T3 uses a [macOS sandbox](docs/specification/architecture.md#trust-on-a-personal-computer) for its Codex process and terminal. The server, bridge, model endpoint, host tools and external editors remain trusted. A local endpoint can see project context. Check where it sends and stores data.
+- **Owner access is advisory.** Anyone with an unrestricted shell that can open the store and run `etrad` can act as the owner. A working copy does not confine a Workbench agent. The server, bridge, host tools and external editors remain trusted. Check where your provider sends and stores project data.
 - **Stored files are not encrypted.** The project folder and its backups contain complete copies of the files you selected, including any secrets in them. Saved versions stay after you delete a file from the working copy. ETRA has no command to remove one version.
 - **One operation at a time per store.** Use separate local working copies for concurrent writers. Keep stores off network drives and cloud sync services.
 - **File checks prove file integrity only.** Engineering results depend on the inputs you declare. No result gives credit for a physical test.

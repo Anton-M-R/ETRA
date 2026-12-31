@@ -1,12 +1,12 @@
 # Install or update ETRA
 
-For the 0.3.0 prerelease, start with the [source build](../README.md#build-from-source) or a [verified archive](#download-and-verify) for the exact revision under test. Use a disposable project. Keep the release directory intact if you want to use T3 or migration.
+For the 0.3.1 prerelease, start with the [source build](../README.md#build-from-source) or a [verified archive](#download-and-verify) for the exact revision under test. Use a disposable project. Keep the release directory intact if you want to use T3 or migration.
 
 - `etra` is the compatibility CLI for `.engtrace/` Git registers and offline HTML reports. Put Git on `PATH` for history checks, releases and verification.
 - `etrad` is the local service for draft history, owner decisions, engineering checks and agent coordination.
 - `ETRA.app` (macOS archives only) bundles `etrad` for local owner review on macOS 14.0 or later.
 - The Rust executables and offline HTML report need no Python. Use Python 3.11 or later for [migration](../migration/README.md), the agent host, examples and qualification. The [first project](first-project.md) uses a C compiler and a POSIX shell. The optional [Linux VM worker](../worker/README.md) needs Apple silicon, macOS and Lima 2.x.
-- [Managed T3](#managed-t3-on-macos) needs its own installation. The server, Codex CLI, model server and model weights are separate dependencies.
+- [Managed T3](#managed-t3-on-macos) needs a separate build. Choose Workbench for your usual providers or the web client for the offline trial.
 
 ## Versions
 
@@ -14,7 +14,8 @@ For the 0.3.0 prerelease, start with the [source build](../README.md#build-from-
 | --- | --- |
 | 0.1.0 | Earlier CLI-only prerelease (`etra` only). |
 | 0.2.0 | Published prerelease with the Git CLI, local service, agent and VM tools, rehearsal and Mac app. |
-| 0.3.0 | Prerelease covered by this source. Adds assisted migration, managed T3, project briefs, native jobs and workshop and build review. See the [milestone evidence](specification/roadmap.md#milestones). |
+| 0.3.0 | Added assisted migration, the local T3 trial, project briefs, native jobs and workshop and build review. See the [recorded runs](specification/verification.md#prerelease). |
+| 0.3.1 | Adds the helper for a local Workbench build with normal T3 providers. See the [milestones and open checks](specification/roadmap.md#milestones). |
 | 1.0.0 | Reserved until the project owner has validated ETRA. |
 
 Open a prerelease by its exact tag, such as [v0.2.0](https://github.com/Anton-M-R/ETRA/releases/tag/v0.2.0). Use the tagged link in scripts too, because GitHub's `releases/latest` link skips prereleases and versions before 1.0.0 are never marked `latest`. The [release list](https://github.com/Anton-M-R/ETRA/releases) marks each prerelease.
@@ -34,10 +35,10 @@ The app requirement is its build target. We have not run ETRA on macOS versions 
 
 ## Download and verify
 
-Choose a prerelease that lists the matching archive and `SHA256SUMS`. Use `0.3.0` for the [disposable project walkthrough](testing.md#disposable-project) only if both files are listed for that version. Otherwise [build this source](../README.md#build-from-source). For the earlier published binaries, set `version=0.2.0`. These commands use `curl`, `tar` and either `sha256sum` or `shasum`. Stop on any failure.
+Choose a prerelease that lists the matching archive and `SHA256SUMS`. Use `0.3.1` for the [disposable project walkthrough](testing.md#disposable-project) only if both files are listed for that version. Otherwise [build this source](../README.md#build-from-source). For an earlier release, set `version` to its number. These commands use `curl`, `tar` and either `sha256sum` or `shasum`. Stop on any failure.
 
 ```sh
-version=0.3.0
+version=0.3.1
 name="etra-$version-$(uname -s)-$(uname -m)"
 url="https://github.com/Anton-M-R/ETRA/releases/download/v$version"
 work=$(mktemp -d)
@@ -57,7 +58,7 @@ work=$(mktemp -d)
 )
 ```
 
-Check the version lines from both executables. Compare the build commit from `etra --version` with the second line of `BUILD.txt` and the commit of the tag. The digest checks file integrity against the release. It cannot authenticate the publisher if the release itself changes. The archive includes the matching source, examples, tests, [license](../LICENSE) and third-party notices. For 0.3.0, check that `migration/`, `integrations/t3/` and `qualification/native/` are present.
+Check the version lines from both executables. Compare the build commit from `etra --version` with the second line of `BUILD.txt` and the commit of the tag. The digest checks file integrity against the release. It cannot authenticate the publisher if the release itself changes. The archive includes the matching source, examples, tests, [license](../LICENSE) and third-party notices. For 0.3.1, check that `migration/`, `integrations/t3/fork/etra-fork` and `qualification/native/` are present.
 
 With Python 3.11 or later, run the portable owner rehearsal from the unpacked archive. Expect five synthetic cases and `OK`.
 
@@ -119,13 +120,26 @@ The build supplies the commit label for `etra --version`. It cannot authenticate
 
 ## Managed T3 on macOS
 
-Use the [setup guide](../integrations/t3/setup/README.md) for the pinned T3 version and prerequisites. Use Python 3.11 or later, Git, Node, pnpm, the standalone Codex CLI and macOS with `sandbox-exec`. For `--model`, also supply `llama-server` and a compatible local GGUF. For `--responses-port`, start your trusted local Responses service first and give its model alias with `--model-name`. The model endpoint receives project data.
+For normal providers, [build ETRA Workbench](../integrations/t3/fork/README.md) on Apple silicon from the `etra` branch of `Anton-M-R/t3code`. Its base is T3 Code v0.1.18. ETRA includes the [helper](../integrations/t3/fork/etra-fork). There is no public Workbench binary. Keep its profile separate from stock T3. Use your provider's normal sign-in on the host. Do not copy credentials or conversation databases. You do not need a local model.
 
-Run the [disposable project walkthrough](testing.md#disposable-project) from the 0.3.0 root to create a checkpoint, install a private T3 home, bind that checkpoint, start the web client and check a saved edit. Keep the binding, pairing URL and migration session private. An existing T3 desktop installation does not load this integration automatically.
+For an offline trial, [install the patched web client](../integrations/t3/setup/README.md) in a different home. It uses Codex and a local model. Installation downloads dependencies. Keep the pairing URL private.
+
+Use the [disposable project walkthrough](testing.md#disposable-project) to bind a checkpoint and verify a saved edit. Keep bindings and migration sessions private. Stock T3 does not load either integration.
+
+### Update Workbench
+
+Workbench has no official T3 updater. Keep the stock app separate. In ETRA on GitHub, open **Actions**, select **T3 compatibility** and choose **Run workflow**. To enable the Monday check at 06:17 UTC, set the ETRA repository variable `T3_COMPATIBILITY_WEEKLY=true`.
+
+The workflow in `.github/workflows/t3-compatibility.yml` tries to merge the latest stable upstream release into a temporary copy of `etra`. It runs integration tests and builds the desktop, server and web bundles on Linux with read-only repository access. A scheduled run skips the T3 tests and build if the fork already contains the release. The workflow never pushes, publishes or installs an update.
+
+1. Stop Workbench and [back up](#update-and-recover) the profile, working copies and stores. Keep the current build. Save local source changes on a branch and record the ETRA and fork commits.
+2. Create a test branch from `etra` that includes your changes. Merge the reviewed upstream tag from the workflow log into that branch. Resolve conflicts and inspect the diff. Leave `main` unchanged.
+3. [Build the candidate](../integrations/t3/fork/README.md) separately. Use a fresh profile and [test a save, restart and restore](testing.md#managed-t3) on disposable files. Check that the selected provider uses the assigned copy. Only then merge the tested branch into `etra` and switch builds.
+4. To go back, stop the new build and preserve each new edit and receipt. Return to the previous build and its untouched profile and stores. If you need to restore a service backup, bind the restored store in a fresh profile.
 
 ## Update and recover
 
-Stop writers. Check their last receipts. Use [service backup and verification](../service/docs/recovery.md) for each project and the stock store. Back up the migration session and the stopped managed T3 home separately, including the registry, settings and writer folders. Retain the matching binaries. A service backup alone cannot restore those external files.
+Stop writers. Check their last receipts. Use [service backup and verification](../service/docs/recovery.md) for each project and the stock store. Back up the migration session and the stopped T3 home separately, including the profile, registry, settings and writer folders. Retain the matching binaries. A service backup alone cannot restore those external files.
 
 Restore into a new folder for the upgrade trial. Compare an old checkpoint byte for byte and check decisions, open observations, unit history and pending orders where present. A service restore disconnects writers and grants. Use a fresh T3 installation and bind a new project to the restored checkpoint. Keep the trial separate from the active stock authority. Follow [stock recovery](../service/docs/library.md#shared-stock) before resuming stock writes. Do not run two authorities.
 

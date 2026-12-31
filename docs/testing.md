@@ -35,7 +35,7 @@ Use only a disposable copy. Do these steps in order.
 
 Compare a restored folder with the original using `diff -r FIRST SECOND`. No output means that the names and contents match. Compare before you open the files, because Finder and native tools can add files.
 
-In 0.3.0, open **Engineering**. Use **Compare from** to compare the two saves. Check **Impact** against a dependency you know and **Gaps** against a missing or excluded file. If you included earlier `.engtrace/` revisions, find one under **Records**. Check its inputs against the original. Its old approvals must have no effect on the current intent.
+Open **Engineering**. Use **Compare from** to compare the two saves. Check **Impact** against a dependency you know and **Gaps** against a missing or excluded file. If you included earlier `.engtrace/` revisions, find one under **Records**. Check its inputs against the original. Its old approvals must have no effect on the current intent.
 
 Try a provisional budget in **Bill and stock**. Expand **Estimate final cost and remaining budget**. Use **Manual figures only** if the app offers a choice. Enter EUR with tax included. Enter 100 for the budget, 20 paid and 30 committed. Name the other cost `Shipping` and enter 10. Confirm the amounts share one tax treatment and count each cost once. Expect a forecast of 60 and 40 remaining. Clear the shipping amount and check again. The remainder should be unknown. This calculation records no order.
 
@@ -52,7 +52,7 @@ The [host `run` command](../agents/README.md#host-command) can contact a paid pr
 <a id="disposable-project"></a>
 ## Migrate a disposable project and return
 
-Use the 0.3.0 source or unpacked archive, Python 3.11 or later and `jq`. Start in the ETRA root with the matching `etrad` on `PATH`. Use the same owner shell throughout. Keep the temporary directory until you finish all the checks. The example uses only two synthetic files. To rehearse the agent handoff, give the agent the [migration instructions](../migration/AGENT.md) and share only the review material it needs. Keep the owner shell and both decisions private.
+Use the 0.3.1 source or unpacked archive, Python 3.11 or later and `jq`. Start in the ETRA root with the matching `etrad` on `PATH`. Use the same owner shell throughout. Keep the temporary directory until you finish all the checks. The example uses only two synthetic files. To rehearse the agent handoff, give the agent the [migration instructions](../migration/AGENT.md) and share only the review material it needs. Keep the owner shell and both decisions private.
 
 ### Review the proposed copy
 
@@ -70,13 +70,13 @@ printf '%s\n' '# Sensor hub' '- [ ] Check the 5 W budget.' > original/README.md 
 jq . session/plan.json
 ```
 
-Check that `etrad` reports 0.3.0. Expect two selected files and no missing or excluded files. Check the source, destination, history and test restore paths. There must be no `working` folder yet. The [migration guide](../migration/README.md) explains how to narrow the selection. Ignored and untracked files can be included. Git history, the index and excluded files stay at the source. Keep a separate backup of them.
+Check that `etrad` reports 0.3.1. Expect two selected files and no missing or excluded files. Check the source, destination, history and test restore paths. There must be no `working` folder yet. The [migration guide](../migration/README.md) explains how to narrow the selection. Ignored and untracked files can be included. Git history, the index and excluded files stay at the source. Keep a separate backup of them.
 
 ### Make two separate decisions
 
 To refuse either decision, run `"$migrate" cancel session` before transfer and stop. The original remains authoritative. Cancellation after a copy keeps the draft and files. To repeat the trial, use a fresh directory.
 
-If you approve this copy, replace `COPY_ID` with the plan's `copy_id`. Keep the session private. The IDs identify the review and cannot authenticate the owner.
+If you approve this copy, replace `COPY_ID` with the `copy_id` from the `plan` command output. To see it again, run `"$migrate" status session`. Keep the session private. The IDs identify the review and cannot authenticate the owner.
 
 ```sh
 "$migrate" copy session --approve COPY_ID
@@ -99,7 +99,24 @@ Look for the open budget question in `README.md`. On a Mac choose **Open Project
 
 ### Managed T3
 
-This optional step needs the [managed setup prerequisites](../integrations/t3/setup/README.md). For a service-only trial, go directly to [rollback](#rollback). Keep the source, store and `working` folder out of T3. Installation downloads pinned T3 source and dependencies. It builds a separate web client and server. The new home must be outside existing projects and Git repositories.
+For a service-only trial, go directly to [rollback](#rollback). Otherwise choose one of the two Mac setups below. Continue in the temporary directory. Never open the source, store or `working` as a T3 project. Keep the project placeholder empty.
+
+#### Workbench with your usual provider
+
+[Build the fork](../integrations/t3/fork/README.md) on Apple silicon first. Set `T3_FORK` to that checkout. Quit any running Workbench. Use a provider you trust with this project and its brief. A turn can send data off the Mac and incur charges. ETRA restricts the conversation terminal. The agent runs with the provider's permissions.
+
+```sh
+export T3_FORK=/absolute/path/to/built/t3code
+fork="$ETRA_ROOT/integrations/t3/fork/etra-fork"
+"$fork" --home "$PWD/workbench" bind --name "Sensor hub" --store "$PWD/history" --checkpoint "$base"
+"$fork" --home "$PWD/workbench" launch
+```
+
+In Workbench, open **Sensor hub**. Select your provider and model. Sign in through the provider if needed. Continue with [the edit check](#check-the-saved-edit).
+
+#### Offline trial with a local model
+
+Follow the [setup prerequisites](../integrations/t3/setup/README.md). Installation downloads pinned T3 source and dependencies. It builds a separate web client and server. The new home must be outside existing projects and Git repositories.
 
 ```sh
 start="$ETRA_ROOT/integrations/t3/setup/etra-t3-start"
@@ -120,17 +137,20 @@ If you already operate a trusted Responses endpoint, use this launch command ins
 "$start" --home "$managed" launch --responses-port 8080 --model-name NAME
 ```
 
-1. In the separate Chrome window, paste only the text after `#token=` into **Pairing token** and choose **Continue**. Alternatively, use `--no-browser` and open the full pairing URL in a private window. Keep the URL private. Do not sign in to a provider.
-2. Open **ETRA**. Choose **Project folder** and Codex. Check the displayed model name. Start a conversation with edits enabled. Keep the placeholder empty.
-3. Ask “In `etra.json`, change only the estimated sensor load from 1650 to 1700 mW. Which check changes?” Check for the ETRA save receipt and the changed path. Read any exclusions. A model reply alone cannot confirm a save.
-4. In the Mac app, refresh `history`. Compare the new save with the migration checkpoint. Expect 5.14 W for `budget`, the same 6 W allocation and no decision. The original and `working` still have 1650 mW.
-5. Finish the turn. Stop surviving tools and press Control-C in the launcher. Repeat only the `launch` command. Resume the same conversation and ask it to read the load. Expect 1700 mW. Start an independent conversation and expect 1650 mW. Rebinding after shutdown changes the starting point for new independent conversations only.
+In the separate Chrome window, paste only the text after `#token=` into **Pairing token** and choose **Continue**. Alternatively, use `--no-browser` and open the full pairing URL in a private window. Keep the URL private. Do not sign in to a provider. Open **ETRA** and select Codex.
+
+#### Check the saved edit
+
+1. Choose **Project folder**. Check the model name. Start a conversation with edits enabled. Ask “In `etra.json`, change only the estimated sensor load from 1650 to 1700 mW. Which check changes?”
+2. Check the ETRA opening and save receipts, changed path and exclusions. A model reply alone cannot confirm a save. In the conversation terminal, run `pwd`. Expect a separate ETRA working copy. Check that the placeholder is still empty.
+3. In the ETRA Mac app, refresh `history`. Compare the new save with the migration checkpoint. Expect 5.14 W for `budget`, the same 6 W allocation and no decision. The original and `working` still have 1650 mW.
+4. Finish the turn and stop any remaining tools. Quit Workbench or press Control-C in the offline launcher. Repeat only your `launch` command. Resume the same conversation and ask it to read the load. Expect 1700 mW. Start an independent conversation and expect 1650 mW. Rebinding after shutdown changes the starting point for new independent conversations only.
 
 If the binding is missing, a write reaches the source or a receipt is missing, stop. Keep the folders. Use [bridge recovery](../integrations/t3/bridge/README.md#recovery) before resuming. A terminal close does not trigger a capture. The Mac app skips T3 writers during automatic sync. A scan cannot recover a save that was overwritten before capture.
 
 ### Rollback
 
-If you ran T3, wait for the final receipts. Stop all tools and press Control-C in the launcher. Preserve **each T3 proposal separately**. In **Proposals**, choose its save and **Restore Files…** to a new folder. From the owner shell you can also run `"$ETRAD_BIN" open history restore CHECKPOINT t3-export` with the exact receipt and a fresh destination. Verify the 1700 mW edit there.
+If you ran T3, wait for the final receipts. Stop all tools. Quit Workbench or press Control-C in the offline launcher. Preserve **each T3 proposal separately**. In **Proposals**, choose its save and **Restore Files…** to a new folder. From the owner shell you can also run `"$ETRAD_BIN" open history restore CHECKPOINT t3-export` with the exact receipt and a fresh destination. Verify the 1700 mW edit there.
 
 Close editors and back up the project to keep its history. Test the backup in a new location. This local exercise does not cover disk loss.
 
@@ -173,9 +193,9 @@ python3 -B scripts/check-python.py .
 
 The Mac test drives the project layer of the app and its bundled service. It does not click through the window. Check the visible steps by hand.
 
-The Python check runs offline tests for agents, workers, migration, the bridge, isolation, setup and native jobs. It also runs the full rehearsal. Check the skip list for missing tools or platforms. The check excludes live models and the separate T3 build. Use a repository checkout for `scripts/`.
+The Python check runs offline tests for agents, workers, migration, the bridge, isolation, both T3 helpers and native jobs. It also runs the full rehearsal. Check the skip list for missing tools or platforms. The check excludes live models and the separate T3 build. Use a repository checkout for `scripts/`.
 
-Run the [patched server journey](../integrations/t3/README.md), [isolation tests](../integrations/t3/isolation/README.md#check-the-boundary), [live local model trial](../integrations/t3/live/T3.md) and [native tool checks](../qualification/native/README.md) separately. A scripted provider tests routing. The live trial also checks a model edit, a conversation reload and the bytes restored from both saves. Neither exercise qualifies the whole desktop workflow. Populated-board DRC is unsupported in the isolated T3 worker. A successful check on an empty outline does not cover that operation.
+Run the [fork checks](../integrations/t3/fork/README.md), [patched server journey](../integrations/t3/README.md#reproduce-the-trial), [isolation tests](../integrations/t3/isolation/README.md#check-the-boundary), [provider trials](../integrations/t3/live/T3.md) and [native tool checks](../qualification/native/README.md) separately. A scripted provider tests routing. Neither a server test nor the [compatibility build](install.md#update-workbench) qualifies the desktop workflow. Populated-board DRC is unsupported in the isolated T3 worker. A successful check on an empty outline does not cover that operation.
 
 On Apple silicon with Lima 2.x, run `bash worker/tests/run_live.sh` for the separate VM isolation, timeout and recovery tests. Set `ETRAD_BIN` first. The script downloads a Linux image of about 1 GB and runs one test at a time. CI does not run it.
 

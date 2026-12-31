@@ -1,9 +1,12 @@
-# Run ETRA beside T3 Code on a Mac
+# Run the offline T3 trial on a Mac
 
-Use [etra-t3-start](etra-t3-start) from an unpacked ETRA 0.3.0 archive.
-Keep the archive in place. The launcher uses its service, bridge, isolation
-tool and native checks. It builds a separate T3 web app with its own home.
-Your installed T3 app, accounts and settings stay separate.
+Use this setup for Codex with a local model. For your usual providers,
+use [ETRA Workbench](../fork/README.md) in a separate profile.
+
+Use [etra-t3-start](etra-t3-start) from the ETRA 0.3.1 source or unpacked
+archive. Keep the directory in place. The launcher uses its service,
+bridge, isolation tool and native checks. It builds a separate T3 web app
+with its own home. Your installed T3 app, accounts and settings stay separate.
 
 Use a disposable ETRA store and a saved checkpoint for the first trial.
 The bridge creates a writer for each conversation and saves checkpoints
@@ -21,7 +24,8 @@ and pnpm 11.19.0, which selected the pinned pnpm version. We used Codex
 The [local model helper](../live/local_model.py) was tested with version
 1.1.1. A local model needs support for tool calls.
 
-Run these commands from the archive root.
+Run these commands from the archive or source root. In a checkout, set
+`ETRAD_BIN` to the absolute path of the [service you built](../../../README.md#build-from-source).
 
 ```sh
 start="$PWD/integrations/t3/setup/etra-t3-start"
@@ -49,7 +53,7 @@ working folder are absent from this checkpoint.
 
 ```sh
 store=/absolute/path/to/test-store
-printf '%s\n' '{"op":"native.list"}' | ./etrad api "$store" | python3 -m json.tool
+printf '%s\n' '{"op":"native.list"}' | "${ETRAD_BIN:-./etrad}" api "$store" | python3 -m json.tool
 "$start" bind --store "$store" --checkpoint CHECKPOINT_UUID
 ```
 
@@ -60,7 +64,7 @@ unmanaged work. Do not run its server directly.
 
 ## Start a session
 
-From the archive root, this is the only command you need after setup.
+From the same directory, this is the only command you need after setup.
 
 ```sh
 integrations/t3/setup/etra-t3-start launch --model /absolute/path/to/model.gguf

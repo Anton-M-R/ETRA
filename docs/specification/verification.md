@@ -26,9 +26,10 @@ A blocked part inside a Partial case is named in its status line. A skipped tool
 | **v0.2.0** | The published prerelease at commit `a12c78f`. |
 | **Local** | Work after v0.2.0, up to commit `83def41`. It was absent from the v0.2.0 archives. Builds from it still report version 0.2.0. This page claims no hosted check run for `83def41`. |
 | **0.3.0** | The prerelease source and the [named runs below](#prerelease). Both Rust packages changed version at `7a37ffb`. A version string alone cannot identify the changes in a build. |
+| **0.3.1** | ETRA and the separate [Workbench fork](#workbench). Record both revisions for each run. |
 | **Proposal** | A described behavior with no implementation or result. It earns no status. |
 
-The original cases and added trials cite v0.2.0 unless marked **Local** or **0.3.0**. Tests that existed in v0.2.0 were still present at `83def41`. Test links point to the source in this tree. Use the named revision for the historical assertions.
+The original cases and added trials cite v0.2.0 unless marked **Local** or with another version. Tests that existed in v0.2.0 were still present at `83def41`. Test links point to the source in this tree. Use the named revision for the historical assertions.
 
 - **A test proves only what it asserts.** A test link shows the covered behavior. It is not a record of a run. For `83def41`, the only run recorded here is the [local run](#local-run).
 - **Most tests use synthetic inputs.** A result with `physical_credit` set to false gives no credit to a physical design.
@@ -37,7 +38,22 @@ The original cases and added trials cite v0.2.0 unless marked **Local** or **0.3
 - **Some trials used a release candidate.** Its service, worker and agent tools matched the release. These trials are marked "candidate".
 - **The rehearsal** is [`qualification/journey.py`][journey]. It runs five synthetic cases with the real service and scripted answers.
 
-The [offline checks](../testing.md#test-the-service-app-and-agents) omit the live guest tests, the separate patched T3 build and live model inference. A skipped native tool gives no evidence about that tool.
+The [offline checks](../testing.md#test-the-service-app-and-agents) omit the live guest tests, both T3 builds and live model inference. A skipped native tool gives no evidence about that tool.
+
+<a id="workbench"></a>
+### 0.3.1 development checks on 31 December 2026
+
+The coordinator reported these separate checks on a Mac. The Workbench build used the `etra` branch of `Anton-M-R/t3code`, based on T3 Code v0.1.18. These runs do not qualify a release archive.
+
+| Scope | Observation | Limit |
+| --- | --- | --- |
+| M1 and M7. [Workbench launch](../../integrations/t3/fork/README.md) | The locally built Mac app opened and displayed a prepared conversation. | This check did not send a provider turn from the desktop. |
+| M1. [Hosted provider turns](../../integrations/t3/live/ETRANormal.test.ts) | Codex with `gpt-6.3-astra` and Claude with `claude-opus-5-6` each edited only the assigned working copy. Both server runs verified the selected model, saved bytes and receipt. The Claude run passed with `USER` set. | Separate synthetic edits. These tests did not switch providers in one conversation or establish OS isolation. |
+| M7. [Backup and restore](../install.md#update-and-recover) | The coordinator took a [database snapshot](../../service/docs/recovery.md) before restoring the 0.3.0 project backup independently with 0.3.1. The saved project had 3,561 files and 2,437 pins. | This check covered the saved project. It did not restore a T3 profile or unsaved edits. |
+
+For [V28](acceptance.md#v28) and [V29](acceptance.md#v29), run the [disposable project trial](../testing.md#managed-t3) on the local Mac build. Record the ETRA and fork commits, macOS version, provider, model and permissions. Compare the assigned folder, receipts, restored bytes and original files before and after restart. Record any excluded paths or missing edits. Keep sign-in details private.
+
+For [V30](acceptance.md#v30), check the terminal and provider separately. Normal providers run outside ETRA's macOS sandbox. The [0.3.0 local trial](#prerelease) cannot establish their isolation. A [compatibility build](../install.md#update-workbench) alone gives no evidence of provider sign-in, a desktop turn or recovery after an update.
 
 <a id="prerelease"></a>
 ### 0.3.0 prerelease checks on 31 December 2026
@@ -47,7 +63,7 @@ These are local results from development builds on macOS with Apple silicon. The
 | Scope | Observation | Limit |
 | --- | --- | --- |
 | M1, M2 and M4. [Scripted T3 journey][t3-journey] | The coordinator reported a successful restart with persisted state, a busy sibling and a child writer. Missing settings stopped startup. The editor could not use the original. | A scripted provider controls the edits. Refusing an editor request does not show that the editor can use the assigned files. |
-| M1 and M2. [Live local model](../../integrations/t3/live/T3.md) | The coordinator reported two synthetic turns with the patched T3 Code v0.1.18 source at `54edf6af83e72fefa86c2977afdd762b9075101c`, Node 24.22.2, Codex 0.180.0 and local Qwen3.5 4B. After the first shell edit, the test closed the services and moved the writer. It reopened SQLite, resumed the same conversation and made a second edit. Both receipts restored the expected bytes. The source inventory stayed unchanged. | No provider credentials. This exercises the server inside a test process. It covers neither a desktop crash nor a provider switch. |
+| M1 and M2. [Live local model](../../integrations/t3/live/T3.md#local-codex-save-and-recovery) | The coordinator reported two synthetic turns with the patched T3 Code v0.1.18 source at `54edf6af83e72fefa86c2977afdd762b9075101c`, Node 24.22.2, Codex 0.180.0 and local Qwen3.5 4B. After the first shell edit, the test closed the services and moved the writer. It reopened SQLite, resumed the same conversation and made a second edit. Both receipts restored the expected bytes. The source inventory stayed unchanged. | No provider credentials. This exercises the server inside a test process. It covers neither a desktop crash nor a provider switch. |
 | M1 and M7. [Managed web client](../../integrations/t3/setup/README.md) | A disposable Chrome profile paired with the local installation. The composer showed Qwen3.5-4B-Q4_K_M. The first message produced a file edit and an ETRA save notice without provider sign-in. | A separate client and a single synthetic edit. The existing desktop project was outside this check. |
 | M3, M4 and M7. [Disposable sensor hub](../testing.md#disposable-project) | The 0.3.0 debug service and the migration tool later committed at `953ed4d` selected two files. The test restore matched them. The brief named the open budget question. The calculated estimate was 4.99 W. Rollback kept a later note and left the original unchanged. A separate service backup restored the initial checkpoint byte for byte. | One machine and synthetic files. The owner commands ran separately from T3 and the Mac app. |
 | M3 and M4. [Project copy and impact](acceptance.md#v31) | The coordinator verified a full copy of an engineering project and an independent restore with no observed file loss. Two alternative edits exposed dependent records for timing and a mechanical interface. | The original remained authoritative. Reader coverage was limited. The live model missed the direction of a change. Finding affected records does not establish a correct engineering judgment. |
@@ -729,6 +745,7 @@ The overview and comparison times in [V22](#v22) are below the target. They do n
 | --- | --- | --- |
 | Test v0.2.0 on disposable copies | Isolated copies and separate backups | Supported as a trial. Keep the normal files as the authority. |
 | Test the 0.3.0 implementation | A matching build, disposable files and a trusted local endpoint for managed turns | Use the [walkthrough](../testing.md#disposable-project). Limit any authority transfer to the disposable selection. |
+| Test 0.3.1 with a normal T3 provider | A local Workbench build, a separate profile and a provider authorized for the disposable files | Follow the [Workbench checks](#workbench). Treat the agent as trusted. |
 | Rely on ETRA for everyday work | All applicable cases on the declared host and tools, both project journeys, a clean restore and use without an agent | Not supported. |
 | Treat an agent as unable to change owner decisions | V19 and T05 under the actual identities and permissions | Blocked. |
 | Trust, build or operate a physical design | Separate engineering evidence and authority | Outside this programme. An ETRA result grants no approval. |

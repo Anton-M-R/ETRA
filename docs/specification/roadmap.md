@@ -1,15 +1,17 @@
-# 0.3.0 milestones and open decisions
+# 0.3.1 milestones and open decisions
 
 The prerelease tests whether one owner can recover a design, give an agent a separate copy and inspect the result without losing the source. Use [disposable copies](../testing.md#disposable-project). The [full requirements](requirements.md) remain proposals for owner acceptance. A trial grants no authority to migrate a live project, publish data, purchase parts or build hardware.
 
 <a id="milestones"></a>
 ## Milestone evidence
 
-See [0.3.0 results](verification.md#prerelease) for the scope of each run. These limited checks leave the full cases open. The [earlier trial](acceptance.md#earlier-trial) and [v0.2.0](verification.md#versions) have separate evidence.
+0.3.1 adds [ETRA Workbench](../../integrations/t3/fork/README.md) for trusted T3 providers on a Mac. The [desktop launch, Codex and Claude edits, and project restore](verification.md#workbench) ran separately. The next check is to [edit, restart and restore](../testing.md#managed-t3) in the desktop app. Only the bound terminal uses ETRA's macOS restrictions in Workbench.
+
+The table covers [0.3.0 runs](verification.md#prerelease). The local Codex results do not establish Workbench behavior. The [earlier trial](acceptance.md#earlier-trial) and [v0.2.0](verification.md#versions) have separate evidence.
 
 | Target and cases | Evidence from 0.3.0 development builds | What remains open |
 | --- | --- | --- |
-| M1. T3 workspaces and capture. [V28](acceptance.md#v28), [V29](acceptance.md#v29) | The [server journey](../../integrations/t3/trial/ETRAJourney.test.ts) kept sibling and child edits separate. A [live local model](../../integrations/t3/live/T3.md) resumed after a reload. Both saves restored. | Existing desktop conversations, provider changes, safe undo and edits overwritten between scans. |
+| M1. T3 workspaces and capture. [V28](acceptance.md#v28), [V29](acceptance.md#v29) | The [server journey](../../integrations/t3/trial/ETRAJourney.test.ts) kept sibling and child edits separate. A [live local model](../../integrations/t3/live/T3.md#local-codex-save-and-recovery) resumed after a reload. Both saves restored. | Existing desktop conversations, provider changes, safe undo and edits overwritten between scans. |
 | M2. Enforced OS isolation. [V19](verification.md#v19), [V30](acceptance.md#v30) | [macOS tests](../../integrations/t3/isolation/test_isolation.py) allowed work in the assigned copy and denied outside writes by the terminal and child shells. Managed Codex ran through the launcher. | The host, bridge, owner session and endpoint remain trusted. An unrestricted shell can bypass these controls. |
 | M3. Reversible migration. [V31](acceptance.md#v31) | A project copy passed an independent restore without transfer. [Tests](../../migration/tests/test_migration.py) refused transfer after drift or failed restore. The [walkthrough](../testing.md#disposable-project) retained a later edit on rollback. | A complete handoff from one request across agents. Each extra writer needs its own export. |
 | M4. Automatic context and impact. [V09](verification.md#v09), [V16](verification.md#v16), [T09](verification.md#t09) | T3 supplied a brief on ordinary turns. [Service tests](../../service/tests/brief.rs) followed old and new links. Two edits on a project copy exposed affected records. | The live model missed the direction of a change. Engineering judgment, missing links and reduced owner effort remain unverified. |
@@ -21,7 +23,7 @@ See [0.3.0 results](verification.md#prerelease) for the scope of each run. These
 
 After a failure, will the next command in T3 edit the right files or stop? A wrong directory can expose the original files before an agent notices. The managed web client and server exercises do not qualify the existing desktop workflow.
 
-With an authorized installation and local provider, try part of [daily use](acceptance.md#v28) and [concurrent recovery](acceptance.md#v29). Use two disposable copies of one synthetic project. Agree on provider access, time and cost limits first. Keep the source read-only. Record whether the client is the separate managed web client or the intended desktop app.
+With a trusted provider, try part of [daily use](acceptance.md#v28) and [concurrent recovery](acceptance.md#v29) in Workbench. Use two disposable copies of one synthetic project. Agree on provider access, time and cost limits first. Keep the source read-only. Record the offline trial separately.
 
 1. In each copy, start two conversations from the same saved design. Ask for different edits without naming ETRA. Include text and a binary file ignored by Git. Interrupt one writer. Record the last acknowledged save and stop its processes.
 2. In the first copy, move the stopped writer's folder aside. Restart T3 and resume the conversation. Before the next edit, compare the restored files byte for byte with the last acknowledged save. Check that the other writer kept its edits.
@@ -33,7 +35,7 @@ Stop after one run per copy or at either resource limit. Stop immediately if a w
 
 | Risk | Decision and evidence needed |
 | --- | --- |
-| A T3 update or lost settings can redirect a writer. | Check [configuration loss](../../integrations/t3/bridge/README.md#lost-configuration), provider changes, child tasks, editor saves and undo. Decide which host changes are worth maintaining. |
+| A T3 update or lost settings can redirect a writer. | Follow the [update and rollback procedure](../install.md#update-workbench). Check [configuration loss](../../integrations/t3/bridge/README.md#lost-configuration), provider changes, child tasks, editor saves and undo. |
 | A worker can reach another writer's files or act as the owner. | Test [all write paths](acceptance.md#v30) with the actual worker permissions. An isolated guest reached through T3 desktop SSH remains an untested alternative. A shared guest account still permits writes across its workspaces. Keep the owner store and approval controls outside the guest. |
 | A new agent can repeat work or miss an interaction. | Compare [owner effort and missed effects](verification.md#t09) against ordinary project search. Include [work from a broad goal](verification.md#t01), [when to stop](verification.md#t04) and [early design choices and bills](acceptance.md#v35). Reconsider the approach if neither coverage nor effort improves. |
 | Assisted import can omit local work or imply approval. | Demonstrate [migration and reversal](acceptance.md#v31) on copies. Decide when shared work can advance without overwriting human edits or changing intent. Keep the original authoritative until the owner accepts the transfer. |

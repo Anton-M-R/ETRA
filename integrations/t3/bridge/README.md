@@ -3,15 +3,16 @@
 `etra-t3` gives each T3 conversation its own working copy. It returns an
 engineering brief before a provider turn and a save receipt after the turn.
 It never uses the original project as a fallback. Use Python 3.11 or later on
-`PATH`, the [patched T3 server](../README.md) and the matching 0.3.0
+`PATH`, a [T3 build with ETRA support](../README.md) and the matching 0.3.1
 `etrad`. Bind checks for `native.brief`. An older service cannot supply it.
 
 ## Set up
 
-For the managed macOS trial, follow the [T3 setup](../README.md).
-The [launcher](../setup/etra-t3-start) creates the independent project
-records as well as the bridge binding. The command below creates only a
-bridge binding. Use it with the owner account to test the bridge separately.
+Use [Workbench](../fork/README.md) for normal T3 providers or the
+[patched web client](../setup/README.md) for the offline macOS trial.
+Both helpers create the independent project records and the bridge binding.
+The command below creates only a bridge binding. Use it with the owner
+account to test the bridge separately.
 
 ```sh
 export T3_ETRA_REGISTRY=/abs/owner/registry.sqlite
@@ -171,8 +172,8 @@ A changed start checkpoint or turn state can go undetected.
 ## Limits
 
 - The bridge runs with owner access. Its folder checks cannot restrict an
-  agent with unrestricted access to the same account. See the
-  [T3 isolation limits](../README.md).
+  agent with unrestricted access to the same account. The Workbench agent
+  runs outside the ETRA terminal sandbox. See the [write limits](../README.md#write-limits).
 - ETRA does not save Git metadata, links, caches, `.env` files or new names that
   look sensitive, such as names containing `password`. The bridge lists them on
   stderr. A restored folder or a child does not contain them. See the

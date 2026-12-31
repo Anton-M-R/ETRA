@@ -22,11 +22,11 @@ Keep the project store, each source and each working copy in separate directorie
 
 All rows except the first use `etrad api STORE`. It takes one JSON object on stdin and prints one JSON object. This command requires owner access.
 
-## Try the 0.3.0 prerelease
+## Try the 0.3.1 prerelease
 
-Use a matching 0.3.0 service and scripts. The published 0.2.0 binaries lack these operations. Start with the [disposable project walkthrough](../docs/testing.md#disposable-project) to check a migration, inspect a brief and roll back.
+Use a matching 0.3.1 service and scripts. Start with the [disposable project walkthrough](../docs/testing.md#disposable-project) to check a migration, inspect a brief and roll back.
 
-- [Managed T3](../integrations/t3/setup/README.md) binds a private project to an exact checkpoint. The trusted [bridge](../integrations/t3/bridge/README.md) prepares a copy per conversation and requests `native.brief` for ordinary turns. It saves surviving edits at turn boundaries. Owner sync skips these writers. Keep the owner service and store outside the worker. Give it only its own files and the permitted brief.
+- Use [Workbench](../integrations/t3/fork/README.md) with trusted T3 providers or the [offline trial](../integrations/t3/setup/README.md) with a local model. Bind each project to an exact checkpoint. The [bridge](../integrations/t3/bridge/README.md) prepares a copy per conversation and requests `native.brief` for ordinary turns. It saves surviving edits at turn boundaries. Owner sync skips these writers.
 - Use the owner API to [record a batch and inspect rework](docs/manufacturing.md) or [enter orders and receipts](docs/library.md#orders-and-receipts). A worker grant does not permit either write. Keep physical observations separate from fitted demand.
 - Run `etrad open PROJECT bill CHECKPOINT --stock STOCK_STORE` to compare a saved plan with the [current bill](docs/library.md#current-bill). For several projects, pass their selected demand to one [combined bill](docs/library.md#combined-bill). Confirm outstanding orders separately. The service cannot detect an omitted order or authorize a purchase.
 
@@ -119,7 +119,7 @@ The writer reserves one file named `staging/.etrad-<project-uuid>.part`. On reop
 
 A digest check detects changed bytes but cannot authenticate the store against its owner. The store and its backups are not encrypted. They keep complete copies of captured files, including secrets, after you delete the originals. There is no command to remove a draft.
 
-The service itself does not isolate a process. Agent grants limit a worker only if it cannot reach `etrad` or the store by another route. The [VM worker](../worker/README.md) runs individual commands in a guest. The [managed T3 launcher](../integrations/t3/isolation/etra-isolate) applies macOS restrictions to Codex and terminal processes. See the [limits of these controls](../docs/specification/architecture.md#trust-on-a-personal-computer).
+The service itself does not isolate a process. Agent grants limit a worker only if it cannot reach `etrad` or the store by another route. The [VM worker](../worker/README.md) runs individual commands in a guest. ETRA [restricts the T3 terminal](../integrations/t3/README.md#write-limits) for bound projects. Only the offline trial applies the same launcher to Codex. Workbench providers use their host permissions.
 
 ## Versions
 
