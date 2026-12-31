@@ -36,8 +36,6 @@ PROGRAM = "Contents/MacOS/t3etra"
 KEEP = 3
 # This upstream test builds a path that macOS never accepts. GitHub runs it on Linux.
 SKIP = "^(?!.*issues URLs the contracts accept for images in deeply nested folders)"
-FILTERS = [".", "t3...", "@t3tools/desktop...", "@t3tools/web..."]
-FILTERS += ["@t3tools/scripts...", "@t3tools/oxlint-plugin-t3code..."]
 
 
 def stop(message):
@@ -96,8 +94,7 @@ def prepare(_app):
     if head == read(INSTALLED):
         print(f"UP TO DATE: t3etra already contains T3 Code {tag}.")
         return
-    install = [part for name in FILTERS for part in ("--filter", name)]
-    step("pnpm", *install, "install", "--frozen-lockfile", "--ignore-scripts")
+    step("pnpm", "install", "--frozen-lockfile", "--ignore-scripts")
     changed = git(
         "diff", "--name-only", "--diff-filter=d", base, "HEAD", "--", "*.test.ts", "*.story.ts"
     )
