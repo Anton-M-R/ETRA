@@ -76,11 +76,14 @@ struct Record {
 #[derive(Default)]
 struct Analysis {
     nodes: Table<Value>,
+    unquoted_items: Table<Value>,
     consumers: Table<Ids>,
     selected_inputs: Table<Ids>,
     invalid: Table<String>,
     paths: Table<Vec<String>>,
     designs: Table<String>,
+    legacy_designs: Table<String>,
+    legacy_bindings: Table<Ids>,
     findings: Vec<Value>,
     uncovered: Vec<Value>,
 }
@@ -158,6 +161,12 @@ impl Analysis {
                         .is_none(),
                     "duplicate project ID {id}"
                 );
+                if section == "items" && row.get("offer").is_some() {
+                    let mut item = row.as_object().unwrap().clone();
+                    item.remove("offer");
+                    self.unquoted_items
+                        .insert(id.clone(), json!([section, item]));
+                }
             }
         }
         for (path, hash) in files {
@@ -171,6 +180,10 @@ impl Analysis {
             self.nodes.insert(format!("file:{path}"), json!(hash));
         }
         Ok(())
+    }
+
+    fn design_node(&self, id: &str) -> Option<&Value> {
+        self.unquoted_items.get(id).or_else(|| self.nodes.get(id))
     }
 
     // Topological removal leaves each circular justification and everything
@@ -196,20 +209,36 @@ impl Analysis {
             .filter(|(_, count)| **count == 0)
             .map(|(id, _)| id.clone())
             .collect();
-        // Hash each resolved node once, after its premises. An occurrence
+        // Hash each resolved node after its premises. An occurrence
         // inherits its ancestors, definition, parts and referenced files.
         // Trials and installation records have their own evidence bindings.
         let mut digests = Table::<String>::new();
+        let mut legacy = Table::<String>::new();
         while let Some(id) = ready.pop_front() {
             if !d.observations.contains_key(&id) && !d.installations.contains_key(&id) {
-                let inputs: BTreeMap<_, _> = upstream
+                let mut inputs: BTreeMap<_, _> = upstream
                     .get(&id)
                     .into_iter()
                     .flatten()
                     .filter_map(|dep| digests.get(dep).map(|hash| (dep, hash)))
                     .collect();
-                let bytes = serde_json::to_vec(&(&id, &self.nodes[&id], inputs))?;
-                digests.insert(id.clone(), format!("{:x}", Sha256::digest(bytes)));
+                let digest = |node: &Value, inputs: &BTreeMap<_, _>| -> Result<String> {
+                    let bytes = serde_json::to_vec(&(&id, node, inputs))?;
+                    Ok(format!("{:x}", Sha256::digest(bytes)))
+                };
+                let hash = digest(self.design_node(&id).unwrap(), &inputs)?;
+                // Reproduce v0.2.0 pins only on paths that include an offer.
+                let mut quoted = self.unquoted_items.contains_key(&id);
+                for (dep, input) in &mut inputs {
+                    if let Some(old) = legacy.get(*dep) {
+                        *input = old;
+                        quoted = true;
+                    }
+                }
+                if quoted {
+                    legacy.insert(id.clone(), digest(&self.nodes[&id], &inputs)?);
+                }
+                digests.insert(id.clone(), hash);
             }
             for target in self.consumers.get(&id).into_iter().flatten() {
                 if !degree.contains_key(target) {
@@ -241,7 +270,9 @@ impl Analysis {
             self.finding("warning", &id, "unsupported premise", &reason);
         }
         digests.retain(|id, _| self.paths.contains_key(id) && !self.invalid.contains_key(id));
+        legacy.retain(|id, _| digests.contains_key(id));
         self.designs = digests;
+        self.legacy_designs = legacy;
         Ok(())
     }
 
@@ -313,6 +344,7 @@ impl Analysis {
                 (_, None) => "removed",
                 _ => "changed",
             };
+            let offer_only = before.design_node(id) == self.design_node(id);
             let mut queue = VecDeque::from([vec![id]]);
             let mut visited = BTreeSet::from([id]);
             while let Some(path) = queue.pop_front() {
@@ -320,6 +352,13 @@ impl Analysis {
                 changes.push(json!({"cause":id, "change":change,"subject":current,"path":path}));
                 for graph in [before, self] {
                     for next in graph.consumers.get(current).into_iter().flatten() {
+                        if offer_only
+                            && current == id
+                            && next != "$bill"
+                            && !graph.legacy_bindings.contains_key(next)
+                        {
+                            continue;
+                        }
                         if visited.insert(next) {
                             let Some(left) = budget.checked_sub(path.len() + 1) else {
                                 truncated = true;

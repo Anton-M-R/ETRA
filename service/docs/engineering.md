@@ -62,6 +62,8 @@ Missing premises and unsupported calculations appear in the report.
   A file dependency tracks edits. It cannot verify a value transcribed from the file.
 * `dependencies` maps each input to its consumers. `impact` lists a shortest `path` for each changed cause and reachable consumer.
   The evaluator compares raw file hashes and typed records separately.
+  If only an item's `offer` changes, the report lists the item and its effect on `$bill` when the bill uses it.
+  If a legacy pin binds that offer, the report also traces the change to the trial or run and its consumers.
   It walks both graphs to include removed links. It recomputes all selectors, including empty ones.
   The report always includes direct changes. It limits the propagated paths to 100,000 ID references in total.
   If `impact_truncated` is true, use `dependencies` in both selections to trace omitted paths.
@@ -139,10 +141,19 @@ In `observations`, bind the check, method, policy, measured quantity, capture ti
 Supply the exact `subjects` map from each tested occurrence to its installation ID, unit, configuration and `design_sha256`.
 Record the digest from `occurrences[id].design_sha256` for the tested selection.
 The digest binds the position, its definition and each ancestor along the path.
-It includes the item records named in `parts` and follows `uses` through records to the hashes of referenced files.
+It includes the item records named in `parts` except for each supplier's `offer`.
+A change to a part's variant or quantity still invalidates the pin.
+The digest follows `uses` through records to the hashes of referenced files.
+An explicit file dependency still binds the entire file, even if it contains prices.
 Observations and installation receipts have separate bindings. An unresolved design has no usable pin.
-The digest now includes these dependencies. Earlier pins are stale.
-Keep the original pin with the original trial. Verify the tested selection before recording a new pin.
+
+Version 0.2.0 included offers in design pins. The evaluator still accepts an exact match to the old digest.
+It warns about the offer and lists the matching pins in `assessments[trial].legacy_design_pins`.
+After an offer changes, the old pin alone cannot establish what was tested. Supplying `previous` does not change this.
+
+Before conversion, verify that each trial is `applicable` on the original tested checkpoint.
+Check that each listed legacy pin matches the recorded pin for that subject.
+Follow the [conversion order](#convert-legacy-pins-and-model-bases) below, even for a single trial.
 
 For a sum with several contributors, use the selector's `root` as the measurement subject.
 Record the installations of all contributors. Each contributor, including each explicit input,
@@ -185,11 +196,26 @@ Replace the placeholder hashes with actual lowercase SHA256 values.
 Bind each port to one quantity in the method's mode and declared unit. Outputs must be estimates.
 Pin the executable and its supporting files in the manifest. Pin the output artifacts in the run.
 Record observation `gaps` explicitly. The evaluator returns `basis_sha256` for the manifest, transitive inputs, bindings, outputs and file identities.
+Transitive item inputs exclude `offer`.
 A run without a matching recorded digest is stale. After checking the original run against the exact basis,
 record that digest on the run. Never refresh a stale digest to hide a changed input.
 A matching run is a candidate. The evaluator cannot authenticate the execution or prove that the declared inputs were complete.
 Retain `failed`, `ambiguous`, `timeout`, `nonconverged`, `missing_input` and `unavailable` attempts with their diagnostics.
 These attempts supply no numerical result. They do not erase applicable measurements.
+
+### Convert legacy pins and model bases
+
+Version 0.2.0 also included offers in model bases. Verify all affected trials and runs on the original checkpoint before editing.
+Check the trial pins as described above. Each affected run must have a legacy model basis warning and be a `candidate`.
+Stop if you cannot verify any input or original match.
+
+Keep the original checkpoint and start a draft from it. Convert each input before its consumers.
+If a definition or occurrence uses a model output, convert the run before the trial. If a model uses a trial, convert the trial first.
+Use the latest draft report only while all edits are these conversions. Reevaluate after each edit.
+For a trial, copy `occurrences[port].design_sha256` to `observations[trial].subjects[port].design_sha256`.
+For a run, copy `runs[id].basis_sha256` to the same field in the draft. Use the actual IDs.
+An upstream conversion can make a downstream digest stale. Take its replacement from the updated report.
+Verify that all affected trials are `applicable` and all affected runs are `candidate` before changing an offer.
 
 ## Discovery and project lessons
 

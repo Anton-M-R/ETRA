@@ -89,7 +89,7 @@ fn artifacts(pins: &Table<String>, files: &Table<String>) -> Result<()> {
 }
 
 impl Run {
-    fn verify(&self, d: &Document, files: &Table<String>, digest: &str) -> Result<()> {
+    fn verify(&self, d: &Document, files: &Table<String>, basis_matches: bool) -> Result<()> {
         let model = d
             .methods
             .get(&self.method)
@@ -140,10 +140,7 @@ impl Run {
                 q.interval()?;
             }
         }
-        ensure!(
-            self.basis_sha256.as_deref() == Some(digest),
-            "missing or stale model basis"
-        );
+        ensure!(basis_matches, "missing or stale model basis");
         Ok(())
     }
 }
@@ -187,7 +184,7 @@ pub(super) fn runs(d: &Document, a: &mut Analysis, files: &Table<String>) -> Res
         let mut bindings = BTreeMap::new();
         while let Some(node) = pending.pop() {
             for dep in upstream.get(node).into_iter().flatten() {
-                if dep != id && bindings.insert(dep, a.nodes.get(dep)).is_none() {
+                if dep != id && bindings.insert(dep, a.design_node(dep)).is_none() {
                     pending.push(dep);
                 }
             }
@@ -197,9 +194,34 @@ pub(super) fn runs(d: &Document, a: &mut Analysis, files: &Table<String>) -> Res
             .values()
             .map(|key| (key.clone(), a.nodes.get(key)))
             .collect();
-        let basis = json!({"method":run.method, "upstream":bindings,"inputs":run.inputs,
-            "outputs":run.outputs,"quantities":outputs,"files":run.files});
-        let digest = format!("{:x}", Sha256::digest(serde_json::to_vec(&basis)?));
+        let basis_digest = |bindings: &BTreeMap<_, _>| -> Result<String> {
+            let basis = json!({"method":run.method, "upstream":bindings,"inputs":run.inputs,
+                "outputs":run.outputs,"quantities":outputs,"files":run.files});
+            Ok(format!("{:x}", Sha256::digest(serde_json::to_vec(&basis)?)))
+        };
+        let digest = basis_digest(&bindings)?;
+        let mut basis_matches = run.basis_sha256.as_ref() == Some(&digest);
+        if !basis_matches
+            && let Some(pin) = &run.basis_sha256
+            && bindings
+                .keys()
+                .any(|key| a.unquoted_items.contains_key(*key))
+        {
+            for (key, node) in &mut bindings {
+                *node = a.nodes.get(*key);
+            }
+            basis_matches = *pin == basis_digest(&bindings)?;
+            if basis_matches {
+                a.legacy_bindings
+                    .insert(id.clone(), Ids::from([id.clone()]));
+                a.finding(
+                    "warning",
+                    id,
+                    "legacy model basis includes a supplier offer",
+                    "Verify the original run and record its current basis before changing the offer.",
+                );
+            }
+        }
         let (status, reason) = if run.status != "converged" {
             ensure!(
                 matches!(
@@ -221,7 +243,7 @@ pub(super) fn runs(d: &Document, a: &mut Analysis, files: &Table<String>) -> Res
                     run.diagnostics.as_deref().unwrap_or("no diagnostics")
                 ),
             )
-        } else if let Err(e) = run.verify(d, files, &digest) {
+        } else if let Err(e) = run.verify(d, files, basis_matches) {
             ("stale", format!("{e:#}"))
         } else {
             (
@@ -413,11 +435,17 @@ impl Observation {
                     "observation predates installation {installed}"
                 );
                 applicability = "stale";
-                ensure!(
-                    specimen.design_sha256.is_some()
-                        && specimen.design_sha256.as_ref() == a.designs.get(occurrence),
-                    "missing or changed design pin for {occurrence}"
-                );
+                let pin = specimen
+                    .design_sha256
+                    .as_ref()
+                    .with_context(|| format!("missing design pin for {occurrence}"))?;
+                if a.designs.get(occurrence) != Some(pin) {
+                    ensure!(
+                        a.legacy_designs.get(occurrence) == Some(pin),
+                        "changed design pin for {occurrence}"
+                    );
+                    row["legacy_design_pins"][occurrence] = json!(pin);
+                }
             }
             applicability = "unchecked";
             ensure!(
@@ -487,6 +515,16 @@ pub(super) fn assess(
         // for impact only, never a premise of the numerical prediction.
         a.edge(id, &o.check);
         let mut row = o.assess(d, a, files, members, checks, &o.method);
+        if let Some(pins) = row["legacy_design_pins"].as_object() {
+            a.legacy_bindings
+                .insert(id.clone(), pins.keys().cloned().collect());
+            a.finding(
+                "warning",
+                id,
+                "legacy design pin includes a supplier offer",
+                "Verify the original tested checkpoint and record its current design pin before changing the offer.",
+            );
+        }
         if let Some(proposal) = &o.compare_method {
             row["comparison"] = o.assess(d, a, files, members, checks, proposal);
             a.finding(
@@ -544,6 +582,24 @@ pub(super) fn assess(
             );
         }
         results.insert(id.clone(), row);
+    }
+    // Only legacy receipts bind offers directly. Add these impact edges after
+    // verifying the pins, so they cannot become new premises of the digests.
+    for (receipt, roots) in &a.legacy_bindings {
+        let mut pending: Vec<_> = roots.iter().collect();
+        let mut visited = BTreeSet::new();
+        while let Some(node) = pending.pop() {
+            if !visited.insert(node) {
+                continue;
+            }
+            if a.unquoted_items.contains_key(node) {
+                a.consumers
+                    .entry(node.clone())
+                    .or_default()
+                    .insert(receipt.clone());
+            }
+            pending.extend(upstream.get(node).into_iter().flatten());
+        }
     }
     for (id, c) in &d.checks {
         if c.method.is_none() && c.policy.is_none() && c.basis != Basis::Measurement {

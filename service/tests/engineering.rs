@@ -328,9 +328,7 @@ fn the_same_trace_with_missing_controls_can_only_support_a_separate_method_compa
     );
 }
 
-#[test]
-fn pinned_external_models_report_stale_inputs_and_failed_or_ambiguous_runs() {
-    let mut t = timing();
+fn with_timing_model(mut t: Value) -> Value {
     let d = &mut t["document"];
     d["methods"]["predict@1"] = json!({"model":{
         "executable":"trace.csv","environment":"solver-1","settings":{"tolerance":"0.001"},
@@ -345,6 +343,12 @@ fn pinned_external_models_report_stale_inputs_and_failed_or_ambiguous_runs() {
     let d = &mut t["document"];
     d["runs"] = json!({"solve":{"method":"predict@1","inputs":{"latency":"input"},"outputs":{"response":"forecast"},
         "files":d["observations"]["trial"]["files"],"status":"converged","diagnostics":"iteration 3"}});
+    t
+}
+
+#[test]
+fn pinned_external_models_report_stale_inputs_and_failed_or_ambiguous_runs() {
+    let mut t = with_timing_model(timing());
     let r = evaluate(&t).unwrap();
     let digest = r["runs"]["solve"]["basis_sha256"].as_str().unwrap();
     assert_eq!(r["checks"]["delay"]["criterion"], "unresolved");
@@ -763,6 +767,173 @@ fn pin_trial(t: &mut Value) {
     {
         specimen["design_sha256"] = report["occurrences"][id]["design_sha256"].clone();
     }
+}
+
+fn quoted_timing() -> Value {
+    let mut t = timing();
+    t["document"]["definitions"]["receiver"]["parts"] = json!({"amp":1});
+    t["document"]["items"]["amp"] = json!({
+        "unit":"each","location":"lab","variant":"A",
+        "offer":{"pack":1,"price":"1.00","currency":"EUR","date":"2026-12-02","tax":"excluded"}
+    });
+    t
+}
+
+#[test]
+fn offer_changes_affect_the_bill_and_leave_timing_evidence_intact() {
+    let mut t = quoted_timing();
+    pin_trial(&mut t);
+    let before = evaluate(&t).unwrap();
+    assert_eq!(before["bill"]["subtotal"]["EUR"], "1");
+    assert_eq!(
+        before["assessments"]["trial"]["applicability"],
+        "applicable"
+    );
+
+    t["previous"] = t.clone();
+    t["document"]["items"]["amp"]["offer"]["price"] = json!("1.01");
+    let r = evaluate(&t).unwrap();
+    assert_eq!(r["bill"]["lines"]["amp"]["cost"], "1.01");
+    assert_eq!(r["bill"]["subtotal"]["EUR"], "1.01");
+    assert_eq!(r["assessments"]["trial"]["applicability"], "applicable");
+    assert_eq!(r["checks"]["delay"]["support"], "met");
+    assert_eq!(r["occurrences"]["port"], before["occurrences"]["port"]);
+    let paths: Vec<_> = r["impact"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["path"].clone())
+        .collect();
+    assert_eq!(paths, [json!(["amp"]), json!(["amp", "$bill"])]);
+
+    t["document"]["items"]["amp"]
+        .as_object_mut()
+        .unwrap()
+        .remove("offer");
+    let r = evaluate(&t).unwrap();
+    assert_eq!(r["bill"]["unpriced"], json!(["amp"]));
+    assert_eq!(r["assessments"]["trial"]["applicability"], "applicable");
+
+    t["document"]["items"]["amp"]["variant"] = json!("B");
+    let r = evaluate(&t).unwrap();
+    assert_eq!(r["assessments"]["trial"]["applicability"], "stale");
+    assert!(
+        r["impact"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["subject"] == "trial")
+    );
+}
+
+#[test]
+fn a_legacy_design_pin_including_an_offer_requires_an_exact_match() {
+    let mut t = quoted_timing();
+    // Recorded by the released evaluator on this selection, including the EUR 1.00 offer.
+    let old = "43001c43cf648183f45580c7643bdd0efd54a6c28769d7101ccd73c42af2a384";
+    t["document"]["observations"]["trial"]["subjects"]["port"]["design_sha256"] = json!(old);
+    let r = evaluate(&t).unwrap();
+    assert_eq!(r["assessments"]["trial"]["applicability"], "applicable");
+    assert_ne!(r["occurrences"]["port"]["design_sha256"], old);
+    assert_eq!(r["assessments"]["trial"]["legacy_design_pins"]["port"], old);
+    assert!(r["findings"].to_string().contains("legacy design pin"));
+
+    let mut changed = t.clone();
+    changed["document"]["items"]["amp"]["variant"] = json!("B");
+    let wrong = evaluate(&changed).unwrap();
+    assert_eq!(wrong["assessments"]["trial"]["applicability"], "stale");
+
+    t["previous"] = t.clone();
+    t["document"]["items"]["amp"]["offer"]["price"] = json!("1.01");
+    let stale = evaluate(&t).unwrap();
+    assert_eq!(stale["assessments"]["trial"]["applicability"], "stale");
+    assert_eq!(stale["checks"]["delay"]["support"], "unresolved");
+    let impact = stale["impact"].as_array().unwrap();
+    assert!(impact.iter().any(|e| e["subject"] == "trial"));
+    assert!(impact.iter().any(|e| e["subject"] == "delay"));
+    t["document"]["observations"]["trial"]["subjects"]["port"]["design_sha256"] =
+        r["occurrences"]["port"]["design_sha256"].clone();
+    assert_eq!(
+        evaluate(&t).unwrap()["assessments"]["trial"]["applicability"],
+        "applicable"
+    );
+    t["document"]["items"]["amp"]["variant"] = json!("B");
+    assert_eq!(
+        evaluate(&t).unwrap()["assessments"]["trial"]["applicability"],
+        "stale"
+    );
+}
+
+// Recorded with the v0.2.0 evaluator on the quoted timing model.
+const LEGACY_SOLVER_BASIS: &str =
+    "cce6f94ebbb6eb0b0f12ebe3adf602b2a4ce6633a0b0d4b3dce2e19eaa4132a2";
+
+#[test]
+fn a_model_of_the_receiver_tracks_the_part_but_ignores_its_offer() {
+    let mut t = with_timing_model(quoted_timing());
+    t["document"]["runs"]["solve"]["basis_sha256"] = json!(LEGACY_SOLVER_BASIS);
+    let original = evaluate(&t).unwrap();
+    assert_eq!(original["runs"]["solve"]["status"], "candidate");
+    assert!(
+        original["findings"]
+            .to_string()
+            .contains("legacy model basis")
+    );
+    let mut changed = t.clone();
+    changed["document"]["items"]["amp"]["variant"] = json!("B");
+    assert_eq!(
+        evaluate(&changed).unwrap()["runs"]["solve"]["status"],
+        "stale"
+    );
+    t["previous"] = t.clone();
+    t["document"]["items"]["amp"]["offer"]["pack"] = json!(2);
+    let stale = evaluate(&t).unwrap();
+    assert_eq!(stale["runs"]["solve"]["status"], "stale");
+    let impact = stale["impact"].as_array().unwrap();
+    assert!(impact.iter().any(|e| e["subject"] == "solve"));
+    assert!(impact.iter().any(|e| e["subject"] == "delay"));
+    t["document"]["runs"]["solve"]["basis_sha256"] =
+        original["runs"]["solve"]["basis_sha256"].clone();
+    assert_eq!(
+        evaluate(&t).unwrap()["runs"]["solve"]["status"],
+        "candidate"
+    );
+    t["document"]["items"]["amp"]["variant"] = json!("B");
+    assert_eq!(evaluate(&t).unwrap()["runs"]["solve"]["status"], "stale");
+}
+
+#[test]
+fn legacy_model_bases_convert_one_verified_run_at_a_time_before_repricing() {
+    let mut t = with_timing_model(quoted_timing());
+    let d = &mut t["document"];
+    d["quantities"]["filtered"] = d["quantities"]["forecast"].clone();
+    d["quantities"]["filtered"]["kind"] = json!("filtered");
+    d["runs"]["filter"] = d["runs"]["solve"].clone();
+    d["runs"]["filter"]["inputs"]["latency"] = json!("forecast");
+    d["runs"]["filter"]["outputs"]["response"] = json!("filtered");
+    d["runs"]["solve"]["basis_sha256"] = json!(LEGACY_SOLVER_BASIS);
+    d["runs"]["filter"]["basis_sha256"] =
+        json!("a0136e072a731670dbb7e63c6641be2549319cf55c043be489c85ea1f8c68fa0");
+    let original = evaluate(&t).unwrap();
+    let runs = &original["runs"];
+    assert_eq!(runs["solve"]["status"], "candidate");
+    assert_eq!(runs["filter"]["status"], "candidate");
+
+    t["document"]["runs"]["solve"]["basis_sha256"] = runs["solve"]["basis_sha256"].clone();
+    let stage = evaluate(&t).unwrap();
+    assert_eq!(stage["runs"]["solve"]["status"], "candidate");
+    let filter = &stage["runs"]["filter"];
+    assert_eq!(filter["status"], "stale");
+    assert_ne!(filter["basis_sha256"], runs["filter"]["basis_sha256"]);
+    t["document"]["runs"]["filter"]["basis_sha256"] = filter["basis_sha256"].clone();
+    assert_eq!(
+        evaluate(&t).unwrap()["runs"]["filter"]["status"],
+        "candidate"
+    );
+    t["document"]["items"]["amp"]["offer"]["price"] = json!("1.01");
+    let converted = evaluate(&t).unwrap();
+    assert_eq!(converted["runs"]["solve"]["status"], "candidate");
+    assert_eq!(converted["runs"]["filter"]["status"], "candidate");
 }
 
 #[test]
