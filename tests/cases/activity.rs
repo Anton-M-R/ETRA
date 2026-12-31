@@ -31,14 +31,14 @@ fn files_and_artifacts_show_what_changed_without_copying_private_text() {
         "sources":["design/model.txt"],"outputs":["design/part.step"]});
     let save = ["save", "-", "--reviewed-by", "Mechanical reviewer"];
     let mut cmd = p.command();
-    cmd.env("ENGTRACE_ACTOR", "first").args(save);
+    cmd.env("ETRA_ACTOR", "first").args(save);
     let initial = reply(&mut cmd, Some(spec), 0);
     p.commit("Bind artifacts");
     p.write("design/part.step", "geometry v2");
     p.fail(&["check"], 1);
     let next = p.edit("plate");
     let mut cmd = p.command();
-    cmd.env("ENGTRACE_ACTOR", "first")
+    cmd.env("ETRA_ACTOR", "first")
         .args(["--actor", "second"])
         .args(save);
     let second = reply(&mut cmd, Some(next), 0);
@@ -174,8 +174,35 @@ fn parallel_agents_publish_independent_events_in_one_project() {
     }
     let other = Project::new();
     let mut cmd = other.command();
-    cmd.env("ENGTRACE_LOG_DIR", p.logs()).args(["activity"]);
+    cmd.env("ETRA_LOG_DIR", p.logs()).args(["activity"]);
     assert!(events(&reply(&mut cmd, None, 0)["data"]).is_empty());
+}
+
+#[test]
+fn activity_reads_legacy_settings_and_prefers_etra_when_both_are_set() {
+    let p = Project::new();
+    let mut init = p.command();
+    init.env_remove("ETRA_LOG_DIR")
+        .env("ENGTRACE_LOG_DIR", p.logs())
+        .env("ENGTRACE_ACTOR", "legacy")
+        .args(["init", "--name", "Meter", "--control", "design/**"]);
+    reply(&mut init, None, 0);
+
+    let mut check = p.command();
+    check
+        .env("ENGTRACE_LOG", "off")
+        .env("ETRA_LOG", "on")
+        .env("ENGTRACE_LOG_DIR", p.root.join("blocked"))
+        .env("ETRA_LOG_DIR", p.logs())
+        .env("ENGTRACE_ACTOR", "legacy")
+        .env("ETRA_ACTOR", "current")
+        .arg("check");
+    reply(&mut check, None, 1);
+    let activity = p.ok(&["activity"]);
+    let rows = events(&activity);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["actor"], "legacy");
+    assert_eq!(rows[1]["actor"], "current");
 }
 
 #[test]
@@ -187,8 +214,9 @@ fn disabled_unwritable_and_in_tree_logs_do_not_change_check_results() {
     let logger = p.root.join("design/log");
     for (name, value, status) in [
         ("ENGTRACE_LOG", PathBuf::from("off"), "disabled"),
-        ("ENGTRACE_LOG_DIR", blocked, "unavailable"),
-        ("ENGTRACE_LOG_DIR", logger.clone(), "unavailable"),
+        ("ETRA_LOG", PathBuf::from("off"), "disabled"),
+        ("ETRA_LOG_DIR", blocked, "unavailable"),
+        ("ETRA_LOG_DIR", logger.clone(), "unavailable"),
     ] {
         let mut cmd = p.command();
         cmd.env(name, &value).arg("check");
@@ -354,7 +382,7 @@ exit 3
 "#,
     );
     let mut cmd = p.command();
-    cmd.env("ENGTRACE_ACTOR", "builder").args(RUN).args([
+    cmd.env("ETRA_ACTOR", "builder").args(RUN).args([
         "--local-output",
         "--",
         "sh",
@@ -484,7 +512,7 @@ fn a_same_named_run_on_another_branch_cannot_resolve_a_failure() {
     assert_eq!(status(&p, "run", "failed")["status"], "resolved");
     fs::remove_file(p.root.join(".engtrace/records/observed/000000002.json")).unwrap();
     let mut alternate = p.command();
-    alternate.env("ENGTRACE_LOG", "off").args([
+    alternate.env("ETRA_LOG", "off").args([
         "run",
         "--test",
         "digits@1",
@@ -503,8 +531,7 @@ fn a_same_named_run_on_another_branch_cannot_resolve_a_failure() {
     ]);
     reply(&mut alternate, None, 0);
     let mut cmd = p.command();
-    cmd.env("ENGTRACE_LOG", "off")
-        .args(["activity", "--findings"]);
+    cmd.env("ETRA_LOG", "off").args(["activity", "--findings"]);
     assert_eq!(reply(&mut cmd, None, 0)["data"]["recording"], "disabled");
     let finding = status(&p, "run", "failed");
     assert_eq!(finding["status"], "unknown");
@@ -772,8 +799,7 @@ fn unknown_filters_are_usage_errors_and_an_invalid_actor_is_visible_without_its_
         assert!(codes(&p.fail(&["activity", args[0], args[1]], 2)).contains("usage"));
     }
     let mut cmd = p.command();
-    cmd.env("ENGTRACE_ACTOR", "Private display name")
-        .arg("check");
+    cmd.env("ETRA_ACTOR", "Private display name").arg("check");
     reply(&mut cmd, None, 1);
     let rows = p.ok(&["activity", "--operation", "check"]);
     assert_eq!(events(&rows)[0]["invalid_actor"], true);
@@ -821,7 +847,7 @@ fn an_unused_log_is_distinct_from_a_blocked_location() {
         (PathBuf::from("relative"), "invalid-path"),
     ] {
         let mut cmd = p.command();
-        cmd.env("ENGTRACE_LOG_DIR", path)
+        cmd.env("ETRA_LOG_DIR", path)
             .args(["activity", "--summary"]);
         let data = &reply(&mut cmd, None, 0)["data"];
         assert_eq!(data["recording"], "unavailable");
@@ -836,7 +862,7 @@ fn an_activity_query_expires_abandoned_history_without_following_symlinks() {
     let other = Project::new();
     p.init();
     let mut cmd = other.command();
-    cmd.env("ENGTRACE_LOG_DIR", p.logs()).args([
+    cmd.env("ETRA_LOG_DIR", p.logs()).args([
         "init",
         "--name",
         "Prior project",
@@ -845,7 +871,7 @@ fn an_activity_query_expires_abandoned_history_without_following_symlinks() {
     ]);
     reply(&mut cmd, None, 0);
     let mut cmd = other.command();
-    cmd.env("ENGTRACE_LOG_DIR", p.logs()).arg("activity");
+    cmd.env("ETRA_LOG_DIR", p.logs()).arg("activity");
     let prior = reply(&mut cmd, None, 0)["data"].take();
     let base = p.logs().join("engtrace/activity-v1");
     let abandoned = base.join(prior["project"].as_str().unwrap());

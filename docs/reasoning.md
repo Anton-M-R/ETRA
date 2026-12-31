@@ -6,7 +6,7 @@ The inspection cannot answer that question. A recorded pass can satisfy the sele
 
 ## Read the argument
 
-- Start from `engtrace context KEY --config CONFIG@REV`. A decision follows the selected proposal to the implementations and checks. A part leads to its placements and their purposes. Follow `inputs`, `next` and the controlling files. The briefing shows only relevant links. Check `omitted` and use `why` for the full input graph.
+- Start from `etra context KEY --config CONFIG@REV`. A decision follows the selected proposal to the implementations and checks. A part leads to its placements and their purposes. Follow `inputs`, `next` and the controlling files. The briefing shows only relevant links. Check `omitted` and use `why` for the full input graph.
 - Compare the need, its origin and the failure to prevent. Which source imposes the material? A preference for available stock can be a good reason to choose a design. It does not impose a material on every design.
 - Find the acceptable displacement during exposure and its share of the focus budget. Check the span, supports, load, orientation, temperature and uncertainty. Record unknowns instead of choosing convenient numbers. A calculation for ideal supports gives one case. Justify the load and boundary conditions before treating its result as an upper bound. Compare an existing channel with the proposed bridge. A change to both shape and material cannot isolate the effect of the material.
 - Compare each test's `targets` and `subject_designs` with `credited_for`. Check the procedure, its `test_conditions` and the result's `conditions` against the actual claim. Read the script or inspection report. Check whether a false result would make the command fail.
@@ -17,7 +17,7 @@ The inspection cannot answer that question. A recorded pass can satisfy the sele
 
 Answer the three `questions` for a consequential choice. What fails if the requirement or element goes away? Does existing work suffice? Can a simpler solution remove the need? Keep the answers with the requirement or decision in `assessment`. Explain which observation would reverse the decision in `reopen` on the decision or proposal. Let equivalent routine positions share a reason. Keep their distinct roles and limits.
 
-`prompts` identify facts to examine. Each prompt names a pin and gives the next command as arguments to `engtrace`.
+`prompts` identify facts to examine. Each prompt names a pin and gives the next command as arguments to `etra`.
 
 | Signal | Reason to look |
 | --- | --- |
@@ -56,20 +56,20 @@ Use `open` for an unknown on the draft you own. Record the resolution in `reason
 Try this in a fresh copy of the [reader example](../README.md#try-a-complete-project). It adds one draft.
 
 ```sh
-engtrace save - <<'JSON'
+etra save - <<'JSON'
 {
   "id":"offset-review","kind":"challenge","target":"mount@1",
   "title":"Does the fit check cover the worst alignment error?",
   "reason":"The post and cover can each move within their tolerances."
 }
 JSON
-engtrace find alignment --config kit@1
-engtrace context offset-review --config kit@1 --evidence-details
-engtrace history offset-review
+etra find alignment --config kit@1
+etra context offset-review --config kit@1 --evidence-details
+etra history offset-review
 ```
 
 1. A proposed challenge appears in `challenges` in the working check, applicable configuration checks, `review` and relevant briefings. `find` gives `target` and `challenge_in`. A draft cannot block the release. Withdraw a mistaken draft with `retire` and a reason.
-2. A reviewer who accepts the objection approves that exact revision. For example, `engtrace approve offset-review@1 --reviewed-by NAME`. Only use actual review authority. An open reviewed challenge holds every new release that selects the target ID at or after the questioned revision. This also covers earlier equivalent pins kept after a reviewed title clarification or a new reviewed quote for the same part. A design that explicitly replaces the disputed design inherits the question.
+2. A reviewer who accepts the objection approves that exact revision. For example, `etra approve offset-review@1 --reviewed-by NAME`. Only use actual review authority. An open reviewed challenge holds every new release that selects the target ID at or after the questioned revision. This also covers earlier equivalent pins kept after a reviewed title clarification or a new reviewed quote for the same part. A design that explicitly replaces the disputed design inherits the question.
 3. Use `edit` to propose the answer. Preserve `base`, `title` and the target ID. Advance `target` to the exact revision under review if needed. Add `answer` with the reasoning and `support` with one or more exact evidence pins. Save and inspect the draft. It cannot displace the last reviewed revision.
 4. Preview the answer with `approve PIN --reviewed-by NAME --dry-run`. Follow the `answer-scope` prompt. For each selection under `challenge_in`, run `check --config CONFIG@REV`. Read `causes` on the proposed answer. Each cause includes an explanation and a command in `next`. Each supporting result must be a selected, current, reviewed pass. Check what it covers as described below.
 5. After review, a supported answer closes the objection for that selection. Commit the record and review with the associated changes. The release includes the answer digest and exact support. `verify` reconstructs the original release, including a release that predates the objection.
@@ -90,7 +90,7 @@ For a kit with separate checks on each model, list all required results and keep
 
 The answer reopens if the target changes materially or the required support loses credit, disappears from the selection or no longer applies. Replacing a recorded result needs a fresh review even if the new result passes. To reopen it yourself, remove `answer`, `support` and any `support_mode` and give a new `reason`. The unscoped working check labels answers `unassessed` because it has no selection.
 
-Use `engtrace schema challenge` for the allowed targets. To dispute a result, target the claim or the test and describe the result in `reason`. A rejected measurement still belongs in the evidence history. Do not use a challenge as a substitute for recording a failed run.
+Use `etra schema challenge` for the allowed targets. To dispute a result, target the claim or the test and describe the result in `reason`. A rejected measurement still belongs in the evidence history. Do not use a challenge as a substitute for recording a failed run.
 
 A challenge on an unselected proposal or alternative part appears as `outside-selection`. `option` and `via` give the alternative and the decision or bill that mentions it. The question stays visible without granting credit or blocking the chosen design. To question why the team rejected the alternative, challenge the decision itself. When a selection adopts an option, open reviewed challenges on it apply normally.
 

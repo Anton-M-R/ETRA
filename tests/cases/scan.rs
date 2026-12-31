@@ -98,7 +98,7 @@ fn an_empty_directory_gets_a_next_step_without_a_guessed_scope() {
     assert_eq!(data["groups"], json!([]));
     assert_eq!(data["gaps"][0]["code"], "empty");
     assert!(
-        strings(&data["next"]).contains("engtrace init --name NAME --control GLOB"),
+        strings(&data["next"]).contains("etra init --name NAME --control GLOB"),
         "{}",
         data["next"]
     );
@@ -253,7 +253,7 @@ fn a_register_separates_owned_uncovered_and_outside_files() {
     assert_eq!(data["gaps"][0]["paths"], json!(["firmware/extra.c"]));
     // Only the file that controlled work mentions is an unprotected input.
     assert_eq!(gap(&data, "outside")["paths"], json!(["tools/table.h"]));
-    assert!(!data["next"].to_string().contains("engtrace init"));
+    assert!(!data["next"].to_string().contains("etra init"));
 }
 
 #[test]

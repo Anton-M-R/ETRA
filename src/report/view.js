@@ -199,7 +199,7 @@ function reviewQuestion(row) {
     row.later_pass && note("Later recorded pass",traceLink(row.later_pass)),
     row.subjects && note("Selected subjects",pinLinks(row.subjects)),
     row.named_replacements && note("Named replacements",pinLinks(row.named_replacements)),
-    row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("engtrace "+row.next.join(" ")));
+    row.removed?.map(q=>small(q)),(row.removed || row.failure) && mono("etra "+row.next.join(" ")));
 }
 function challengeStatus(row) {
   const tone=row.blocking?"bad":row.status==="resolved"?"":"warn";
@@ -246,12 +246,12 @@ function detailsFor(n) {
       if(row.option) detail.append(note("Not selected",traceLink(row.option)),note("Considered in",pinLinks(row.via)));
       if(row.previous_selection) detail.append(note("Earlier configuration",traceLink(row.previous_selection)),
         note("Earlier subject",traceLink(row.previous_target)),note("Review the change","Check whether this question applies to the replacement."),
-        note("Earlier context",mono("engtrace "+row.next.join(" "))));
+        note("Earlier context",mono("etra "+row.next.join(" "))));
       else if(row.previous_target) detail.append(note("Review the change",
         "A trial links the two designs. Check whether the question still applies. An earlier answer gives the new design no approval."));
       if(row.possible_replacements?.length) detail.append(note("Possible replacements",pinLinks(row.possible_replacements)));
       for(const cause of row.causes) detail.append(note(cause.code,
-        div("item",traceLink(cause.pin),cause.message,mono("engtrace "+cause.next.join(" ")))));
+        div("item",traceLink(cause.pin),cause.message,mono("etra "+cause.next.join(" ")))));
     }
     detail.append(note("Question about",traceLink(n.target)));
     if(n.answer) {
@@ -263,7 +263,7 @@ function detailsFor(n) {
         if(rest.length) detail.append(note("Other listed results",pinLinks(rest)));
       } else detail.append(note("Supporting results",pinLinks(n.support)));
     }
-    detail.append(note("History",mono("engtrace history "+n.pin)));
+    detail.append(note("History",mono("etra history "+n.pin)));
   }
   const result=evidence.get(n.pin) || n.evidence;
   if (result) {
@@ -290,7 +290,7 @@ function detailsFor(n) {
       if(result.uncertainty) detail.append(note("Uncertainty",result.uncertainty));
       if(result.argv) detail.append(note("Tool",result.tool),note("Command arguments",mono(JSON.stringify(result.argv))));
     } else {
-      detail.append(note("Saved details",div("",mono("engtrace show "+n.pin),
+      detail.append(note("Saved details",div("",mono("etra show "+n.pin),
         small("Or export with --evidence-details. Check for sensitive text before sharing."))));
     }
   }
@@ -746,7 +746,7 @@ for(const dialog of document.querySelectorAll("dialog")) {
 }
 
 const snapshot=document.body.dataset.snapshot;
-const refresh=["engtrace report",configuration,check.base && "--base "+check.base,
+const refresh=["etra report",configuration,check.base && "--base "+check.base,
   check.mode==="incremental" && "--incremental",bill?.stock && "--stock "+bill.stock,
   bill?.built && "--built "+bill.built.pin,activity && "--activity",review?.evidence_details && "--evidence-details",
   "--output report.html"];
@@ -763,7 +763,7 @@ const roleQuestions=check.prompts.filter(q=>q.code==="separate-roles");
 const earlierTrials=check.prompts.filter(q=>q.code==="removed-target");
 const deferred=check.deferred?.length||0;
 const title=selected?.title || "Working register";
-document.title=title+" · "+report.project+" · Engineering Trace";
+document.title=title+" · "+report.project+" · ETRA";
 $("#project").textContent=report.project;
 $("#scope").textContent=configuration?"Configuration":check.mode==="incremental"?"Incremental coverage":"Working coverage";
 $("h1").textContent=title;
@@ -799,7 +799,7 @@ if(bill?.built) {
     $("#as-built-tab").focus();
   },gaps.join(" · ")+" ›"));
 }
-$("#version").textContent="engtrace "+report.version;
+$("#version").textContent="ETRA "+report.version;
 navigate("review");
 const firstBlocker=$("#review .finding [data-pin]")?.dataset.pin;
 inspect(firstBlocker || check.matrix[0]?.requirement || configuration || check.pins[0],false,false);

@@ -15,10 +15,10 @@ work=$(mktemp -d)
 cargo run --release --locked --example scale -- "$work/medium" 10 100 32
 cargo run --release --locked --example scale -- "$work/large" 100 100 128
 cd "$work/large"
-engtrace why part-7000 --config kit
-engtrace impact native/bank-70.json --config kit
-time engtrace check --config kit > "$work/check.json"
-time engtrace bom kit --stock shelf > "$work/order.json"
+etra why part-7000 --config kit
+etra impact native/bank-70.json --config kit
+time etra check --config kit > "$work/check.json"
+time etra bom kit --stock shelf > "$work/order.json"
 ```
 
 The large project has 10,000 individual sensor positions. Every part has two commercial revisions. The bill specifies two of each card. A stock count lists one of each earlier offer. Expect 10,000 paths, EUR 2,000 installed and EUR 1,000 to buy. The synthetic inspection report exists for timing. It supplies no physical evidence.
@@ -41,7 +41,7 @@ Small differences between adjacent rows are within normal variation. The first l
 
 ### Ask several questions at once
 
-On the same large fixture at `653b706`, twenty separate `impact` queries took 16.65 seconds in one run. A client read `engtrace --compact graph --config kit` once, indexed file owners and walked reverse edges from each of the same twenty files. This took 0.88 seconds including JSON parsing. All the returned nodes and edges matched. The client read 1.86 MB of graph data instead of 0.39 MB of individual answers.
+On the same large fixture at `653b706`, twenty separate `impact` queries took 16.65 seconds in one run. A client read `etra --compact graph --config kit` once, indexed file owners and walked reverse edges from each of the same twenty files. This took 0.88 seconds including JSON parsing. All the returned nodes and edges matched. The client read 1.86 MB of graph data instead of 0.39 MB of individual answers.
 
 For a batch on a fixed snapshot, a local script can pass only the relevant results to the agent. This comparison used ordinary file dependencies. A graph walk alone can miss rules such as position coupling. Use the CLI to check actual selections, evidence and working changes.
 

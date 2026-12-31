@@ -7,9 +7,9 @@ Start in a fresh [reader example](../README.md#try-a-complete-project) without `
 The [interface file](../examples/reader/mechanical/interface.json) sets the hole diameter to 3.6 mm. Find the requirement behind it, the designs that use it and the result that covers them.
 
 ```sh
-engtrace why mount --config kit
-engtrace impact mechanical/interface.json --config kit
-engtrace show fit-run@1
+etra why mount --config kit
+etra impact mechanical/interface.json --config kit
+etra show fit-run@1
 cat checks/fit.py mechanical/model.py
 ```
 
@@ -26,14 +26,14 @@ Run these commands only in the new reader directory. Use a Git identity that can
 git init -q
 git add .engtrace checks electrical mechanical
 git commit -qm "Record bench inputs"
-engtrace release bench kit@1
+etra release bench kit@1
 git add .engtrace/releases/bench.json
 git commit -qm "Freeze the bench configuration"
-engtrace verify bench
-engtrace bom --release bench
+etra verify bench
+etra bom --release bench
 ```
 
-After you change the hole diameter, repeat `engtrace verify bench`. It reads the original inputs from Git.
+After you change the hole diameter, repeat `etra verify bench`. It reads the original inputs from Git.
 
 </details>
 
@@ -46,10 +46,10 @@ set_hole() {
   file=mechanical/interface.json
   jq --argjson mm "$1" '.parameters.hole.value = $mm' "$file" > "$file.new" &&
     mv "$file.new" "$file" &&
-    engtrace edit mount | jq -e .data | engtrace save -
+    etra edit mount | jq -e .data | etra save -
 }
 set_hole 3.4
-engtrace report kit@1 --output ../reader.html || test "$?" -eq 1
+etra report kit@1 --output ../reader.html || test "$?" -eq 1
 ```
 
 The report command exits with 1 because it found problems. Open or reload `reader.html` in the parent directory. In **Review**, scroll to **Verification** and select **Locate two opposed posts**. The report marks `fit-run@1` for review. The previous pass used the 3.6 mm holes. The electrical result, `ratio-run@1`, still applies.
@@ -57,14 +57,14 @@ The report command exits with 1 because it found problems. Open or reload `reade
 The warning tells you to repeat the calculation. It does not predict whether the new holes fit. Preview the affected consumers in the selection. For the first trial, draft only the two designs and the test. Review both previews before you write.
 
 ```sh
-engtrace repin --replace mount@1=mount@2 --config kit@1 --dry-run
-engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run
-engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1
+etra repin --replace mount@1=mount@2 --config kit@1 --dry-run
+etra repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run
+etra repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1
 tool=$(python3 --version)
-engtrace run --id fit-run --base fit-run@1 --test fit@2 \
+etra run --id fit-run --base fit-run@1 --test fit@2 \
   --subject carrier@2 --subject cover@2 --tool "$tool" \
   --capture-stdout -- python3 -B checks/fit.py || test "$?" -eq 1
-engtrace show fit-run@2
+etra show fit-run@2
 ```
 
 The result is a failure at 0.0700 mm. Keep this revision. A failed trial with later subjects does not disqualify an earlier release. The working interface has changed, so the earlier working selection no longer matches its file.
@@ -75,27 +75,27 @@ Try 3.5 mm. The draft at 3.4 mm is the base of each changed record. The earlier 
 
 ```sh
 set_hole 3.5
-engtrace repin --replace mount@2=mount@3 carrier@2 cover@2 fit@2
-engtrace run --id fit-run --base fit-run@2 --test fit@3 \
+etra repin --replace mount@2=mount@3 carrier@2 cover@2 fit@2
+etra run --id fit-run --base fit-run@2 --test fit@3 \
   --subject carrier@3 --subject cover@3 --tool "$tool" \
   --capture-stdout -- python3 -B checks/fit.py
-engtrace diff fit-run@2 fit-run@3
-engtrace repin --replace carrier@1=carrier@3 --replace cover@1=cover@3 \
+etra diff fit-run@2 fit-run@3
+etra repin --replace carrier@1=carrier@3 --replace cover@1=cover@3 \
   --replace fit-run@1=fit-run@3 device@1 materials@1 kit@1
-engtrace check --config kit@2 || test "$?" -eq 1
+etra check --config kit@2 || test "$?" -eq 1
 ```
 
 The calculated clearance is now 0.1200 mm. The gate blocks the draft selection. Review the dimension, both consumers, the procedure, the observation and the assembly changes. For this synthetic exercise, accept the 0.0200 mm margin and the unchanged cost estimate. Keep real supplier or fit questions open until you have answers.
 
 ```sh
-engtrace diff mount@1 mount@3
-engtrace review kit@2
-engtrace bom kit@2
-engtrace approve mount@3 carrier@3 cover@3 fit@3 fit-run@3 \
+etra diff mount@1 mount@3
+etra review kit@2
+etra bom kit@2
+etra approve mount@3 carrier@3 cover@3 fit@3 fit-run@3 \
   device@2 materials@2 kit@2 --reviewed-by Example
-engtrace check --config kit@2
-engtrace matrix kit@2
-engtrace history fit-run
+etra check --config kit@2
+etra matrix kit@2
+etra history fit-run
 ```
 
 The matrix now credits `fit-run@3` for `carrier@3` and `cover@3`. It still credits `ratio-run@1` for the divider. Inspect `retests` in the check for the failed trial and the reviewed repeat. This check covers the calculation only. For native outputs, regenerate and inspect the solids, then save the changed designs explicitly before updating consumers.

@@ -175,7 +175,7 @@ pub fn unseal(data: &Value, label: &str) -> Result<()> {
     ensure!(
         hash.as_ref().and_then(Value::as_str) == Some(digest(&encode(&body)).as_str()),
         "modified",
-        "{label} changed outside engtrace"
+        "{label} changed outside ETRA"
     );
     Ok(())
 }

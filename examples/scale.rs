@@ -1,6 +1,6 @@
 //! Build a disposable, synthetic register to time the installed CLI independently.
 use clap::Parser;
-use engtrace::{
+use etra::{
     sources,
     store::{Store, init},
 };
@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     init(&root, "Scanner", &["native/**".into()], &[])?;
     let mut store = Store::load(&root)?;
     // Reuse a single index for setup. Timed CLI reads must reload the files.
-    let mut insert = |data: Value| -> engtrace::error::Result<String> {
+    let mut insert = |data: Value| -> etra::error::Result<String> {
         let rec = store.save(data, Some("Synthetic fixture"), None, None, false)?;
         let pin = rec["pin"].as_str().unwrap().to_owned();
         let spec = sources::effective(&rec)?;

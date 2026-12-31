@@ -239,7 +239,7 @@ pub fn generated(profile: &str, native: bool) -> Project {
     let mut p = Project::new();
     let mut cmd = std::process::Command::new("python3");
     p.isolate(&mut cmd);
-    cmd.env("ENGTRACE_BIN", binary()).current_dir(&p.root);
+    cmd.env("ETRA_BIN", binary()).current_dir(&p.root);
     p.root = p.root.join(profile);
     cmd.arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/create.py"))
         .arg(profile)

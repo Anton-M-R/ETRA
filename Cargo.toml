@@ -1,11 +1,11 @@
 [package]
-name = "engtrace"
-version = "1.0.0"
+name = "etra"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.88"
-description = "Inspect versioned engineering decisions, source changes and release evidence in Git."
+description = "ETRA inspects versioned engineering decisions, source changes and release evidence in Git."
 license = "MIT"
-repository = "https://github.com/Anton-M-R/engineering-trace"
+repository = "https://github.com/Anton-M-R/ETRA"
 publish = false
 
 [dependencies]

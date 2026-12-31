@@ -9,15 +9,15 @@ To [challenge a requirement or decision](reasoning.md), compare `prompts`, `chec
 In the [example reader](../README.md#try-a-complete-project), start with a request to reduce the cover holes to 3.4 mm.
 
 ```sh
-engtrace find cover hole
-engtrace find mechanical/interface.json
-engtrace context cover --config kit@1
+etra find cover hole
+etra find mechanical/interface.json
+etra context cover --config kit@1
 ```
 
 1. Read `data.matches` and `data.configurations`. A match gives the exact `key`, its state and the matched terms. Compare the configurations that use it with those that list it as another option. Check the project index if the same terms apply to several subsystems.
-2. Select a configuration by its pin. A bare `--config kit` follows the latest revision, including a draft. Compare `latest`, `latest_reviewed` and `pin`. A release name in the briefing is a reference. Use `engtrace verify NAME` to check the original Git data.
+2. Select a configuration by its pin. A bare `--config kit` follows the latest revision, including a draft. Compare `latest`, `latest_reviewed` and `pin`. A release name in the briefing is a reference. Use `etra verify NAME` to check the original Git data.
 3. Read `target` and `requirements`. Follow `mount@1` in `interfaces`. Compare its saved dimensions with the controlling file. The joint fit includes `carrier@1` and `cover@1`. In `checks`, `fit-run@1` applies to those original inputs. The smaller holes need a new result. [Check both trials](fit-change.md).
-4. Read `diagnostics`, `coverage` and `omitted` before drawing conclusions. Follow the argument lists in `next` with `engtrace`. Inspect the affected consumers across other configurations before an edit.
+4. Read `diagnostics`, `coverage` and `omitted` before drawing conclusions. Follow the argument lists in `next` with `etra`. Inspect the affected consumers across other configurations before an edit.
 
 `find` matches any term as a case-insensitive substring. It searches IDs, titles, reasons, criteria, goals, parameter names, source paths, SKUs, references, nets and component values. More terms and exact matches rank first. A single project-relative path can also return `path.owners` or a coverage gap. A binding identifies a source. The configuration check tests whether the saved values still match.
 
@@ -49,8 +49,8 @@ A quote edit and a design substitution can have different effects. If a substitu
 ## Inspect cost and stock
 
 ```sh
-engtrace context circuit:R1 --config kit@1 --cost
-engtrace context film --config kit@1 --cost
+etra context circuit:R1 --config kit@1 --cost
+etra context film --config kit@1 --cost
 ```
 
 For R1 the installed subtotal covers one resistor. The order total includes both uses of the same item. The part view keeps the two roles separate. `cost.lines` gives the matching assembly paths. `cost.installed_cost` is their subtotal by currency. Check `estimated`, `unpriced` and `status`. An empty match or an unpriced part leaves a gap.

@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Args)]
 pub struct Context {
-    /// An ID, exact revision or SCHEMATIC[@REV]:REF. Use engtrace find for words and paths.
+    /// An ID, exact revision or SCHEMATIC[@REV]:REF. Use etra find for words and paths.
     key: String,
     /// ID or pin. Omit to list candidates without selecting one.
     #[arg(long)]
@@ -163,9 +163,12 @@ fn locate(g: &Graph, config: &str, key: &str) -> Result<(String, String, Option<
                     p
                 } else {
                     g.store.resolve(key).map_err(|_| {
-                        Error::new("unknown",format!(
-                            "Unknown target {key:?}. Use engtrace find WORDS to list candidates."
-                        ))
+                        Error::new(
+                            "unknown",
+                            format!(
+                                "Unknown target {key:?}. Use etra find WORDS to list candidates."
+                            ),
+                        )
                     })?
                 }
             }

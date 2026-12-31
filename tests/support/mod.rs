@@ -25,11 +25,12 @@ pub struct Project {
 }
 
 pub fn binary() -> PathBuf {
-    std::env::var_os("ENGTRACE_BIN")
+    std::env::var_os("ETRA_BIN")
+        .or_else(|| std::env::var_os("ENGTRACE_BIN"))
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_engtrace")))
+        .unwrap_or_else(|| PathBuf::from(env!("CARGO_BIN_EXE_etra")))
         .canonicalize()
-        .expect("locate engtrace")
+        .expect("locate etra")
 }
 
 impl Project {
@@ -62,7 +63,10 @@ impl Project {
                 "GIT_CEILING_DIRECTORIES",
                 self._temp.path().canonicalize().unwrap(),
             )
-            .env("ENGTRACE_LOG_DIR", self.logs())
+            .env("ETRA_LOG_DIR", self.logs())
+            .env_remove("ETRA_LOG")
+            .env_remove("ETRA_ACTOR")
+            .env_remove("ENGTRACE_LOG_DIR")
             .env_remove("ENGTRACE_LOG")
             .env_remove("ENGTRACE_ACTOR");
     }
@@ -70,7 +74,7 @@ impl Project {
     pub fn command(&self) -> Command {
         let mut cmd = match &self.path {
             Some(path) => {
-                let mut cmd = Command::new("engtrace");
+                let mut cmd = Command::new("etra");
                 cmd.env("PATH", path);
                 cmd
             }

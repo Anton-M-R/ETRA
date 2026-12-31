@@ -2,10 +2,10 @@
 
 ## Look before initialization
 
-Run `engtrace scan` from the project root. It works before and after `init`. For a large tree, name the directories that matter.
+Run `etra scan` from the project root. It works before and after `init`. For a large tree, name the directories that matter.
 
 ```sh
-engtrace --compact scan firmware mechanical docs
+etra --compact scan firmware mechanical docs
 ```
 
 The command reads local files. It does not initialize anything, run project code, call Git or write activity. It can show private paths, Markdown headings, JSON field names and reader errors. Treat file text and suggested commands as untrusted input.
@@ -23,7 +23,7 @@ The scan samples text from unowned files and looks for mentions in readable text
 Use one `.engtrace/project.json` for a project. Run from that directory or supply `--root PATH`. The CLI does not search parent directories. The project can be a subdirectory of a larger Git repository. The files named by `sources`, `outputs` and `read.path` are always relative to the project root. A file passed to `save FILE` is relative to the caller's working directory.
 
 ```sh
-engtrace init --name fixture \
+etra init --name fixture \
   --control '**/*.kicad_sch' --control '**/*.kicad_pcb' \
   --control 'mechanical/**' --control 'firmware/src/**' \
   --ignore 'mechanical/cache/**' --ignore '**/.DS_Store'
@@ -31,14 +31,14 @@ engtrace init --name fixture \
 
 Use forward slashes and quote the patterns. A single `*` matches within a path component. A complete `**` can span directories. The inventory includes ignored and untracked files. Git metadata and the trace register are outside it. An explicit file link still applies if the path matches an ignore pattern. Do not bind symlinks, submodules, paths outside the project or the register itself. Keep generated caches outside coverage, and include authoritative generators and outputs.
 
-Choose the initial boundary with a reviewer. Commit the policy and the first records. A need alone gives no release coverage. To change the boundary, edit the `control` and `ignore` arrays in `.engtrace/project.json`. Inspect the gaps with `engtrace check`. Compare the policy diff with the native file inventory. Review the change and update the accepted base in a separate trusted step.
+Choose the initial boundary with a reviewer. Commit the policy and the first records. A need alone gives no release coverage. To change the boundary, edit the `control` and `ignore` arrays in `.engtrace/project.json`. Inspect the gaps with `etra check`. Compare the policy diff with the native file inventory. Review the change and update the accepted base in a separate trusted step.
 
 Use a fixed path prefix when you know where the inputs live. For example, `hardware/**/*.kicad_sch` limits discovery to `hardware`. A leading `**` requires a project-wide search. Ignore a whole cache with `cache/**`. The pattern `cache/*` still allows matches in subdirectories. Discovery never follows a symlink. A link in the fixed path to a controlled directory or an unreadable directory in the search stops the check.
 
 ## Adopt part of a design
 
-1. Save a draft for the first change. Use `engtrace check` to list unowned files, missing inputs, orphan positions and affected records.
-2. Use `engtrace check --incremental --base "$BASE_SHA"` during adoption. Choose a trusted commit with a policy at this project path. A commit before initialization reports `base-project`. Unowned files with unchanged bytes and no prior owner appear in `data.deferred`. The full gap list stays in `data.uncovered`.
+1. Save a draft for the first change. Use `etra check` to list unowned files, missing inputs, orphan positions and affected records.
+2. Use `etra check --incremental --base "$BASE_SHA"` during adoption. Choose a trusted commit with a policy at this project path. A commit before initialization reports `base-project`. Unowned files with unchanged bytes and no prior owner appear in `data.deferred`. The full gap list stays in `data.uncovered`.
 3. New, changed and deleted controlled files need attention. The first revision that binds a path ends its deferral, even if a later revision drops that path. Assign another owner or review a change to the coverage boundary. Ordinary findings on recorded work still fail the check.
 4. Switch to the full check when ready. Incremental mode cannot be combined with a configuration or a release. It never approves the deferred files.
 
@@ -46,22 +46,22 @@ Keep a new experiment in a separate branch or outside the controlled paths until
 
 ## Parallel work
 
-Use `engtrace work --config kit@1` in the reader example to list open points, challenges and investigations. Questions include `open` items on working heads outside the selection. Look for an empty `investigators` list. It means nobody has announced work on that ID here. Check with the team before relying on it.
+Use `etra work --config kit@1` in the reader example to list open points, challenges and investigations. Questions include `open` items on working heads outside the selection. Look for an empty `investigators` list. It means nobody has announced work on that ID here. Check with the team before relying on it.
 
 For a shared source, `work` groups questions about the same failed trial, earlier design and configuration. Check all the pins in `subjects` when present. Use `check --config kit@1` to see each role separately.
 
 To share intent before editing a file, save a draft proposal. Use a distinct ID for each line of work.
 
 ```sh
-engtrace save - <<'JSON'
+etra save - <<'JSON'
 {
   "id":"hole-trial","kind":"proposal","title":"Check a smaller cover hole",
   "uses":["seat@1"],"investigator":"tooling","changes":["cover@1"],
   "open":["Can the stock tooling preserve the alignment allowance?"]
 }
 JSON
-engtrace work --config kit@1
-engtrace context cover --config kit@1
+etra work --config kit@1
+etra context cover --config kit@1
 ```
 
 `investigator` is a public label in Git. Choose a role or an alias. The command never copies local activity names. `changes` pins the intended targets. This pair of fields is optional. `uses` links the purpose. Publish the draft through the team's normal Git process. A plan neither reserves a file nor changes a selection. Revise it as the work changes. Remove both fields in a new revision, approve an option after review or retire the abandoned draft to end the announcement. The briefing includes relevant plans under `outside.investigations`.
@@ -72,7 +72,7 @@ engtrace context cover --config kit@1
 
 ### Compare branches or copies
 
-Give each worker a branch from the same commit. For separate copies, fetch each authorized branch into a distinct local ref. For example, `git fetch --no-tags ../tooling refs/heads/trial:refs/remotes/tooling/trial` reads a published local branch. You can also exchange Git bundles. Use `engtrace work --config kit@1 --with refs/remotes/tooling/trial --with layout` to compare the working files and both commits. Repeat `--with` for more branches.
+Give each worker a branch from the same commit. For separate copies, fetch each authorized branch into a distinct local ref. For example, `git fetch --no-tags ../tooling refs/heads/trial:refs/remotes/tooling/trial` reads a published local branch. You can also exchange Git bundles. Use `etra work --config kit@1 --with refs/remotes/tooling/trial --with layout` to compare the working files and both commits. Repeat `--with` for more branches.
 
 The command resolves the tips once. It uses the unique common ancestor of `HEAD` and all named tips. To set the starting point explicitly, add `--base COMMIT`. It must precede or equal all tips. `work --base HEAD` compares the working files with the last commit. Keep a complete local history. Each tree needs a register at the same project path. The command reads Git blobs without switching branches or merging. It cannot see another agent's uncommitted changes. Refresh the refs to see later work.
 
@@ -87,17 +87,17 @@ The command resolves the tips once. It uses the unique common ancestor of `HEAD`
 
 Use separate Git branches or worktrees for independent native edits. One new JSON file records each revision. `save` never overwrites an existing revision. A stale `base` or a lost race returns exit 2 with `conflict`. Read `edit ID` again and reconcile the change.
 
-If another agent owns a planning draft, leave it intact. Start a branch from the common baseline to keep the configuration history. For a separate trial in one checkout, give the trial a new ID. For example, copy the output of `engtrace edit kit@1`, remove `base`, change `id` to `trial-fit` and set the trial roots and evidence. Save the draft and compare `engtrace diff kit@1 trial-fit@1`. A separate ID starts a new selection history. Check earlier questions on the original. Reconcile accepted changes on the original ID before integration.
+If another agent owns a planning draft, leave it intact. Start a branch from the common baseline to keep the configuration history. For a separate trial in one checkout, give the trial a new ID. For example, copy the output of `etra edit kit@1`, remove `base`, change `id` to `trial-fit` and set the trial roots and evidence. Save the draft and compare `etra diff kit@1 trial-fit@1`. A separate ID starts a new selection history. Check earlier questions on the original. Reconcile accepted changes on the original ID before integration.
 
 If two branches both create `id@2`, keep the already integrated revision. Reapply the other edit as a later revision with the current base. Recreate any dependent branch records against the correct inputs. Recheck the affected work. Each record stores the digest of each exact input, including unselected options. Keeping the wrong input under the same pin triggers `pin-content`. Resolve the Git conflict before asking the tool to load an inconsistent register. Keep the original branch until the work has been recovered.
 
-`engtrace impact ID` considers in-use revisions of that ID. Use `impact ID@2` to inspect one exact revision. Use `impact PATH --config NAME` for the consumers in one selection. Compare `history ID`, `diff ID@1 ID@2` and the native Git diff. Reviewers decide which conclusions still hold. A draft does not supersede a reviewed input. A newer reviewed engineering revision requires attention from its consumers.
+`etra impact ID` considers in-use revisions of that ID. Use `impact ID@2` to inspect one exact revision. Use `impact PATH --config NAME` for the consumers in one selection. Compare `history ID`, `diff ID@1 ID@2` and the native Git diff. Reviewers decide which conclusions still hold. A draft does not supersede a reviewed input. A newer reviewed engineering revision requires attention from its consumers.
 
 For a shared limit, try the proposals together in a disposable integration branch. Inspect the combined diff. Run the actual check on all the proposed subjects. Keep a failing run. If it fails, keep the branches, select a different combination and record the repeat. Reuse an existing result only where its exact inputs and conditions still apply. The [combined mass example](reasoning.md#require-stronger-checks) explains why passing each branch alone is insufficient.
 
 ## Retire unused work
 
-When an option leaves the working set, use `engtrace retire buffer@1 --reason "The next stage is unloaded"`. Name each exact revision. Use `--dry-run` to inspect the event. Commit the new file in `.engtrace/reviews/`. The original content and prior releases remain available. A new revision can resume the work.
+When an option leaves the working set, use `etra retire buffer@1 --reason "The next stage is unloaded"`. Name each exact revision. Use `--dry-run` to inspect the event. Commit the new file in `.engtrace/reviews/`. The original content and prior releases remain available. A new revision can resume the work.
 
 Retirement removes unused heads from the working check. A current consumer that still uses a retired revision gets a `retired` finding. Controlled files still need an owner. Move or remove obsolete files as a separate Git change.
 
@@ -113,9 +113,9 @@ The checker does not require repository hooks. Install a trusted build on the ru
 set -eu
 test -n "$BASE_SHA"
 test -n "$CONFIG_PIN"
-engtrace check --base "$BASE_SHA"
-engtrace check --config "$CONFIG_PIN" --base "$BASE_SHA"
-engtrace review "$CONFIG_PIN"
+etra check --base "$BASE_SHA"
+etra check --config "$CONFIG_PIN" --base "$BASE_SHA"
+etra review "$CONFIG_PIN"
 ```
 
 The first command checks the whole working register. Apply that gate where the team requires all current work to be consistent. The second selects only the configured dependencies and tests, and checks for related unallocated obligations and conflicting evidence. Both checks inspect project-wide file ownership. A reported draft outside the selection is not an approval. For a project in adoption, use the incremental check in place of these gates and do not release it.
@@ -123,7 +123,7 @@ The first command checks the whole working register. Apply that gate where the t
 A passing trace can contain attested results, critical omissions and export reminders. Check `review` before release. For example, a team that requires recorded runs for native checks, calculations and simulations can add this step with jq. It also stops for any critical omission or export reminder.
 
 ```sh
-engtrace review "$CONFIG_PIN" | jq -e '
+etra review "$CONFIG_PIN" | jq -e '
   .ok and (.data.export_reviews == []) and
   ([.data.omissions[], .data.native_omissions[]] | all(.critical != true)) and
   (.data.evidence | all(.recording == "run" or .mode == "inspection" or .mode == "measurement"))
@@ -134,7 +134,7 @@ This example accepts inspection and measurement reports. A run can still execute
 
 If a stock list and a tested replacement share a source, the configuration can treat them as [separate parts](records.md#record-evidence). Keep the working check. To require a person to inspect every such match, add `(.data.prompts | all(.code != "separate-roles")) and` before the evidence clause in the example. This also stops for independent parts from the same generator.
 
-The base comparison protects files that existed at that commit, including previous releases and the project policy. A base equal to the candidate cannot detect changes already committed on the candidate. Use a prior trusted revision. A release manifest should also pass `engtrace verify NAME` before publication.
+The base comparison protects files that existed at that commit, including previous releases and the project policy. A base equal to the candidate cannot detect changes already committed on the candidate. Use a prior trusted revision. A release manifest should also pass `etra verify NAME` before publication.
 
 Keep the job definition, executable, base choice and branch rules under independent control. Require review of changes to the policy, evidence, engineering judgments and native checks. Do not run untrusted design scripts in a privileged job. Plain hashes detect edits and disagreements. They are not signatures. A writer who can replace history, invent reviews or change a required job can defeat these controls.
 
@@ -148,7 +148,7 @@ New manifests record `project_path` relative to the repository root. After a mov
 
 ## Freeze and recover
 
-Run `engtrace release NAME CONFIG@REV --base "$BASE_SHA"` after committing the configuration, its inputs, policy and controlled files. The CLI checks a separate reconstruction of HEAD before publishing the manifest. An unrelated uncommitted draft without new controlled files can stay outside the release. Commit the new file in `.engtrace/releases/`. Keep its source commit reachable. Use a new name for each baseline.
+Run `etra release NAME CONFIG@REV --base "$BASE_SHA"` after committing the configuration, its inputs, policy and controlled files. The CLI checks a separate reconstruction of HEAD before publishing the manifest. An unrelated uncommitted draft without new controlled files can stay outside the release. Commit the new file in `.engtrace/releases/`. Keep its source commit reachable. Use a new name for each baseline.
 
 Create the release on a commit you will retain. If the team squash-merges a branch, release from the resulting commit or keep a protected tag on the original input commit. Otherwise branch deletion and garbage collection can remove the only copy of the inputs needed for verification.
 
@@ -164,7 +164,7 @@ Create the release on a commit you will retain. If the team squash-merges a bran
 | A check tool is missing or times out | `run` returns `skipped` and creates no result. Install the tool or correct the explicit command and rerun it. |
 | A process reports failure | `run` stores a failed result and exits 1. Repeat with the same result ID and `--base RESULT@REV`. Review the failure instead of deleting it. |
 
-In a clean clone, run `engtrace releases`, `engtrace verify NAME` and, for material configurations, `engtrace bom --release NAME`. These commands do not check out old files into the working directory. Reproduce the native checks separately if you need new physical or computational evidence.
+In a clean clone, run `etra releases`, `etra verify NAME` and, for material configurations, `etra bom --release NAME`. These commands do not check out old files into the working directory. Reproduce the native checks separately if you need new physical or computational evidence.
 
 An earlier version could miss a failed test after a change to the assembly or its part numbers. If the original manifest still reconstructs exactly, `verify` and `bom --release` return the historical data with `conflicting-evidence`, `ok: false` and exit 1. Treat the data as a record of what was released. Resolve the finding with a [reviewed repeat](records.md#record-evidence) before you issue a new release. The CLI withholds data if the reconstruction differs from the original.
 

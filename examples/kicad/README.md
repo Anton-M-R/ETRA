@@ -1,6 +1,6 @@
 # KiCad netlist sample
 
-This directory holds a synthetic KiCad 10 project and its netlist export. The tests for `engtrace kicad` read the export.
+This directory holds a synthetic KiCad 10 project and its netlist export. The tests for `etra kicad` read the export.
 
 | File | Content |
 | --- | --- |

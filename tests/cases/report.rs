@@ -357,10 +357,17 @@ fn guard_the_register_sources_and_unrelated_files_before_an_atomic_refresh() {
     let p = Project::new();
     let config = software(&p);
     p.save("unit", "configuration", "Test", config);
-    let dest = p.root.join("output.html");
+    let dest = p.write(
+        "output.html",
+        "<!doctype html>\n<!-- Engineering Trace report -->\n<html></html>",
+    );
     let args = ["report", "unit", "--output", dest.to_str().unwrap()];
     p.ok(&args);
     let original = fs::read(&dest).unwrap();
+    let html = std::str::from_utf8(&original).unwrap();
+    assert!(html.contains("<title>ETRA</title>"));
+    assert!(html.contains("etra report"));
+    assert!(!html.contains("Engineering Trace"));
     p.fail(
         &["report", "missing", "--output", dest.to_str().unwrap()],
         2,

@@ -227,7 +227,7 @@ impl Find {
             .collect();
         Ok(bounded(
             json!({"matches":matches,"configurations":configs,"path":path,
-            "next":"Choose an exact key and configuration. Use engtrace context KEY --config ID@REV for linked work or engtrace show ID@REV for an option."}),
+            "next":"Choose an exact key and configuration. Use etra context KEY --config ID@REV for linked work or etra show ID@REV for an option."}),
             self.limit,
             &mut Vec::new(),
         ))

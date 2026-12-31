@@ -19,20 +19,20 @@ git archive "$commit" Cargo.toml Cargo.lock LICENSE README.md docs examples src 
 cd "$tmp/source"
 export CARGO_TARGET_DIR="$tmp/target"
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$tmp=/build"$'\x1f'"--remap-path-prefix=$HOME=/builder"
-ENGTRACE_BUILD_COMMIT="$commit" cargo build --release --locked --target "$host"
-cp "$CARGO_TARGET_DIR/$host/release/engtrace" .
+ETRA_BUILD_COMMIT="$commit" cargo build --release --locked --target "$host"
+cp "$CARGO_TARGET_DIR/$host/release/etra" .
 cargo metadata --format-version 1 --locked --filter-platform "$host" > "$tmp/meta"
-version=$(jq -er '.packages[] | select(.name == "engtrace") | .version' "$tmp/meta")
-name="engtrace-$version-$(uname -s)-$(uname -m)"
-./engtrace --version | grep -Fx "engtrace $version"
-./engtrace --version | grep -Fx "Build commit $commit"
+version=$(jq -er '.packages[] | select(.name == "etra") | .version' "$tmp/meta")
+name="etra-$version-$(uname -s)-$(uname -m)"
+./etra --version | grep -Fx "etra $version"
+./etra --version | grep -Fx "Build commit $commit"
 printf '%s\n%s\n%s\n' "$name" "$commit" "$(rustc -vV)" > BUILD.txt
 
 # Include notices for the actual dependency tree, including build tools.
 mkdir THIRD_PARTY
 cp "$(rustc --print sysroot)/share/doc/rust/COPYRIGHT-library.html" THIRD_PARTY/RUST-COPYRIGHT-library.html
 cargo tree --locked --target "$host" -e normal,build --prefix none --no-dedupe |
-    awk '$1 != "engtrace" {print $1 "-" substr($2,2)}' | sort -u > "$tmp/used"
+    awk '$1 != "etra" {print $1 "-" substr($2,2)}' | sort -u > "$tmp/used"
 jq -r '.packages[] | [.name+"-"+.version, .manifest_path] | @tsv' "$tmp/meta" > "$tmp/paths"
 while IFS=$'\t' read -r crate manifest; do
     grep -Fxq "$crate" "$tmp/used" || continue

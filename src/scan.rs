@@ -867,11 +867,11 @@ impl Scan {
             ));
         }
         if store.is_some() {
-            next.push("Complete one draft with the fields in needs. Validate it with engtrace save FILE --dry-run.".to_owned());
-            next.push("engtrace check --incremental --base BASE".to_owned());
+            next.push("Complete one draft with the fields in needs. Validate it with etra save FILE --dry-run.".to_owned());
+            next.push("etra check --incremental --base BASE".to_owned());
         } else if globs.is_empty() {
-            next.push("engtrace schema need".to_owned());
-            next.push("engtrace init --name NAME --control GLOB".to_owned());
+            next.push("etra schema need".to_owned());
+            next.push("etra init --name NAME --control GLOB".to_owned());
         } else {
             // A pattern for a whole subtree already covers the patterns below it.
             let covered = |pattern: &&String| {
@@ -885,7 +885,7 @@ impl Scan {
                 .map(|pattern| format!("--control {}", quote(pattern)))
                 .collect();
             next.push(format!(
-                "Confirm the scope, then run: engtrace init --name NAME {}",
+                "Confirm the scope, then run: etra init --name NAME {}",
                 control.join(" ")
             ));
             next.push(

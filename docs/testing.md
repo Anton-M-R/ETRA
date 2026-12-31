@@ -15,12 +15,12 @@ The standard suite needs no Python. The CLI tests start the actual executable fr
 ```sh
 work=$(mktemp -d)
 cargo install --locked --path . --root "$work/tools"
-export ENGTRACE_BIN="$work/tools/bin/engtrace"
-"$ENGTRACE_BIN" --version
+export ETRA_BIN="$work/tools/bin/etra"
+"$ETRA_BIN" --version
 cargo test --locked --test cli
 ```
 
-Use an absolute path for `ENGTRACE_BIN`. Unset the variable to test the binary Cargo builds. To run one group, use a filter such as `cargo test --locked --test cli cases::release`.
+Use an absolute path for `ETRA_BIN`. Unset the variable to test the binary Cargo builds. To run one group, use a filter such as `cargo test --locked --test cli cases::release`.
 
 ## What the tests cover
 

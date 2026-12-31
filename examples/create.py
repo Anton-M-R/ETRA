@@ -1,4 +1,4 @@
-"""Populate a new directory using only the installed Engineering Trace CLI and synthetic inputs."""
+"""Populate a new directory using only the installed ETRA CLI and synthetic inputs."""
 
 import argparse
 import json
@@ -16,10 +16,10 @@ PYTHON = f"Python {platform.python_version()}"
 
 class Example:
     def __init__(self, path, profile):
-        executable = os.environ.get("ENGTRACE_BIN", "engtrace")
+        executable = os.environ.get("ETRA_BIN", os.environ.get("ENGTRACE_BIN", "etra"))
         self.binary = shutil.which(executable)
         if not self.binary:
-            raise SystemExit(f"Cannot find {executable!r}. Check PATH or set ENGTRACE_BIN.")
+            raise SystemExit(f"Cannot find {executable!r}. Check PATH or set ETRA_BIN.")
         self.path = path
         shutil.copytree(HERE / profile, path, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
         self.env = dict(

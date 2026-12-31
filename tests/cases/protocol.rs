@@ -5,7 +5,7 @@ fn version_identifies_the_writer_and_uses_only_the_build_time_label() {
     let p = Project::new();
     let command = |label: &str| {
         p.command()
-            .env("ENGTRACE_BUILD_COMMIT", label)
+            .env("ETRA_BUILD_COMMIT", label)
             .arg("--version")
             .output()
             .unwrap()
@@ -14,6 +14,10 @@ fn version_identifies_the_writer_and_uses_only_the_build_time_label() {
     assert!(version.status.success());
     assert_eq!(version.stdout, command(&"b".repeat(40)).stdout);
     let output = String::from_utf8(version.stdout).unwrap();
+    assert_eq!(
+        output.lines().next(),
+        Some(concat!("etra ", env!("CARGO_PKG_VERSION")))
+    );
     assert!(
         output.contains(&format!("\nRelease format {RELEASE_FORMAT}\n")),
         "{output}"
@@ -25,6 +29,18 @@ fn version_identifies_the_writer_and_uses_only_the_build_time_label() {
     assert!(
         stamp == "unrecorded"
             || (matches!(stamp.len(), 40 | 64) && stamp.bytes().all(|c| c.is_ascii_hexdigit()))
+    );
+}
+
+#[test]
+fn help_names_the_product_and_executable() {
+    let p = Project::new();
+    let output = p.command().arg("--help").output().unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        help.contains("ETRA") && help.contains("Usage: etra "),
+        "{help}"
     );
 }
 

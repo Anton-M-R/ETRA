@@ -16,7 +16,8 @@ pub(super) fn project_key(root: &Path) -> String {
 }
 
 fn directory(root: &Path) -> Result<PathBuf, &'static str> {
-    let base = env::var_os("ENGTRACE_LOG_DIR")
+    let base = env::var_os("ETRA_LOG_DIR")
+        .or_else(|| env::var_os("ENGTRACE_LOG_DIR"))
         .map(PathBuf::from)
         .or_else(|| env::var_os("XDG_STATE_HOME").map(PathBuf::from))
         .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/state")))
@@ -36,6 +37,7 @@ fn directory(root: &Path) -> Result<PathBuf, &'static str> {
         .canonicalize()
         .map_err(|_| "invalid-path")?
         .join(base.strip_prefix(parent).unwrap());
+    // Keep existing activity histories at their original path.
     for part in ["engtrace", "activity-v1", &project_key(root)] {
         real.push(part);
         if real.is_symlink() {
@@ -68,7 +70,10 @@ pub(super) struct History {
 
 impl Location {
     pub fn at(root: &Path) -> Self {
-        if env::var("ENGTRACE_LOG").as_deref() == Ok("off") {
+        if env::var_os("ETRA_LOG")
+            .or_else(|| env::var_os("ENGTRACE_LOG"))
+            .is_some_and(|value| value == "off")
+        {
             return Self::Off;
         }
         match directory(root) {

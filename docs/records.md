@@ -1,22 +1,22 @@
 # Record and query guide
 
-Use the [reader example](../README.md#try-a-complete-project) for the shell commands below. Start in its generated directory before changing any files. The JSON fragments illustrate record shapes. Use `engtrace schema KIND` for the full list of fields, nested keys and link targets.
+Use the [reader example](../README.md#try-a-complete-project) for the shell commands below. Start in its generated directory before changing any files. The JSON fragments illustrate record shapes. Use `etra schema KIND` for the full list of fields, nested keys and link targets.
 
 `required` lists the fields for a draft. `selection_fields` lists additional fields that the gate always requires for that kind. A source can supply some of these fields. `values` gives the allowed choices for fields such as `verification`. For a test, `run_modes` lists the modes that a local command can verify. The schema alone cannot check the links, source files or evidence. Use `save --dry-run` and `check --config` for those checks.
 
 ## Ask a small question first
 
-Start with `engtrace find divider` if you do not know the ID. Read the [task briefing](context.md) with `engtrace context circuit:R1 --config kit@1`. Use the queries below for more detail.
+Start with `etra find divider` if you do not know the ID. Read the [task briefing](context.md) with `etra context circuit:R1 --config kit@1`. Use the queries below for more detail.
 
-Use `engtrace work --config kit@1` for [open questions and overlapping investigations](integration.md#parallel-work). Investigations are draft proposals. Their `changes` references describe intent without adding dependencies or claiming ownership.
+Use `etra work --config kit@1` for [open questions and overlapping investigations](integration.md#parallel-work). Investigations are draft proposals. Their `changes` references describe intent without adding dependencies or claiming ownership.
 
 ```sh
-engtrace list --kind configuration
-engtrace why circuit:R1 --config kit
-engtrace why screw --config kit
-engtrace review kit
-engtrace impact mechanical/interface.json --config kit
-engtrace check --config kit@1
+etra list --kind configuration
+etra why circuit:R1 --config kit
+etra why screw --config kit
+etra review kit
+etra impact mechanical/interface.json --config kit
+etra check --config kit@1
 ```
 
 `why` returns the upstream `nodes` and `edges`. An edge points from a consumer to an input. For a position, inspect `position` for its function, value and pin map. Inspect `placements` for the uses of a part. `review` collects the decisions, assumptions and questions for a reviewer. `impact` follows the dependencies in the other direction. Use `--config` to limit queries to one selection. An explicit pin outside that selection is an error.
@@ -33,8 +33,8 @@ Check `show RESULT@REV` for one result or `review kit --evidence-details` for al
 
 ## Make one change
 
-1. Read `engtrace edit ID`. Modify only its `data` object. Keep `base`. Omit `base` for a new ID.
-2. Submit that object to `engtrace save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
+1. Read `etra edit ID`. Modify only its `data` object. Keep `base`. Omit `base` for a new ID.
+2. Submit that object to `etra save - --dry-run` on standard input. Review the resolved inputs and snapshots. Remove `--dry-run` to append a draft. Use `--reviewed-by NAME` only for an actual review.
 3. Read the resulting `data.pin`. Revise affected consumers explicitly. Run `check` and inspect the selected configuration. Commit the new files together.
 
 To propose several linked drafts, give `save` an array of records in input order. Each ID appears once. Pin an earlier member of the same array by its predicted revision. Keep `base` for each existing ID. See [the indicator](first-project.md#link-the-code-to-a-need).
@@ -45,13 +45,13 @@ An array can only create drafts. A validation error writes none. Publication wri
 
 An `unchanged` error means the design and inputs match the current revision. Keep its pin. Omitting `--reviewed-by` does not reopen a reviewed design input as a draft. For an intentional reissue, describe the change in `reason`. You can return a configuration to draft for review. You can also repeat a test, stock count or build observation even when the result is the same.
 
-To find a group of consumers, preview `engtrace repin --config kit@1 --replace mount@1=mount@2 --dry-run`. Review the [proposed pins and separate work](fit-change.md#limits-of-repin). To select specific consumers, preview `engtrace repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` from the command with explicit consumers to append drafts. Inspect `drafts[].copied` for retained reasons and predecessor links. Revise any explanation that no longer applies.
+To find a group of consumers, preview `etra repin --config kit@1 --replace mount@1=mount@2 --dry-run`. Review the [proposed pins and separate work](fit-change.md#limits-of-repin). To select specific consumers, preview `etra repin --replace mount@1=mount@2 carrier@1 cover@1 fit@1 --dry-run`. Inspect `unchanged_consumers` for work that will keep its old inputs. Remove `--dry-run` from the command with explicit consumers to append drafts. Inspect `drafts[].copied` for retained reasons and predecessor links. Revise any explanation that no longer applies.
 
 An ID starts with a lowercase ASCII letter. Use up to 63 lowercase letters, digits, hyphens or underscores. Links require exact pins such as `carrier@1`. A bare ID in an ordinary read means the latest revision, which may be a draft. Under `--config` it means the unique selected revision. `show` returns a saved record. `history` returns all revisions. `diff` compares two pins of one ID.
 
-Use `engtrace diff trial@1 trial@2` to see the changed fields of a repeated test. Each change has a `before` and an `after` value. Keys such as `execution:argv` and `execution:stdout_sha256` identify changes to the command and its output. The `source:` prefix identifies a file hash. The comparison follows the effective value when you move a field into a generator.
+Use `etra diff trial@1 trial@2` to see the changed fields of a repeated test. Each change has a `before` and an `after` value. Keys such as `execution:argv` and `execution:stdout_sha256` identify changes to the command and its output. The `source:` prefix identifies a file hash. The comparison follows the effective value when you move a field into a generator.
 
-Compare configurations with `engtrace diff kit@1 kit@2` or `engtrace diff bench field`. Read `selection.before` for pins that left the selection and `selection.after` for pins that entered it. Shared inputs stay out of both lists. A stale test can keep an earlier input in the selection. Inspect the variants and their bills separately. This query uses the current register. Use `verify NAME` for the pins frozen at release.
+Compare configurations with `etra diff kit@1 kit@2` or `etra diff bench field`. Read `selection.before` for pins that left the selection and `selection.after` for pins that entered it. Shared inputs stay out of both lists. A stale test can keep an earlier input in the selection. Inspect the variants and their bills separately. This query uses the current register. Use `verify NAME` for the pins frozen at release.
 
 For drafts that did not change during review, use `approve PIN... --reviewed-by NAME`. Give only the exact revisions you reviewed. Preview the review and its input digests with `--dry-run`. Both commands also show `prompts` for those pins and `next` for the working check. Check the actual selection for questions about combined coverage. The CLI writes one file in `.engtrace/reviews/` for the whole set. The file excludes the display fields `prompts` and `next`. Commit that file. No consumer needs a new revision. Repeat a process with `run` if its inputs changed.
 
@@ -104,10 +104,10 @@ The check follows local interfaces, calculations, derived requirements, proposal
 ## Inspect an electronic position
 
 ```sh
-engtrace kicad electrical/sense_divider.xml
-engtrace show circuit@1
-engtrace fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 1%
-engtrace fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 2% || test "$?" -eq 1
+etra kicad electrical/sense_divider.xml
+etra show circuit@1
+etra fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 1%
+etra fit circuit:R1 --config kit --nominal 10000 --unit ohm --tolerance 2% || test "$?" -eq 1
 ```
 
 A `schematic` uses an exact circuit proposal. Bind its editable sources and import the [KiCad netlist](../examples/kicad/README.md) with `"read":{"format":"kicad","path":"electrical/sense_divider.xml"}`. A generator can instead supply a JSON `components` map keyed by reference. Each component has a string `value` and a `pins` map from pin number to net name. An empty map can describe a mechanical hole. Preserve the reference, field values and pin map even when the purchasing item is shared.
@@ -203,7 +203,7 @@ If you change a design ID, you can name its predecessor. For example, put `"repl
 
 Keep `replaces` through the first review. If you remove it between drafts, the check can lose the connection. A kit can retain the original part alongside a replacement for a later trial. A failure of that trial follows the replacement. Reissuing only the unchanged original under a new number leaves the later trial separate.
 
-Check which revision you name. For example, a reviewed `beam@2` fails a test. A new drawing names `beam@1` as its predecessor and passes a different inspection. The configuration check can miss the failure on `beam@2`. Run `engtrace check` on the working register as well. Inspect the intervening trials. If the drawing continues `beam@2`, name that exact predecessor and repeat the test.
+Check which revision you name. For example, a reviewed `beam@2` fails a test. A new drawing names `beam@1` as its predecessor and passes a different inspection. The configuration check can miss the failure on `beam@2`. Run `etra check` on the working register as well. Inspect the intervening trials. If the drawing continues `beam@2`, name that exact predecessor and repeat the test.
 
 If a failed prototype became a standard model and then a compact model, a kit that includes both models needs a repeat that covers both. An unrelated pass on the compact model cannot close the earlier failure.
 
@@ -268,20 +268,20 @@ The default totals keep exact offers separate. `bom kit --reprice` can use a new
 If `estimated` is true, inspect `unpriced` and the ranges in `totals[].installed` and `totals[].unit_cost`. With `--reprice`, `unpriced` identifies the offer that needs a quote. Check its `origin` for the reason. Subtotals include only known prices, by currency. A design release does not require an order quote. If a budget is a design constraint, record it as one and pin the cost calculation and evidence.
 
 ```sh
-engtrace save - <<'JSON'
+etra save - <<'JSON'
 {
   "id":"count","kind":"stock","title":"Case fasteners on hand","origin":"Bin count",
   "items":[{"item":"screw@1","qty":2,"lot":"A"}]
 }
 JSON
-engtrace save - <<'JSON'
+etra save - <<'JSON'
 {
   "id":"unit-a","kind":"build","title":"First bench unit","serial":"A",
   "configuration":"kit@1","origin":"Partial assembly log",
   "items":[{"path":"case","item":"screw@1","qty":3,"lot":"A"}]
 }
 JSON
-engtrace bom kit@1 --stock count@1 --built unit-a@1
+etra bom kit@1 --stock count@1 --built unit-a@1
 ```
 
 The plan installs four screws. Two in stock leave two to buy. The assembly log shows three installed. `built.deviations` shows the short quantity. `built.unrecorded` lists the other paths. `built.extra` identifies paths outside the plan. These observations stay separate from the configured design. A build refers to one configuration revision. `bom --release NAME` verifies and reads the frozen bill without applying current stock or prices.

@@ -70,7 +70,8 @@ impl Event {
         } else {
             Location::Off
         };
-        let configured = std::env::var_os("ENGTRACE_ACTOR");
+        let configured =
+            std::env::var_os("ETRA_ACTOR").or_else(|| std::env::var_os("ENGTRACE_ACTOR"));
         let actor = actor
             .or_else(|| configured.as_ref()?.to_str())
             .and_then(|s| actor_label(s).ok());

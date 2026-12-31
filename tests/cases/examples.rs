@@ -236,13 +236,14 @@ mod generated_projects {
         assert!(run_with_timeout(&mut venv, None, 30).status.success());
 
         // The user has selected this installation ahead of the interpreter's.
-        symlink(binary(), p.root.join("engtrace")).unwrap();
-        symlink("/usr/bin/false", p.root.join("py/bin/engtrace")).unwrap();
+        symlink(binary(), p.root.join("etra")).unwrap();
+        symlink("/usr/bin/false", p.root.join("py/bin/etra")).unwrap();
         let path = env::var_os("PATH").unwrap();
         let dirs = std::iter::once(p.root.clone()).chain(env::split_paths(&path));
         let mut cmd = Command::new(p.root.join("py/bin/python3"));
         p.isolate(&mut cmd);
         cmd.current_dir(&p.root)
+            .env_remove("ETRA_BIN")
             .env_remove("ENGTRACE_BIN")
             .env("PATH", env::join_paths(dirs).unwrap())
             .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/create.py"))

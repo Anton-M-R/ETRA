@@ -41,7 +41,8 @@ pub struct Report {
     evidence_details: bool,
 }
 
-const MARKER: &str = "<!doctype html>\n<!-- Engineering Trace report -->\n";
+const MARKER: &str = "<!doctype html>\n<!-- ETRA report -->\n";
+const LEGACY_MARKER: &str = "<!doctype html>\n<!-- Engineering Trace report -->\n";
 const TEMPLATE: &str = include_str!("page.html");
 const STYLE: &str = include_str!("style.css");
 const SCRIPT: &str = include_str!("view.js");
@@ -96,12 +97,13 @@ fn destination(store: &Store, output: &Path) -> Result<(PathBuf, bool)> {
                 "conflict",
                 "Use a regular file for a report"
             );
-            let mut prefix = vec![0; MARKER.len()];
+            let mut prefix = [0; LEGACY_MARKER.len()];
             ensure!(
                 fs::File::open(&path)?.read_exact(&mut prefix).is_ok()
-                    && prefix == MARKER.as_bytes(),
+                    && (prefix.starts_with(MARKER.as_bytes())
+                        || prefix == LEGACY_MARKER.as_bytes()),
                 "conflict",
-                "This file is not an Engineering Trace report"
+                "This file is not an ETRA report"
             );
             true
         }

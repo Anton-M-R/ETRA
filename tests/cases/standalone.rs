@@ -10,7 +10,7 @@ fn create_inspect_release_and_verify_with_no_python_in_path() {
         .find(|path| path.is_file())
         .unwrap();
     symlink(git, tools.path().join("git")).unwrap();
-    symlink(binary(), tools.path().join("engtrace")).unwrap();
+    symlink(binary(), tools.path().join("etra")).unwrap();
     p.path = Some(tools.path().to_owned());
     p.git(&["init", "-q"]);
     let config = software(&p);

@@ -15,8 +15,8 @@ The second command checks the commit, lockfile, licenses and executable version.
 
 ## Release checks
 
-The [Binary archives workflow](https://github.com/Anton-M-R/engineering-trace/actions/workflows/package.yml) runs on request with read access. It builds and tests Linux x86-64, Linux Arm64 and Intel Mac archives. Use the same two scripts on an Apple Silicon Mac. The workflow does not publish releases.
+The [Binary archives workflow](https://github.com/Anton-M-R/ETRA/actions/workflows/package.yml) runs on request with read access. It builds and tests Linux x86-64, Linux Arm64 and Intel Mac archives. Use the same two scripts on an Apple Silicon Mac. The workflow does not publish releases.
 
-Before publishing, check the exact commit, inspect the files and metadata for accidental disclosure and check the license files. Create `SHA256SUMS` with `shasum -a 256 engtrace-*.tar.gz > SHA256SUMS` in a directory with only this version's archives. Use a new `vVERSION` tag on the checked commit. Keep the tag and assets fixed.
+Before publishing, check the exact commit, inspect the files and metadata for accidental disclosure and check the license files. Create `SHA256SUMS` with `shasum -a 256 etra-*.tar.gz > SHA256SUMS` in a directory with only this version's archives. Use a new `vVERSION` tag on the checked commit. Mark every version before 1.0.0 as a prerelease on GitHub. Keep the tag and assets fixed.
 
 After publishing, run the workflow on that tag with `published` enabled. This downloads each matching archive and its checksums from the public release. The job checks the digest and tests the installation again. Check the Apple Silicon download separately. An archive that passes on a build host still needs this download check.

@@ -1,14 +1,14 @@
 //! All clients use the same commands and structured diagnostics.
 
 use clap::{Parser, Subcommand, error::ErrorKind};
-use engtrace::activity::{self, Event};
-use engtrace::error::{Error, Result};
-use engtrace::fields::{items, text};
-use engtrace::graph::{Graph, differences};
-use engtrace::json::{encode, parse};
-use engtrace::model::{schema, split_pin};
-use engtrace::store::{self, Store};
-use engtrace::{electronics, kicad, sources};
+use etra::activity::{self, Event};
+use etra::error::{Error, Result};
+use etra::fields::{items, text};
+use etra::graph::{Graph, differences};
+use etra::json::{encode, parse};
+use etra::model::{schema, split_pin};
+use etra::store::{self, Store};
+use etra::{electronics, kicad, sources};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 use std::path::PathBuf;
@@ -54,13 +54,13 @@ enum Action {
     /// List record fields and accepted link targets.
     Schema { kind: Option<String> },
     /// Find a task by words, file, SKU, position or net. Show configuration candidates.
-    Find(engtrace::context::Find),
+    Find(etra::context::Find),
     /// Propose structure, ownership and gaps from existing files. Read-only. Works before init.
-    Scan(engtrace::scan::Scan),
+    Scan(etra::scan::Scan),
     /// Brief an agent on a record or SCHEMATIC:REF. Use find to locate a target.
-    Context(engtrace::context::Context),
+    Context(etra::context::Context),
     /// Find open questions, advertised draft investigations and overlapping work.
-    Work(engtrace::work::Work),
+    Work(etra::work::Work),
     /// Read a project-relative KiCad XML netlist.
     Kicad { file: String },
     /// Save a JSON record or an ordered array of linked drafts from a file or stdin (-).
@@ -101,7 +101,7 @@ enum Action {
     },
     /// List current revisions.
     List {
-        /// Show only this record kind. See engtrace schema for the vocabulary.
+        /// Show only this record kind. See etra schema for the vocabulary.
         #[arg(long)]
         kind: Option<String>,
     },
@@ -165,9 +165,9 @@ enum Action {
         evidence_details: bool,
     },
     /// Export the current check and its supporting records as one offline HTML file.
-    Report(engtrace::report::Report),
+    Report(etra::report::Report),
     /// Record an explicit check. Run the program after -- in the project directory.
-    Run(engtrace::runner::Run),
+    Run(etra::runner::Run),
     /// Inspect source coverage and review needs. Select a configuration for a release check.
     Check {
         /// Check one selection for release. Omit for the working register.
@@ -335,8 +335,8 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             dry_run,
             config,
         } => match config {
-            Some(pin) => engtrace::repin::preview(store, replace, pin)?,
-            None => engtrace::repin::repin(store, replace, pins, *dry_run)?,
+            Some(pin) => etra::repin::preview(store, replace, pin)?,
+            None => etra::repin::repin(store, replace, pins, *dry_run)?,
         },
         Action::Edit { key } => {
             let pin = store.resolve(key)?;
@@ -405,30 +405,22 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
         } => {
             let selected = config.as_deref().and_then(|key| store.resolve(key).ok());
             event.selection(selected.as_deref(), None);
-            let (mut report, mut findings) = engtrace::checks::check(&store, config.as_deref())?;
+            let (mut report, mut findings) = etra::checks::check(&store, config.as_deref())?;
             if let Some(base) = base {
-                engtrace::repository::history(
-                    &store,
-                    base,
-                    &mut report,
-                    &mut findings,
-                    *incremental,
-                )?;
+                etra::repository::history(&store, base, &mut report, &mut findings, *incremental)?;
             }
             event.checked(&store, &report);
             return Ok((report, findings));
         }
-        Action::Matrix { config } => {
-            engtrace::checks::check(&store, Some(config))?.0["matrix"].take()
-        }
+        Action::Matrix { config } => etra::checks::check(&store, Some(config))?.0["matrix"].take(),
         Action::Release { name, config, base } => {
             event.selection(Some(config), Some(name));
-            return engtrace::releases::release(&store, name, config, base.as_deref(), event);
+            return etra::releases::release(&store, name, config, base.as_deref(), event);
         }
         Action::Verify { name } => {
             event.selection(None, Some(name));
             event.verifying(&store, name);
-            return engtrace::releases::verify(&store, name);
+            return etra::releases::verify(&store, name);
         }
         Action::Releases => Value::Array(
             store
@@ -447,7 +439,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             release: Some(name),
             ..
         } => {
-            let (mut baseline, diagnostics) = engtrace::releases::verify(&store, name)?;
+            let (mut baseline, diagnostics) = etra::releases::verify(&store, name)?;
             if !diagnostics.is_empty() {
                 return Ok((
                     baseline.get_mut("bom").map(Value::take).unwrap_or_default(),
@@ -470,7 +462,7 @@ fn run(cli: &Cli, event: &mut Event) -> Result<(Value, Vec<Value>)> {
             let key = key
                 .as_deref()
                 .ok_or_else(|| Error::invalid("Select a BOM or configuration"))?;
-            engtrace::bill(
+            etra::bill(
                 &store,
                 key,
                 variant.as_deref(),
@@ -546,12 +538,12 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(e) if e.kind() == ErrorKind::DisplayHelp => return output(0, e.to_string().as_bytes()),
         Err(e) if e.kind() == ErrorKind::DisplayVersion => {
-            let commit = option_env!("ENGTRACE_BUILD_COMMIT")
+            let commit = option_env!("ETRA_BUILD_COMMIT")
                 .filter(|s| matches!(s.len(), 40 | 64) && s.bytes().all(|c| c.is_ascii_hexdigit()))
                 .unwrap_or("unrecorded");
             let version = format!(
                 "{e}Release format {}\nBuild commit {commit}\n",
-                engtrace::releases::FORMAT
+                etra::releases::FORMAT
             );
             return output(0, version.as_bytes());
         }

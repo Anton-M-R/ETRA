@@ -30,12 +30,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: cargo install --locked --path . --root "$RUNNER_TEMP/trace"
+      - run: cargo install --locked --path . --root "$RUNNER_TEMP/etra"
       - name: Test the installed CLI outside the checkout
         run: |
           cd "$RUNNER_TEMP"
-          export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
-          "$ENGTRACE_BIN" --version
+          export ETRA_BIN="$RUNNER_TEMP/etra/bin/etra"
+          "$ETRA_BIN" --version
           cargo test --locked --release --manifest-path "$GITHUB_WORKSPACE/Cargo.toml" --test cli
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -43,6 +43,6 @@ jobs:
       - name: Exercise the optional example generator
         shell: bash
         run: |
-          export ENGTRACE_BIN="$RUNNER_TEMP/trace/bin/engtrace"
+          export ETRA_BIN="$RUNNER_TEMP/etra/bin/etra"
           cargo test --locked --release --test cli generated_projects -- --ignored | tee "$RUNNER_TEMP/generated.log"
           grep -Eq '^test result: ok\. [1-9]' "$RUNNER_TEMP/generated.log"

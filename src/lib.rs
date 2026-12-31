@@ -1,4 +1,4 @@
-//! Engineering Trace record format and project operations.
+//! ETRA record format and project operations.
 
 pub mod activity;
 pub mod bom;

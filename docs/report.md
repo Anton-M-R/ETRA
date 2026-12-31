@@ -3,7 +3,7 @@
 Run the command from the project root. For example, use the [reader project](../README.md#try-a-complete-project).
 
 ```sh
-engtrace report kit --activity --output ../reader.html
+etra report kit --activity --output ../reader.html
 ```
 
 Open the file directly in a modern browser with JavaScript enabled. The file includes the data, script and styles. It needs no server or network connection.
@@ -58,6 +58,6 @@ Press `/` or use the search control to find a pin, title, part number, net, posi
 
 Choose **Snapshot** for the SHA-256 ID of the embedded data and a command that keeps the exact pins. Set the output path to the previous file and rerun the command. Reload the tab. Use a bare ID to follow the latest configuration revision. The ID changes with the displayed data. It does not certify the checkout or identify a release.
 
-For an adoption review, omit the configuration. Use `engtrace report --base HEAD --incremental --output ../coverage.html` to list unchanged legacy gaps separately. For a configuration review, `--base COMMIT` checks history and policy against a trusted commit. The report neither runs tests nor creates a baseline. Use `release` and `verify` for the committed design.
+For an adoption review, omit the configuration. Use `etra report --base HEAD --incremental --output ../coverage.html` to list unchanged legacy gaps separately. For a configuration review, `--base COMMIT` checks history and policy against a trusted commit. The report neither runs tests nor creates a baseline. Use `release` and `verify` for the committed design.
 
 Keep the HTML outside controlled paths and Git metadata. Use a new filename or an existing report. Treat the entire file as project data. It can contain design details, prices, review notes, source paths and build identities. The activity summary omits actors, command arguments and private output. The separate `--evidence-details` option reads the versioned records, including any text saved with `--capture-stdout`. It never adds local activity logs. Review the file before sharing it. Open only HTML from a source you trust.

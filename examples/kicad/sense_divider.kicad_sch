@@ -7,7 +7,7 @@
 	(title_block
 		(title "Battery sense divider")
 		(rev "1")
-		(comment 1 "Synthetic example for Engineering Trace. R1 and R2 share a value and differ in role.")
+		(comment 1 "Synthetic example for ETRA. R1 and R2 share a value and differ in role.")
 	)
 	(lib_symbols
 		(symbol "demo:C"
