@@ -113,7 +113,8 @@ fn declarations(scan: &Scan, report: &mut Report, path: &str, doc: &Value) {
                 if !matches {
                     missing.push(format!("{key} {file} does not match"));
                 }
-                if key == "outputs" {
+                // A simulation produces its raw trace. An observation consumes one.
+                if key == "outputs" || (key == "raw" && kind == "simulation") {
                     report.edge(scan, path, &resolved, kind);
                 } else {
                     report.edge(scan, &resolved, path, kind);

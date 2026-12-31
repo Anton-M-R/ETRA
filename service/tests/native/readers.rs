@@ -9,6 +9,68 @@ fn compare(c: &Case, before: &Value) -> Value {
 }
 
 #[test]
+fn a_solver_change_reaches_consumers_of_its_raw_results_only() {
+    let c = Case::new();
+    c.write("input/solver.py", "raise RuntimeError('do not run')");
+    c.write("input/out/value.csv", "limit\n12");
+    c.write("input/panel.step", "old panel");
+    c.write("input/fit.md", "[Shape](panel.step)");
+    c.write("input/noise.csv", "noise\n7");
+    let base = c.adopt();
+    let files = c.inspect(&base);
+    let pin = |name| {
+        files["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["path"] == name)
+            .unwrap()["sha256"]
+            .clone()
+    };
+    c.write(
+        "work/out/run.json",
+        json!({"schema":"etra.native/1","records":[{
+            "kind":"simulation","tool":"Python","method":"sizing","environment":"fixture",
+            "settings":{"tolerance":"0.001"},"defaults":"none","status":"exited","limits":"nominal",
+            "inputs":{"../solver.py":pin("solver.py")},"raw":{"value.csv":pin("out/value.csv")}
+        }]})
+        .to_string(),
+    );
+    c.write("work/cad.json", json!({"schema":"etra.native/1","records":[{
+        "kind":"export","tool":"CAD","settings":{},"units":"mm","frame":"part","status":"exited",
+        "inputs":{"out/value.csv":pin("out/value.csv")},"outputs":{"panel.step":pin("panel.step")}
+    }]}).to_string());
+    c.write("work/observation.json", json!({"schema":"etra.native/1","records":[{
+        "kind":"observation","inputs":{"solver.py":pin("solver.py")},"raw":{"noise.csv":pin("noise.csv")}
+    }]}).to_string());
+    let saved = c.rescan();
+    c.write("work/solver.py", "raise RuntimeError('changed')");
+    let report = compare(&c, &saved);
+    assert!(
+        !fact(&report, "simulation")["gaps"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    for path in [
+        "out/run.json",
+        "out/value.csv",
+        "cad.json",
+        "panel.step",
+        "fit.md",
+    ] {
+        assert!(
+            has(&report["impact"], "path", path),
+            "{path}: {}",
+            report["impact"]
+        );
+    }
+    // Raw instrument readings still stand on their own when a prediction changes.
+    assert!(!has(&report["impact"], "path", "noise.csv"));
+    assert_eq!(report["physical_credit"], false);
+}
+
+#[test]
 fn step_length_conversion_makes_the_mm_base_ambiguous() {
     let c = Case::new();
     let step = |unit: &str| {
