@@ -238,7 +238,8 @@ fn reopen_after_killed_capture_only_clears_the_abandoned_staging_file() {
             child.try_wait().unwrap().is_none(),
             "capture finished before interruption"
         );
-        if start.elapsed() > Duration::from_secs(10) {
+        // Allow slow debug builds to hash the entire input before staging starts.
+        if start.elapsed() > Duration::from_secs(60) {
             let _ = child.kill();
             let _ = child.wait();
             panic!("capture did not reach staging");
