@@ -6,7 +6,6 @@ import sqlite3
 import subprocess
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -28,7 +27,7 @@ esac
 
 # Migrates the profile like a new T3 version, then serves until it is stopped.
 START = """#!/usr/bin/env -S python3 -I
-import http.server, json, os, signal
+import http.server, json, os, signal, socketserver
 from pathlib import Path
 home = Path.home()
 app = (home / "t3etra.app/Contents/MacOS/t3etra").read_text().strip()
@@ -42,9 +41,10 @@ class Reply(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         self.send_response(200); self.end_headers(); self.wfile.write(b"{}")
     def log_message(self, *args): pass
-server = http.server.HTTPServer(("127.0.0.1", 0), Reply)
+# HTTPServer also looks up its own name. That takes 35 seconds on the Macs of GitHub.
+server = socketserver.TCPServer(("127.0.0.1", 0), Reply)
 runtime = state / "server-runtime.json"
-runtime.write_text(json.dumps({"pid": os.getpid(), "origin": f"http://127.0.0.1:{server.server_port}"}))
+runtime.write_text(json.dumps({"pid": os.getpid(), "origin": f"http://127.0.0.1:{server.server_address[1]}"}))
 def stop(*_):
     runtime.unlink(); os._exit(0)
 signal.signal(signal.SIGTERM, stop)
@@ -143,9 +143,7 @@ class UpdateTest(unittest.TestCase):
 
     def install(self):
         self.update("prepare", expect="READY")
-        began = time.monotonic()
         self.update("switch", expect="now runs")
-        return time.monotonic() - began
 
     def test_a_clean_release_is_checked_installed_and_can_be_undone(self):
         self.install()
@@ -200,11 +198,11 @@ class UpdateTest(unittest.TestCase):
         self.assertEqual(self.running(), old)
 
     def test_a_version_that_does_not_start_is_undone(self):
-        limit = 2 + 2 * self.install()  # The previous version must start in time on a slow Mac too.
+        self.install()
         self.release("v1.1.0", shared="broken")
         self.update("prepare", expect="READY")
         self.update(
-            "switch", expect="previous version runs again", code=1, ETRA_START_TIMEOUT=str(limit)
+            "switch", expect="previous version runs again", code=1, ETRA_START_TIMEOUT="10"
         )
         self.assertEqual(self.opened_by(), ["base", "base"])
         self.running()
